@@ -175,8 +175,9 @@ public final class HomeActivity extends Activity {
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setOrientation(LinearLayout.HORIZONTAL);
 
-        TextView logo = text("➤", 22, Color.WHITE, true);
-        logo.setGravity(Gravity.CENTER);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.ic_share_send);
+        logo.setPadding(dp(10), dp(10), dp(10), dp(10));
         logo.setBackground(roundGradient(new int[]{Color.rgb(40, 120, 240), Color.rgb(31, 93, 210)}, 14));
         top.addView(logo, new LinearLayout.LayoutParams(dp(42), dp(42)));
 
@@ -186,8 +187,9 @@ public final class HomeActivity extends Activity {
         brand.addView(text("AboAdam Share", 19, TEXT, true));
         top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
 
-        TextView settings = text("⚙", 22, TEXT, true);
-        settings.setGravity(Gravity.CENTER);
+        ImageView settings = new ImageView(this);
+        settings.setImageResource(R.drawable.ic_share_settings);
+        settings.setPadding(dp(10), dp(10), dp(10), dp(10));
         settings.setBackground(round(SURFACE_2, 14, Color.rgb(48, 67, 96)));
         settings.setFocusable(true);
         settings.setOnClickListener(v -> new AlertDialog.Builder(this)
@@ -210,11 +212,11 @@ public final class HomeActivity extends Activity {
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.CENTER_VERTICAL);
-        actions.addView(actionCard("إرسال", "صور وفيديو وملفات وتطبيقات", "➤",
+        actions.addView(actionCard("إرسال", "صور وفيديو وملفات وتطبيقات", R.drawable.ic_share_send,
                 new int[]{Color.rgb(39, 119, 235), Color.rgb(29, 91, 201)}, this::openFilePicker),
                 new LinearLayout.LayoutParams(0, dp(158), 1));
         actions.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
-        actions.addView(actionCard("استقبال", "استقبل من الأجهزة القريبة", "↓",
+        actions.addView(actionCard("استقبال", "استقبل من الأجهزة القريبة", R.drawable.ic_share_download,
                 new int[]{Color.rgb(24, 151, 119), Color.rgb(17, 113, 91)}, this::startReceiver),
                 new LinearLayout.LayoutParams(0, dp(158), 1));
         page.addView(actions, params(-1, -2, 0, 0, 0, 16));
@@ -222,14 +224,14 @@ public final class HomeActivity extends Activity {
         // Three compact shortcuts matching the reference layout.
         LinearLayout shortcuts = new LinearLayout(this);
         shortcuts.setOrientation(LinearLayout.HORIZONTAL);
-        shortcuts.addView(toolCard("الهاتف", "الاتصال بجهاز", "▯", this::showInviteEntry),
+        shortcuts.addView(shortcutCard("الهاتف", R.drawable.ic_share_phone, this::showInviteEntry),
                 new LinearLayout.LayoutParams(0, dp(88), 1));
         shortcuts.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        shortcuts.addView(toolCard("مشاركة ويب", "استقبال عبر المتصفح", "◎", () ->
+        shortcuts.addView(shortcutCard("مشاركة ويب", R.drawable.ic_share_globe, () ->
                 toast("مشاركة الويب بدون تثبيت التطبيق ضمن مرحلة التنفيذ التالية.")),
                 new LinearLayout.LayoutParams(0, dp(88), 1));
         shortcuts.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        shortcuts.addView(toolCard("السجل", "عمليات النقل", "◷", this::showHistoryInfo),
+        shortcuts.addView(shortcutCard("السجل", R.drawable.ic_share_history, this::showHistoryInfo),
                 new LinearLayout.LayoutParams(0, dp(88), 1));
         page.addView(shortcuts, params(-1, -2, 0, 0, 0, 18));
 
@@ -269,7 +271,7 @@ public final class HomeActivity extends Activity {
         page.addView(footer);
     }
 
-    private View actionCard(String title, String subtitle, String glyph, int[] colors, Runnable action) {
+    private View actionCard(String title, String subtitle, int iconRes, int[] colors, Runnable action) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(15), dp(15), dp(15), dp(14));
@@ -277,18 +279,40 @@ public final class HomeActivity extends Activity {
         card.setBackground(roundGradient(colors, 23));
         card.setFocusable(true);
         card.setClickable(true);
-        TextView icon = text(glyph, 27, Color.WHITE, true);
-        icon.setGravity(Gravity.CENTER);
-        icon.setBackground(round(Color.argb(48, 255, 255, 255), 16, Color.argb(65, 255, 255, 255)));
-        card.addView(icon, params(dp(48), dp(48), 0, 0, 0, 13));
-        card.addView(text(title, 22, Color.WHITE, true));
-        TextView detail = text(subtitle, 11, Color.rgb(235, 244, 255), false);
-        detail.setPadding(0, dp(5), 0, dp(9));
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(iconRes);
+        icon.setPadding(dp(11), dp(11), dp(11), dp(11));
+        icon.setBackground(round(Color.argb(42, 255, 255, 255), 15, Color.argb(60, 255, 255, 255)));
+        card.addView(icon, params(dp(46), dp(46), 0, 0, 0, 11));
+        card.addView(text(title, 21, Color.WHITE, true));
+        TextView detail = text(subtitle, 10, Color.rgb(235, 244, 255), false);
+        detail.setPadding(0, dp(4), 0, dp(7));
         card.addView(detail);
-        TextView go = text("ابدأ الآن  ←", 12, Color.WHITE, true);
-        card.addView(go);
+        card.addView(text("ابدأ الآن  ←", 11, Color.WHITE, true));
         card.setOnClickListener(v -> action.run());
         card.setOnFocusChangeListener((v, focused) -> v.setAlpha(focused ? 0.88f : 1f));
+        return card;
+    }
+
+    private View shortcutCard(String title, int iconRes, Runnable action) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER);
+        card.setPadding(dp(6), dp(9), dp(6), dp(8));
+        card.setBackground(round(SURFACE_2, 16, Color.rgb(43, 62, 91)));
+        card.setFocusable(true);
+        card.setClickable(true);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(iconRes);
+        icon.setPadding(dp(4), dp(4), dp(4), dp(4));
+        card.addView(icon, new LinearLayout.LayoutParams(dp(29), dp(29)));
+        TextView label = text(title, 11, TEXT, true);
+        label.setGravity(Gravity.CENTER);
+        label.setPadding(0, dp(5), 0, 0);
+        card.addView(label);
+        card.setOnClickListener(v -> action.run());
+        card.setOnFocusChangeListener((v, focused) -> v.setBackground(round(
+                focused ? SURFACE : SURFACE_2, 16, focused ? CYAN : Color.rgb(43, 62, 91))));
         return card;
     }
 
