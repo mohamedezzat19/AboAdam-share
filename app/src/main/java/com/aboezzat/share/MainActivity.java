@@ -181,6 +181,7 @@ public class MainActivity extends Activity {
     private volatile boolean localMediaServerRunning = false;
     private com.aboezzat.share.transfer.TransferLanServer transferLanServer;
     private TextView transferStatusView, transferInviteView;
+    private android.widget.ProgressBar transferProgressBar;
     private String pendingTransferInvite = "";
     private com.aboezzat.share.transfer.TransferLanClient activeTransferClient;
 
@@ -1132,6 +1133,13 @@ public class MainActivity extends Activity {
                         : "الاستقبال متوقف", 13, WHITE, false);
         transferStatusView.setTextIsSelectable(true);
         statusCard.addView(transferStatusView, lp(-1, -2));
+        transferProgressBar = new android.widget.ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        transferProgressBar.setMax(1000);
+        transferProgressBar.setProgress(0);
+        LinearLayout.LayoutParams transferProgressLp = lp(-1, 8);
+        transferProgressLp.topMargin = dp(10);
+        statusCard.addView(transferProgressBar, transferProgressLp);
         LinearLayout actions = row();
         TextView start = button("بدء الاستقبال", BLUE, WHITE);
         TextView stop = button("إيقاف", PANEL2, WHITE);
@@ -1237,6 +1245,11 @@ public class MainActivity extends Activity {
                             transferStatusView.setText((complete ? "اكتمل: " : "جارٍ الاستقبال: ")
                                     + path + "\n" + received + " / " + total + " بايت");
                         }
+                        if (transferProgressBar != null) {
+                            int progress = total <= 0 ? (complete ? 1000 : 0)
+                                    : (int) Math.min(1000L, (received * 1000L) / total);
+                            transferProgressBar.setProgress(complete ? 1000 : progress);
+                        }
                     });
                 }
                 @Override public void onError(String message) {
@@ -1255,6 +1268,7 @@ public class MainActivity extends Activity {
             if (transferLanServer != null) transferLanServer.close();
             transferLanServer = null;
             if (transferStatusView != null) transferStatusView.setText("الاستقبال متوقف");
+            if (transferProgressBar != null) transferProgressBar.setProgress(0);
             if (transferInviteView != null) transferInviteView.setText("انتهى رمز الاقتران. ابدأ الاستقبال لإنشاء رمز جديد.");
         });
     }
@@ -5812,26 +5826,34 @@ public class MainActivity extends Activity {
             if (activeTransferClient != null) activeTransferClient.cancel();
             activeTransferClient = new com.aboezzat.share.transfer.TransferLanClient();
             if (transferStatusView != null) transferStatusView.setText("جارٍ تجهيز " + sources.size() + " ملف...");
+            if (transferProgressBar != null) transferProgressBar.setProgress(0);
             activeTransferClient.send(getApplicationContext(), pendingTransferInvite, sources,
                     "AboAdam Share", new com.aboezzat.share.transfer.TransferLanClient.Listener() {
                 @Override public void onProgress(String path, long fileBytes, long fileSize,
                                                  long totalSentBytes, long totalBytes) {
                     runOnUiThread(() -> {
                         if (transferStatusView != null) transferStatusView.setText(
-                                "جارٍ إرسال: " + path + "\\n" + fileBytes + " / " + fileSize
-                                        + " بايت\\nالإجمالي: " + totalSentBytes + " / " + totalBytes);
+                                "جارٍ إرسال: " + path + "\n" + fileBytes + " / " + fileSize
+                                        + " بايت\nالإجمالي: " + totalSentBytes + " / " + totalBytes);
+                        if (transferProgressBar != null) {
+                            int progress = totalBytes <= 0 ? 0
+                                    : (int) Math.min(1000L, (totalSentBytes * 1000L) / totalBytes);
+                            transferProgressBar.setProgress(progress);
+                        }
                     });
                 }
                 @Override public void onComplete(int fileCount, long totalBytes) {
                     runOnUiThread(() -> {
                         if (transferStatusView != null) transferStatusView.setText(
                                 "اكتمل إرسال " + fileCount + " ملف (" + totalBytes + " بايت)");
+                        if (transferProgressBar != null) transferProgressBar.setProgress(1000);
                         Toast.makeText(MainActivity.this, "تم إرسال الملفات بنجاح", Toast.LENGTH_LONG).show();
                     });
                 }
                 @Override public void onError(String message) {
                     runOnUiThread(() -> {
                         if (transferStatusView != null) transferStatusView.setText(message);
+                        if (transferProgressBar != null) transferProgressBar.setProgress(0);
                         Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
                     });
                 }
