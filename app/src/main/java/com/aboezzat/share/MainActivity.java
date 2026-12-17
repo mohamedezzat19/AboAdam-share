@@ -179,6 +179,7 @@ public class MainActivity extends Activity {
     private int currentLocalMediaIndex = 0;
     private static final int PICK_LOCAL_MEDIA_REQUEST = 902;
     private static final int PICK_TRANSFER_FILES_REQUEST = 909;
+    private static final int PICK_TRANSFER_FOLDER_REQUEST = 910;
     private volatile ServerSocket localMediaServer;
     private volatile boolean localMediaServerRunning = false;
     private boolean transferEventsRegistered = false;
@@ -1245,6 +1246,41 @@ public class MainActivity extends Activity {
                             picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                                     | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
                             startActivityForResult(picker, PICK_TRANSFER_FILES_REQUEST);
+                        } catch (Exception error) {
+                            Toast.makeText(this, "رابط الاقتران غير صالح", Toast.LENGTH_LONG).show();
+                        }
+                    }).show();
+        });
+
+        TextView sendFolder = button("إرسال مجلد كامل مع المجلدات الفرعية", PANEL2, WHITE);
+        LinearLayout.LayoutParams sendFolderLp = lp(-1, 48);
+        sendFolderLp.topMargin = dp(8);
+        page.addView(sendFolder, sendFolderLp);
+        sendFolder.setOnClickListener(v -> {
+            EditText inviteInput = new EditText(this);
+            inviteInput.setSingleLine(true);
+            inviteInput.setTextSize(12);
+            inviteInput.setTextColor(WHITE);
+            inviteInput.setHintTextColor(MUTED);
+            inviteInput.setHint("الصق رابط aboadamshare://pair هنا");
+            inviteInput.setText(pendingTransferInvite);
+            new AlertDialog.Builder(this)
+                    .setTitle("إرسال مجلد")
+                    .setMessage("الصق رابط الاقتران من الجهاز المستقبِل، ثم اختر المجلد المطلوب. سيتم الحفاظ على بنية المجلدات الفرعية.")
+                    .setView(inviteInput)
+                    .setNegativeButton("إلغاء", null)
+                    .setPositiveButton("اختيار المجلد", (dialog, which) -> {
+                        pendingTransferInvite = inviteInput.getText().toString().trim();
+                        try {
+                            android.net.Uri parsed = android.net.Uri.parse(pendingTransferInvite);
+                            if (!"aboadamshare".equals(parsed.getScheme())
+                                    || !"pair".equals(parsed.getHost())) {
+                                throw new IllegalArgumentException("رابط الاقتران غير صالح");
+                            }
+                            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                            picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                            startActivityForResult(picker, PICK_TRANSFER_FOLDER_REQUEST);
                         } catch (Exception error) {
                             Toast.makeText(this, "رابط الاقتران غير صالح", Toast.LENGTH_LONG).show();
                         }
@@ -5604,6 +5640,74 @@ public class MainActivity extends Activity {
         }
     }
 
+    private String safeTransferName(String value) {
+        String name = value == null ? "file" : value.trim();
+        name = name.replace('/', '_').replace('\\\\', '_').replace(':', '_');
+        if (name.isEmpty() || ".".equals(name) || "..".equals(name)) return "file";
+        return name;
+    }
+
+    private java.util.ArrayList<com.aboezzat.share.transfer.TransferLanClient.SourceFile>
+    collectTransferFolder(Uri treeUri) throws Exception {
+        getContentResolver().takePersistableUriPermission(treeUri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        java.util.ArrayList<com.aboezzat.share.transfer.TransferLanClient.SourceFile> result =
+                new java.util.ArrayList<>();
+        java.util.ArrayDeque<String[]> pending = new java.util.ArrayDeque<>();
+        java.util.HashSet<String> visitedDirectories = new java.util.HashSet<>();
+        java.util.HashSet<String> usedPaths = new java.util.HashSet<>();
+        String rootId = android.provider.DocumentsContract.getTreeDocumentId(treeUri);
+        pending.add(new String[]{rootId, ""});
+        while (!pending.isEmpty()) {
+            String[] current = pending.removeFirst();
+            String parentId = current[0];
+            String parentPath = current[1];
+            if (!visitedDirectories.add(parentId)) continue;
+            Uri childrenUri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(
+                    treeUri, parentId);
+            String[] projection = {
+                    android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE
+            };
+            try (android.database.Cursor cursor = getContentResolver().query(
+                    childrenUri, projection, null, null, null)) {
+                if (cursor == null) throw new java.io.IOException("مزود الملفات لم يُرجع محتويات المجلد");
+                int idColumn = cursor.getColumnIndexOrThrow(
+                        android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+                int nameColumn = cursor.getColumnIndexOrThrow(
+                        android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+                int mimeColumn = cursor.getColumnIndexOrThrow(
+                        android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE);
+                while (cursor.moveToNext()) {
+                    String documentId = cursor.getString(idColumn);
+                    String name = safeTransferName(cursor.getString(nameColumn));
+                    String relativePath = parentPath.isEmpty() ? name : parentPath + "/" + name;
+                    String mime = cursor.getString(mimeColumn);
+                    if (android.provider.DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                        if (visitedDirectories.size() + pending.size() >=
+                                com.aboezzat.share.transfer.TransferManifest.MAX_ENTRIES) {
+                            throw new java.io.IOException("المجلد يحتوي على عناصر أكثر من الحد المسموح");
+                        }
+                        pending.addLast(new String[]{documentId, relativePath});
+                    } else {
+                        if (result.size() >= com.aboezzat.share.transfer.TransferManifest.MAX_ENTRIES) {
+                            throw new java.io.IOException("عدد الملفات يتجاوز الحد المسموح");
+                        }
+                        if (!usedPaths.add(relativePath)) {
+                            throw new java.io.IOException("يوجد اسمان متكرران داخل المجلد: " + relativePath);
+                        }
+                        Uri fileUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(
+                                treeUri, documentId);
+                        result.add(new com.aboezzat.share.transfer.TransferLanClient.SourceFile(
+                                fileUri, relativePath));
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
     private String getDisplayName(Uri uri) {
         String name = uri.getLastPathSegment();
         try (android.database.Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
@@ -5784,39 +5888,51 @@ public class MainActivity extends Activity {
             }
             return;
         }
-        if (requestCode == PICK_TRANSFER_FILES_REQUEST) {
-            java.util.LinkedHashSet<Uri> chosen = new java.util.LinkedHashSet<>();
-            if (data.getClipData() != null) {
-                android.content.ClipData clips = data.getClipData();
-                for (int i = 0; i < clips.getItemCount(); i++) {
-                    Uri uri = clips.getItemAt(i) == null ? null : clips.getItemAt(i).getUri();
-                    if (uri != null) chosen.add(uri);
+        if (requestCode == PICK_TRANSFER_FILES_REQUEST || requestCode == PICK_TRANSFER_FOLDER_REQUEST) {
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+            java.util.ArrayList<com.aboezzat.share.transfer.TransferLanClient.SourceFile> sources;
+            try {
+                if (requestCode == PICK_TRANSFER_FOLDER_REQUEST) {
+                    sources = collectTransferFolder(data.getData());
+                } else {
+                    java.util.LinkedHashSet<Uri> chosen = new java.util.LinkedHashSet<>();
+                    if (data.getClipData() != null) {
+                        android.content.ClipData clips = data.getClipData();
+                        for (int i = 0; i < clips.getItemCount(); i++) {
+                            Uri uri = clips.getItemAt(i) == null ? null : clips.getItemAt(i).getUri();
+                            if (uri != null) chosen.add(uri);
+                        }
+                    } else if (data.getData() != null) {
+                        chosen.add(data.getData());
+                    }
+                    if (chosen.isEmpty()) {
+                        Toast.makeText(this, "لم يتم اختيار ملفات", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    sources = new java.util.ArrayList<>();
+                    java.util.HashMap<String, Integer> usedNames = new java.util.HashMap<>();
+                    for (Uri uri : chosen) {
+                        try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+                        catch (Exception ignored) { }
+                        String name = safeTransferName(getDisplayName(uri));
+                        Integer count = usedNames.get(name);
+                        int number = count == null ? 1 : count + 1;
+                        usedNames.put(name, number);
+                        if (number > 1) {
+                            int dot = name.lastIndexOf('.');
+                            name = dot > 0 ? name.substring(0, dot) + "_" + number + name.substring(dot)
+                                    : name + "_" + number;
+                        }
+                        sources.add(new com.aboezzat.share.transfer.TransferLanClient.SourceFile(uri, name));
+                    }
                 }
-            } else if (data.getData() != null) {
-                chosen.add(data.getData());
-            }
-            if (chosen.isEmpty()) {
-                Toast.makeText(this, "لم يتم اختيار ملفات", Toast.LENGTH_SHORT).show();
+            } catch (Exception error) {
+                Toast.makeText(this, "تعذر قراءة المجلد: " + error.getMessage(), Toast.LENGTH_LONG).show();
                 return;
             }
-            java.util.ArrayList<com.aboezzat.share.transfer.TransferLanClient.SourceFile> sources = new java.util.ArrayList<>();
-            java.util.HashMap<String, Integer> usedNames = new java.util.HashMap<>();
-            for (Uri uri : chosen) {
-                try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
-                catch (Exception ignored) { }
-                String name = getDisplayName(uri);
-                if (name == null || name.trim().isEmpty()) name = "file";
-                name = name.replace('/', '_').replace('\\', '_').replace(':', '_').trim();
-                if (name.isEmpty() || ".".equals(name) || "..".equals(name)) name = "file";
-                Integer count = usedNames.get(name);
-                int number = count == null ? 1 : count + 1;
-                usedNames.put(name, number);
-                if (number > 1) {
-                    int dot = name.lastIndexOf('.');
-                    name = dot > 0 ? name.substring(0, dot) + "_" + number + name.substring(dot)
-                            : name + "_" + number;
-                }
-                sources.add(new com.aboezzat.share.transfer.TransferLanClient.SourceFile(uri, name));
+            if (sources.isEmpty()) {
+                Toast.makeText(this, "المجلد لا يحتوي على ملفات قابلة للإرسال", Toast.LENGTH_LONG).show();
+                return;
             }
             if (activeTransferClient != null) activeTransferClient.cancel();
             activeTransferClient = new com.aboezzat.share.transfer.TransferLanClient();
