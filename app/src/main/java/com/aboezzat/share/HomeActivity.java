@@ -578,9 +578,7 @@ public final class HomeActivity extends Activity {
                 .setNegativeButton("إيقاف المشاركة", (d, w) -> {
                     if (webShareServer != null) { webShareServer.close(); webShareServer = null; }
                     toast("تم إيقاف مشاركة الويب");
-                }).setOnCancelListener(d -> {
-                    // Keep sharing active until explicitly stopped or the activity closes.
-                }).show();
+                }).setCancelable(false).show();
     }
 
     private void openFilePicker() {
