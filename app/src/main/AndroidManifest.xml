@@ -73,13 +73,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Legacy browser screen is no longer a launcher or user-facing entry point. -->
-        <activity
-            android:name=".MainActivity"
-            android:exported="false"
-            android:launchMode="singleTask"
-            android:configChanges="orientation|screenSize|keyboardHidden" />
-
         <service
             android:name=".transfer.TransferForegroundService"
             android:enabled="true"
