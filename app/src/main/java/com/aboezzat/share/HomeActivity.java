@@ -44,6 +44,7 @@ import android.widget.Toast;
 
 import com.aboezzat.share.transfer.TransferForegroundService;
 import com.aboezzat.share.transfer.TransferLanClient;
+import com.aboezzat.share.transfer.WebShareServer;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
 import com.google.zxing.MultiFormatWriter;
@@ -61,6 +62,7 @@ import java.util.List;
 public final class HomeActivity extends Activity {
     private static final int PICK_FILES = 7101;
     private static final int PICK_FOLDER = 7103;
+    private static final int PICK_WEB_FILES = 7104;
     private static final int REQUEST_NOTIFICATIONS = 7102;
     private static final int BG = Color.rgb(16, 29, 53);
     private static final int SURFACE = Color.rgb(19, 28, 48);
@@ -82,6 +84,7 @@ public final class HomeActivity extends Activity {
     private final ArrayList<String> selectedNames = new ArrayList<>();
     private String activeInvite = "";
     private TransferLanClient sender;
+    private WebShareServer webShareServer;
     private boolean receiverRegistered;
     private long transferStartedAt;
 
@@ -142,6 +145,7 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onDestroy() {
         if (sender != null) sender.cancel();
+        if (webShareServer != null) webShareServer.close();
         super.onDestroy();
     }
 
@@ -227,8 +231,7 @@ public final class HomeActivity extends Activity {
         shortcuts.addView(shortcutCard("الهاتف", R.drawable.ic_share_phone, this::showInviteEntry),
                 new LinearLayout.LayoutParams(0, dp(88), 1));
         shortcuts.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        shortcuts.addView(shortcutCard("مشاركة ويب", R.drawable.ic_share_globe, () ->
-                toast("مشاركة الويب بدون تثبيت التطبيق ضمن مرحلة التنفيذ التالية.")),
+        shortcuts.addView(shortcutCard("مشاركة ويب", R.drawable.ic_share_globe, this::openWebSharePicker),
                 new LinearLayout.LayoutParams(0, dp(88), 1));
         shortcuts.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
         shortcuts.addView(shortcutCard("السجل", R.drawable.ic_share_history, this::showHistoryInfo),
@@ -511,6 +514,75 @@ public final class HomeActivity extends Activity {
         }, "AboAdamApkExporter").start();
     }
 
+    private void openWebSharePicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try { startActivityForResult(intent, PICK_WEB_FILES); }
+        catch (Exception error) { toast("تعذّر فتح مدير الملفات"); }
+    }
+
+    private void startWebShare() {
+        if (selectedUris.isEmpty()) { toast("اختر ملفات للمشاركة أولاً"); return; }
+        if (webShareServer != null) webShareServer.close();
+        ArrayList<WebShareServer.SharedFile> files = new ArrayList<>();
+        for (int i = 0; i < selectedUris.size(); i++) {
+            files.add(new WebShareServer.SharedFile(selectedUris.get(i), selectedNames.get(i)));
+        }
+        webShareServer = new WebShareServer(this, files, new WebShareServer.Listener() {
+            @Override public void onStarted(String url) {
+                runOnUiThread(() -> showWebShareDialog(url));
+            }
+            @Override public void onError(String message) {
+                runOnUiThread(() -> toast(message));
+            }
+        });
+        try { webShareServer.start(); }
+        catch (Exception error) {
+            toast(error.getMessage() == null ? "تعذّر تشغيل مشاركة الويب" : error.getMessage());
+            webShareServer.close();
+            webShareServer = null;
+        }
+    }
+
+    private void showWebShareDialog(String url) {
+        if (isFinishing()) return;
+        LinearLayout box = dialogContent();
+        TextView title = text("مشاركة بدون تثبيت التطبيق", 20, TEXT, true);
+        title.setGravity(Gravity.CENTER);
+        box.addView(title);
+        TextView hint = text("امسح الرمز بكاميرا الهاتف الآخر. يجب أن يكون الجهازان على نفس Wi-Fi أو نقطة الاتصال.", 12, MUTED, false);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(0, dp(8), 0, dp(14));
+        box.addView(hint);
+        ImageView qr = new ImageView(this);
+        qr.setImageBitmap(makeQr(url));
+        qr.setBackground(round(Color.WHITE, 18, Color.WHITE));
+        qr.setPadding(dp(10), dp(10), dp(10), dp(10));
+        LinearLayout.LayoutParams qrLp = new LinearLayout.LayoutParams(dp(236), dp(236));
+        qrLp.gravity = Gravity.CENTER;
+        box.addView(qr, qrLp);
+        TextView address = text(url, 12, CYAN, true);
+        address.setGravity(Gravity.CENTER);
+        address.setPadding(0, dp(12), 0, dp(4));
+        box.addView(address);
+        new AlertDialog.Builder(this).setView(box)
+                .setPositiveButton("نسخ الرابط", (d, w) -> {
+                    android.content.ClipboardManager clipboard =
+                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    clipboard.setPrimaryClip(ClipData.newPlainText("AboAdam Share", url));
+                    toast("تم نسخ رابط المشاركة");
+                })
+                .setNegativeButton("إيقاف المشاركة", (d, w) -> {
+                    if (webShareServer != null) { webShareServer.close(); webShareServer = null; }
+                    toast("تم إيقاف مشاركة الويب");
+                }).setOnCancelListener(d -> {
+                    // Keep sharing active until explicitly stopped or the activity closes.
+                }).show();
+    }
+
     private void openFilePicker() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -537,6 +609,16 @@ public final class HomeActivity extends Activity {
             } catch (Exception error) {
                 toast("تعذّر قراءة المجلد: " + error.getMessage());
             }
+            return;
+        }
+        if (requestCode == PICK_WEB_FILES) {
+            selectedUris.clear();
+            selectedNames.clear();
+            if (data.getClipData() != null) {
+                ClipData clip = data.getClipData();
+                for (int i = 0; i < clip.getItemCount(); i++) addSelectedUri(clip.getItemAt(i).getUri(), data);
+            } else if (data.getData() != null) addSelectedUri(data.getData(), data);
+            if (!selectedUris.isEmpty()) startWebShare();
             return;
         }
         if (requestCode != PICK_FILES) return;
