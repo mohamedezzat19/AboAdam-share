@@ -176,10 +176,13 @@ public class MainActivity extends Activity {
     };
     private int currentLocalMediaIndex = 0;
     private static final int PICK_LOCAL_MEDIA_REQUEST = 902;
+    private static final int PICK_TRANSFER_FILES_REQUEST = 909;
     private volatile ServerSocket localMediaServer;
     private volatile boolean localMediaServerRunning = false;
     private com.aboezzat.share.transfer.TransferLanServer transferLanServer;
     private TextView transferStatusView, transferInviteView;
+    private String pendingTransferInvite = "";
+    private com.aboezzat.share.transfer.TransferLanClient activeTransferClient;
 
     @Override @SuppressLint("SetJavaScriptEnabled")
     protected void onCreate(Bundle state) {
@@ -1172,7 +1175,45 @@ public class MainActivity extends Activity {
         inviteLp.topMargin = dp(12);
         page.addView(inviteCard, inviteLp);
 
-        TextView note = text("ملاحظة: هذه المرحلة تجهّز الاستقبال المشفّر. إرسال الملفات من واجهة الجهاز الآخر وربط قارئ QR قيد الاستكمال؛ لا تعتبر النقل بين جهازين جاهزًا للاستخدام بعد.", 12, MUTED, false);
+        TextView sendFiles = button("إرسال ملفات إلى جهاز آخر", PANEL2, WHITE);
+        LinearLayout.LayoutParams sendFilesLp = lp(-1, 48);
+        sendFilesLp.topMargin = dp(12);
+        page.addView(sendFiles, sendFilesLp);
+        sendFiles.setOnClickListener(v -> {
+            EditText inviteInput = new EditText(this);
+            inviteInput.setSingleLine(true);
+            inviteInput.setTextSize(12);
+            inviteInput.setTextColor(WHITE);
+            inviteInput.setHintTextColor(MUTED);
+            inviteInput.setHint("الصق رابط aboadamshare://pair هنا");
+            inviteInput.setText(pendingTransferInvite);
+            new AlertDialog.Builder(this)
+                    .setTitle("الاقتران بالجهاز المستقبِل")
+                    .setMessage("انسخ رابط الاقتران من الجهاز الآخر والصقه هنا. الرابط يحتوي مفتاحًا سريًا؛ لا تشاركه إلا مع جهازك.")
+                    .setView(inviteInput)
+                    .setNegativeButton("إلغاء", null)
+                    .setPositiveButton("اختيار الملفات", (dialog, which) -> {
+                        pendingTransferInvite = inviteInput.getText().toString().trim();
+                        try {
+                            android.net.Uri parsed = android.net.Uri.parse(pendingTransferInvite);
+                            if (!"aboadamshare".equals(parsed.getScheme())
+                                    || !"pair".equals(parsed.getHost())) {
+                                throw new IllegalArgumentException("رابط الاقتران غير صالح");
+                            }
+                            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                            picker.addCategory(Intent.CATEGORY_OPENABLE);
+                            picker.setType("*/*");
+                            picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                            picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                            startActivityForResult(picker, PICK_TRANSFER_FILES_REQUEST);
+                        } catch (Exception error) {
+                            Toast.makeText(this, "رابط الاقتران غير صالح", Toast.LENGTH_LONG).show();
+                        }
+                    }).show();
+        });
+
+        TextView note = text("ملاحظة: يمكن إرسال الملفات باختيارها بعد لصق رابط الاقتران من الجهاز المستقبِل. يظل النقل محليًا ومشفّرًا، ويجب أن يكون الجهازان على نفس شبكة Wi‑Fi.", 12, MUTED, false);
         note.setGravity(Gravity.TOP | Gravity.RIGHT);
         note.setPadding(0, dp(12), 0, 0);
         page.addView(note, lp(-1, -2));
@@ -5734,6 +5775,69 @@ public class MainActivity extends Activity {
             }
             return;
         }
+        if (requestCode == PICK_TRANSFER_FILES_REQUEST) {
+            java.util.LinkedHashSet<Uri> chosen = new java.util.LinkedHashSet<>();
+            if (data.getClipData() != null) {
+                android.content.ClipData clips = data.getClipData();
+                for (int i = 0; i < clips.getItemCount(); i++) {
+                    Uri uri = clips.getItemAt(i) == null ? null : clips.getItemAt(i).getUri();
+                    if (uri != null) chosen.add(uri);
+                }
+            } else if (data.getData() != null) {
+                chosen.add(data.getData());
+            }
+            if (chosen.isEmpty()) {
+                Toast.makeText(this, "لم يتم اختيار ملفات", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            java.util.ArrayList<com.aboezzat.share.transfer.TransferLanClient.SourceFile> sources = new java.util.ArrayList<>();
+            java.util.HashMap<String, Integer> usedNames = new java.util.HashMap<>();
+            for (Uri uri : chosen) {
+                try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+                catch (Exception ignored) { }
+                String name = getDisplayName(uri);
+                if (name == null || name.trim().isEmpty()) name = "file";
+                name = name.replace('/', '_').replace('\\\\', '_').replace(':', '_').trim();
+                if (name.isEmpty() || ".".equals(name) || "..".equals(name)) name = "file";
+                Integer count = usedNames.get(name);
+                int number = count == null ? 1 : count + 1;
+                usedNames.put(name, number);
+                if (number > 1) {
+                    int dot = name.lastIndexOf('.');
+                    name = dot > 0 ? name.substring(0, dot) + "_" + number + name.substring(dot)
+                            : name + "_" + number;
+                }
+                sources.add(new com.aboezzat.share.transfer.TransferLanClient.SourceFile(uri, name));
+            }
+            if (activeTransferClient != null) activeTransferClient.cancel();
+            activeTransferClient = new com.aboezzat.share.transfer.TransferLanClient();
+            if (transferStatusView != null) transferStatusView.setText("جارٍ تجهيز " + sources.size() + " ملف...");
+            activeTransferClient.send(getApplicationContext(), pendingTransferInvite, sources,
+                    "AboAdam Share", new com.aboezzat.share.transfer.TransferLanClient.Listener() {
+                @Override public void onProgress(String path, long fileBytes, long fileSize,
+                                                 long totalSentBytes, long totalBytes) {
+                    runOnUiThread(() -> {
+                        if (transferStatusView != null) transferStatusView.setText(
+                                "جارٍ إرسال: " + path + "\\n" + fileBytes + " / " + fileSize
+                                        + " بايت\\nالإجمالي: " + totalSentBytes + " / " + totalBytes);
+                    });
+                }
+                @Override public void onComplete(int fileCount, long totalBytes) {
+                    runOnUiThread(() -> {
+                        if (transferStatusView != null) transferStatusView.setText(
+                                "اكتمل إرسال " + fileCount + " ملف (" + totalBytes + " بايت)");
+                        Toast.makeText(MainActivity.this, "تم إرسال الملفات بنجاح", Toast.LENGTH_LONG).show();
+                    });
+                }
+                @Override public void onError(String message) {
+                    runOnUiThread(() -> {
+                        if (transferStatusView != null) transferStatusView.setText(message);
+                        Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
+                    });
+                }
+            });
+            return;
+        }
         if (resultCode != RESULT_OK || data == null) return;
         if (requestCode == PICK_LOCAL_MEDIA_REQUEST) {
             // Build the replacement selection first. Some document providers can return
@@ -5860,6 +5964,10 @@ public class MainActivity extends Activity {
         if (transferLanServer != null) {
             transferLanServer.close();
             transferLanServer = null;
+        }
+        if (activeTransferClient != null) {
+            activeTransferClient.cancel();
+            activeTransferClient = null;
         }
         // Invalidate pending authenticated WebView URL-resolution retries before
         // destroying tabs so late JavaScript callbacks cannot act on stale pages.
