@@ -254,6 +254,11 @@ public final class TransferLanServer implements AutoCloseable {
                 assembler = new TransferFileAssembler(privateRoot, transferId, entry);
                 session.files.put(relativePath, assembler);
             }
+            if (offset != assembler.getNextOffset()) {
+                respond(output, 409, "{\\"error\\":\\"resume_offset_required\\",\\"nextOffset\\":"
+                        + assembler.getNextOffset() + "}");
+                return;
+            }
             assembler.writeChunk(offset, plain);
             long received = assembler.getNextOffset();
             boolean complete = received == entry.getSizeBytes();
