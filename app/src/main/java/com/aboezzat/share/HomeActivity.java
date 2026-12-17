@@ -197,7 +197,7 @@ public final class HomeActivity extends Activity {
         hero.setBackground(roundGradient(new int[]{Color.rgb(25, 65, 111), Color.rgb(31, 43, 89)}, 26));
         TextView eyebrow = text("مشاركة محلية مشفّرة", 12, Color.rgb(174, 229, 255), true);
         hero.addView(eyebrow);
-        TextView headline = text("انقل ملفاتك\\nفي ثوانٍ.", 29, TEXT, true);
+        TextView headline = text("انقل ملفاتك\nفي ثوانٍ.", 29, TEXT, true);
         headline.setPadding(0, dp(10), 0, dp(8));
         hero.addView(headline);
         hero.addView(text("من هاتف لهاتف، أو إلى شاشة التلفزيون — بدون إنترنت.", 13,
@@ -627,7 +627,7 @@ public final class HomeActivity extends Activity {
                         long elapsed = Math.max(1L, SystemClock.elapsedRealtime() - transferStartedAt);
                         long speed = totalSent * 1000L / elapsed;
                         long remaining = speed > 0 ? Math.max(0L, (total - totalSent) / speed) : -1L;
-                        transferText.setText("جارٍ إرسال " + path + "\\n"
+                        transferText.setText("جارٍ إرسال " + path + "\n"
                                 + human(totalSent) + " من " + human(total) + "  •  "
                                 + human(speed) + "/ث" + (remaining >= 0 ? "  •  متبقّي " + duration(remaining) : ""));
                     }
