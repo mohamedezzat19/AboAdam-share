@@ -1,10 +1,15 @@
-name: Build AboEzzat Share APK
+name: Build AboAdam Share APK
+
+concurrency:
+  group: abo-adam-share-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}', github.event_name, github.ref) }}
+  cancel-in-progress: true
 
 on:
   workflow_dispatch:
   push:
     branches:
       - main
+      - abo-adam-share-foundation
     tags:
       - 'v*'
   pull_request:
@@ -16,7 +21,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Android APK
+    name: Build signed Release APK
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -47,16 +52,8 @@ jobs:
         with:
           gradle-version: '8.6'
 
-      - name: Build debug APK
-        run: gradle assembleDebug
-
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: AboEzzatShareNew-debug-${{ github.run_number }}
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
+      - name: Run transfer safety unit tests
+        run: gradle testDebugUnitTest
 
       - name: Detect signing configuration
         id: signing
@@ -67,16 +64,14 @@ jobs:
         shell: bash
         run: |
           if [[ -z "$KEYSTORE_BASE64" || -z "$STORE_PASSWORD" || -z "$KEY_PASSWORD" ]]; then
-            echo "HAS_SIGNING=false" >> "$GITHUB_ENV"
-            echo "Signing secrets missing or unavailable; building debug APK only."
-            exit 0
+            echo "::error::Release signing secrets are required; refusing to produce an unsigned/debug-only build."
+            exit 1
           fi
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release-keystore.jks"
           ALIAS="$(keytool -list -keystore "$RUNNER_TEMP/release-keystore.jks" -storepass "$STORE_PASSWORD" -v 2>/dev/null | sed -n 's/^Alias name: //p' | head -n 1)"
           if [[ -z "$ALIAS" ]]; then
-            echo "HAS_SIGNING=false" >> "$GITHUB_ENV"
-            echo "::warning::Could not read an alias from the keystore; check the keystore and store password."
-            exit 0
+            echo "::error::Could not read an alias from the release keystore; check the keystore and store password."
+            exit 1
           fi
           echo "KEYSTORE_FILE=$RUNNER_TEMP/release-keystore.jks" >> "$GITHUB_ENV"
           echo "KEY_ALIAS=$ALIAS" >> "$GITHUB_ENV"
@@ -84,7 +79,6 @@ jobs:
           echo "Signing configuration detected; secret values are not printed."
 
       - name: Build signed release APK
-        if: ${{ env.HAS_SIGNING == 'true' }}
         env:
           KEYSTORE_FILE: ${{ runner.temp }}/release-keystore.jks
           KEYSTORE_PASSWORD: ${{ secrets.ABOEZZAT_SHARE_KEYSTORE_PASSWORD }}
@@ -93,10 +87,9 @@ jobs:
         run: gradle assembleRelease
 
       - name: Upload signed release APK
-        if: ${{ env.HAS_SIGNING == 'true' }}
         uses: actions/upload-artifact@v4
         with:
-          name: AboEzzatShareNew-release-${{ github.run_number }}
+          name: AboAdamShare-release-${{ github.run_number }}
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
@@ -106,7 +99,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Build ${{ github.run_number }}
+          name: AboAdam Share Build ${{ github.run_number }}
           body: "versionCode: ${{ github.run_number }}\nAutomated signed APK build."
           files: app/build/outputs/apk/release/app-release.apk
           generate_release_notes: true

@@ -1,0 +1,330 @@
+package com.aboezzat.share.transfer;
+
+import android.content.ContentResolver;
+import android.content.Context;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.OpenableColumns;
+
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Sends SAF-selected files to a paired private-LAN AboAdam Share receiver.
+ * Every manifest and chunk is AES-GCM authenticated; the invite secret never
+ * travels in HTTP headers or URLs.
+ */
+public final class TransferLanClient {
+    public static final class SourceFile {
+        public final Uri uri;
+        public final String relativePath;
+
+        public SourceFile(Uri uri, String relativePath) {
+            if (uri == null) throw new IllegalArgumentException("Missing file URI");
+            this.uri = uri;
+            this.relativePath = TransferPathPolicy.validateRelativePath(relativePath);
+        }
+    }
+
+    public interface Listener {
+        void onProgress(String relativePath, long fileBytes, long fileSize,
+                        long totalSentBytes, long totalBytes);
+        void onComplete(int fileCount, long totalBytes);
+        void onError(String message);
+    }
+
+    private static final MediaType BINARY = MediaType.parse("application/octet-stream");
+    private static final OkHttpClient HTTP = new OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(90, TimeUnit.SECONDS)
+            .writeTimeout(90, TimeUnit.SECONDS)
+            .callTimeout(0, TimeUnit.MILLISECONDS)
+            .retryOnConnectionFailure(true)
+            .build();
+
+    private final AtomicBoolean cancelled = new AtomicBoolean(false);
+    private volatile okhttp3.Call activeCall;
+
+    public void cancel() {
+        cancelled.set(true);
+        okhttp3.Call call = activeCall;
+        if (call != null) call.cancel();
+    }
+
+    public void send(Context context, String invite, List<SourceFile> files,
+                     String senderName, Listener listener) {
+        if (context == null || files == null || files.isEmpty()) {
+            throw new IllegalArgumentException("Select at least one file");
+        }
+        cancelled.set(false);
+        Thread worker = new Thread(() -> {
+            try {
+                sendBlocking(context.getApplicationContext(), invite, files,
+                        senderName == null ? "AboAdam device" : senderName, listener);
+            } catch (Exception error) {
+                if (listener != null && !cancelled.get()) {
+                    listener.onError("فشل النقل: " + safeMessage(error));
+                }
+            }
+        }, "AboAdamTransferSender");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    private void sendBlocking(Context context, String invite, List<SourceFile> files,
+                              String senderName, Listener listener) throws Exception {
+        Invite target = Invite.parse(invite);
+        ContentResolver resolver = context.getContentResolver();
+        ArrayList<TransferManifest.Entry> entries = new ArrayList<>();
+        ArrayList<Long> sizes = new ArrayList<>();
+        long totalBytes = 0L;
+
+        for (SourceFile file : files) {
+            checkCancelled();
+            long size = querySize(resolver, file.uri);
+            if (size < 0) size = countBytes(resolver, file.uri);
+            if (Long.MAX_VALUE - totalBytes < size) throw new IOException("Transfer size overflow");
+            totalBytes += size;
+            if (totalBytes > TransferManifest.MAX_TOTAL_BYTES) throw new IOException("Transfer is too large");
+            String digest;
+            try (InputStream input = resolver.openInputStream(file.uri)) {
+                if (input == null) throw new IOException("Cannot open selected file");
+                digest = TransferPathPolicy.sha256(input);
+            }
+            entries.add(new TransferManifest.Entry(file.relativePath, size, digest));
+            sizes.add(size);
+        }
+
+        TransferManifest manifest = TransferManifest.create(senderName, entries);
+        JSONObject manifestJson = new JSONObject();
+        manifestJson.put("version", manifest.getVersion());
+        manifestJson.put("transferId", manifest.getTransferId());
+        manifestJson.put("senderName", manifest.getSenderName());
+        JSONArray array = new JSONArray();
+        for (TransferManifest.Entry entry : manifest.getEntries()) {
+            JSONObject item = new JSONObject();
+            item.put("path", entry.getRelativePath());
+            item.put("size", entry.getSizeBytes());
+            item.put("sha256", entry.getSha256());
+            array.put(item);
+        }
+        manifestJson.put("entries", array);
+        byte[] manifestBytes = manifestJson.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] encryptedManifest = TransferCrypto.encryptChunk(target.secret,
+                manifest.getTransferId(), "__manifest__.json", 0, manifestBytes);
+        JSONObject manifestReply = post(target, "/v1/manifest/" + manifest.getTransferId(),
+                encryptedManifest);
+        if (!manifestReply.optBoolean("ok", false)) throw new IOException("Receiver rejected transfer manifest");
+
+        long totalSent = 0L;
+        for (int i = 0; i < files.size(); i++) {
+            checkCancelled();
+            SourceFile source = files.get(i);
+            long fileSize = sizes.get(i);
+            long offset = 0L;
+            InputStream input = resolver.openInputStream(source.uri);
+            if (input == null) throw new IOException("Cannot open selected file for sending");
+            try {
+                while (offset < fileSize) {
+                    checkCancelled();
+                    byte[] plain = readChunk(input, (int) Math.min(
+                            TransferProtocol.CHUNK_SIZE_BYTES, fileSize - offset));
+                    if (plain.length == 0) throw new IOException("Source file changed during transfer");
+                    byte[] encrypted = TransferCrypto.encryptChunk(target.secret,
+                            manifest.getTransferId(), source.relativePath, offset, plain);
+                    String pathQuery = URLEncoder.encode(source.relativePath, "UTF-8");
+                    JSONObject reply;
+                    try {
+                        reply = post(target, "/v1/chunk/" + manifest.getTransferId()
+                                + "?path=" + pathQuery + "&offset=" + offset, encrypted);
+                    } catch (HttpStatusException status) {
+                        if (status.statusCode == 409 && status.body.has("nextOffset")) {
+                            long resume = status.body.getLong("nextOffset");
+                            if (resume < 0 || resume > fileSize
+                                    || (resume != fileSize && resume % TransferProtocol.CHUNK_SIZE_BYTES != 0)) {
+                                throw new IOException("Receiver returned an invalid resume offset");
+                            }
+                            input.close();
+                            input = resolver.openInputStream(source.uri);
+                            if (input == null) throw new IOException("Cannot reopen source file");
+                            skipFully(input, resume);
+                            offset = resume;
+                            totalSent = recalculateCompletedBytes(sizes, i) + offset;
+                            if (offset == fileSize && listener != null) {
+                                listener.onProgress(source.relativePath, offset, fileSize, totalSent, totalBytes);
+                            }
+                            continue;
+                        }
+                        throw status;
+                    }
+                    long next = reply.getLong("nextOffset");
+                    boolean receiverAlreadyComplete = reply.optBoolean("complete", false)
+                            && next == fileSize && next != offset + plain.length;
+                    if (next != offset + plain.length && !receiverAlreadyComplete) {
+                        throw new IOException("Receiver acknowledged an unexpected offset");
+                    }
+                    offset = next;
+                    totalSent = recalculateCompletedBytes(sizes, i) + offset;
+                    if (listener != null) listener.onProgress(source.relativePath,
+                            offset, fileSize, totalSent, totalBytes);
+                }
+            } finally {
+                try { input.close(); } catch (IOException ignored) { }
+            }
+        }
+        if (listener != null) listener.onComplete(files.size(), totalBytes);
+    }
+
+    private JSONObject post(Invite target, String path, byte[] payload) throws Exception {
+        checkCancelled();
+        String url = "http://" + target.host + ":" + target.port + path;
+        Request request = new Request.Builder().url(url)
+                .post(RequestBody.create(payload, BINARY))
+                .header("Content-Type", "application/octet-stream")
+                .header("Cache-Control", "no-store")
+                .build();
+        okhttp3.Call call = HTTP.newCall(request);
+        activeCall = call;
+        try (Response response = call.execute()) {
+            String text = response.body() == null ? "{}" : response.body().string();
+            JSONObject json = new JSONObject(text);
+            if (!response.isSuccessful()) throw new HttpStatusException(response.code(), json);
+            return json;
+        } finally {
+            activeCall = null;
+        }
+    }
+
+    private static long querySize(ContentResolver resolver, Uri uri) {
+        try (Cursor cursor = resolver.query(uri, new String[]{OpenableColumns.SIZE},
+                null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.SIZE);
+                if (index >= 0 && !cursor.isNull(index)) return cursor.getLong(index);
+            }
+        } catch (Exception ignored) { }
+        return -1L;
+    }
+
+    private static long countBytes(ContentResolver resolver, Uri uri) throws IOException {
+        long total = 0L;
+        try (InputStream input = resolver.openInputStream(uri)) {
+            if (input == null) throw new IOException("Cannot open selected file");
+            byte[] buffer = new byte[64 * 1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > TransferManifest.MAX_TOTAL_BYTES) throw new IOException("File is too large");
+            }
+        }
+        return total;
+    }
+
+    private static byte[] readChunk(InputStream input, int expected) throws IOException {
+        byte[] result = new byte[expected];
+        int offset = 0;
+        while (offset < expected) {
+            int count = input.read(result, offset, expected - offset);
+            if (count < 0) break;
+            offset += count;
+        }
+        if (offset == expected) return result;
+        return java.util.Arrays.copyOf(result, offset);
+    }
+
+    private static void skipFully(InputStream input, long amount) throws IOException {
+        long remaining = amount;
+        while (remaining > 0) {
+            long skipped = input.skip(remaining);
+            if (skipped <= 0) {
+                if (input.read() == -1) throw new IOException("Cannot resume source file");
+                skipped = 1;
+            }
+            remaining -= skipped;
+        }
+    }
+
+    private static long recalculateCompletedBytes(List<Long> sizes, int currentIndex) {
+        long total = 0L;
+        for (int i = 0; i < currentIndex; i++) total += sizes.get(i);
+        return total;
+    }
+
+    private void checkCancelled() throws IOException {
+        if (cancelled.get()) throw new IOException("Transfer cancelled");
+    }
+
+    private static String safeMessage(Exception error) {
+        String message = error.getMessage();
+        if (message == null || message.trim().isEmpty()) return error.getClass().getSimpleName();
+        return message.length() > 120 ? message.substring(0, 120) : message;
+    }
+
+    private static final class Invite {
+        final String host;
+        final int port;
+        final byte[] secret;
+
+        Invite(String host, int port, byte[] secret) {
+            this.host = host;
+            this.port = port;
+            this.secret = secret;
+        }
+
+        static Invite parse(String value) throws Exception {
+            Uri uri = Uri.parse(value == null ? "" : value.trim());
+            if (!"aboadamshare".equals(uri.getScheme()) || !"pair".equals(uri.getHost())) {
+                throw new IllegalArgumentException("رابط اقتران AboAdam Share غير صالح");
+            }
+            String host = uri.getQueryParameter("host");
+            String portText = uri.getQueryParameter("port");
+            String secretHex = uri.getQueryParameter("secret");
+            if (host == null || !host.matches("(?:10|192\\.168|172\\.(?:1[6-9]|2[0-9]|3[01]))\\.(?:[0-9]{1,3})\\.(?:[0-9]{1,3})")) {
+                throw new IllegalArgumentException("عنوان الجهاز يجب أن يكون IPv4 خاصًا بالشبكة المحلية");
+            }
+            String[] octets = host.split("\\.");
+            for (String octet : octets) {
+                int number = Integer.parseInt(octet);
+                if (number < 0 || number > 255) throw new IllegalArgumentException("Invalid IPv4 address");
+            }
+            int port = Integer.parseInt(portText);
+            if (port < 1 || port > 65535 || secretHex == null
+                    || !secretHex.matches("(?i)^[0-9a-f]{64}$")) {
+                throw new IllegalArgumentException("بيانات الاقتران غير مكتملة");
+            }
+            byte[] secret = new byte[32];
+            for (int i = 0; i < secret.length; i++) {
+                secret[i] = (byte) Integer.parseInt(secretHex.substring(i * 2, i * 2 + 2), 16);
+            }
+            return new Invite(host, port, secret);
+        }
+    }
+
+    private static final class HttpStatusException extends IOException {
+        final int statusCode;
+        final JSONObject body;
+        HttpStatusException(int statusCode, JSONObject body) {
+            super("Receiver returned HTTP " + statusCode);
+            this.statusCode = statusCode;
+            this.body = body;
+        }
+    }
+}

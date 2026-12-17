@@ -8,7 +8,9 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.Context;
+import android.content.BroadcastReceiver;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -42,6 +44,12 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
+import com.google.zxing.MultiFormatWriter;
+import com.google.zxing.common.BitMatrix;
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -176,8 +184,43 @@ public class MainActivity extends Activity {
     };
     private int currentLocalMediaIndex = 0;
     private static final int PICK_LOCAL_MEDIA_REQUEST = 902;
+    private static final int PICK_TRANSFER_FILES_REQUEST = 909;
+    private static final int PICK_TRANSFER_FOLDER_REQUEST = 910;
     private volatile ServerSocket localMediaServer;
     private volatile boolean localMediaServerRunning = false;
+    private boolean transferEventsRegistered = false;
+    private final BroadcastReceiver transferEventsReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            String type = intent.getStringExtra(com.aboezzat.share.transfer.TransferForegroundService.EXTRA_TYPE);
+            if ("started".equals(type)) {
+                String host = intent.getStringExtra("host");
+                int port = intent.getIntExtra("port", 0);
+                if (transferStatusView != null) transferStatusView.setText("الاستقبال يعمل على " + host + ":" + port);
+                if (transferInviteView != null) transferInviteView.setText(intent.getStringExtra("invite"));
+                updateTransferQr(intent.getStringExtra("invite"));
+            } else if ("progress".equals(type)) {
+                String path = intent.getStringExtra("detail");
+                long received = intent.getLongExtra("received", 0);
+                long total = intent.getLongExtra("total", 0);
+                boolean complete = intent.getBooleanExtra("complete", false);
+                if (transferStatusView != null) transferStatusView.setText((complete ? "اكتمل: " : "جارٍ الاستقبال: ") + path + "\n" + received + " / " + total + " بايت");
+                if (transferProgressBar != null) transferProgressBar.setProgress(total <= 0 ? (complete ? 1000 : 0) : (int)Math.min(1000L, received * 1000L / total));
+            } else if ("error".equals(type)) {
+                String message = intent.getStringExtra("detail");
+                Toast.makeText(MainActivity.this, message == null ? "حدث خطأ في النقل" : message, Toast.LENGTH_LONG).show();
+            } else if ("stopped".equals(type)) {
+                if (transferStatusView != null) transferStatusView.setText("الاستقبال متوقف");
+                if (transferProgressBar != null) transferProgressBar.setProgress(0);
+                if (transferInviteView != null) transferInviteView.setText("انتهى رمز الاقتران. ابدأ الاستقبال لإنشاء رمز جديد.");
+                updateTransferQr("");
+            }
+        }
+    };
+    private TextView transferStatusView, transferInviteView;
+    private ImageView transferQrView;
+    private android.widget.ProgressBar transferProgressBar;
+    private String pendingTransferInvite = "";
+    private com.aboezzat.share.transfer.TransferLanClient activeTransferClient;
 
     @Override @SuppressLint("SetJavaScriptEnabled")
     protected void onCreate(Bundle state) {
@@ -230,6 +273,12 @@ public class MainActivity extends Activity {
             if (data == null) return;
 
             String scheme = data.getScheme();
+            if ("aboadamshare".equalsIgnoreCase(scheme) && "pair".equalsIgnoreCase(data.getHost())) {
+                pendingTransferInvite = data.toString();
+                showTransferCenter();
+                Toast.makeText(this, "تم استلام رابط الاقتران؛ اختر إرسال ملفات أو مجلد.", Toast.LENGTH_LONG).show();
+                return;
+            }
             if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
                 String sharedUrl = BrowserEngine.normalizeAddress(data.toString());
                 sendPlatformLinkToScreen(sharedUrl);
@@ -997,6 +1046,7 @@ public class MainActivity extends Activity {
         String[][] entries = {
             {"🌐", "المتصفح وقناص الفيديو", "browser"},
             {"📡", "جهاز الاستقبال", "receiver"},
+            {"📤", "نقل الملفات بين الأجهزة", "transfer"},
             {"📁", "وسائط الهاتف", "phone_media"},
             {"📺", "تشغيل IPTV", "iptv"},
             {"🕒", "الوسائط الأخيرة", "recent"},
@@ -1089,9 +1139,235 @@ public class MainActivity extends Activity {
         else if ("popular".equals(key)) showPopularSites();
         else if ("downloads".equals(key)) openDownloads();
         else if ("receiver".equals(key)) showReceiverPicker();
+        else if ("transfer".equals(key)) showTransferCenter();
         else if ("settings".equals(key)) showAppSettings();
         else if ("backup".equals(key)) showBackupOptions();
         else if ("exit".equals(key)) finish();
+    }
+
+
+    private void updateTransferQr(String invite) {
+        if (transferQrView == null) return;
+        if (invite == null || !invite.startsWith("aboadamshare://pair?")) {
+            transferQrView.setImageDrawable(null);
+            transferQrView.setVisibility(View.GONE);
+            return;
+        }
+        try {
+            java.util.EnumMap<EncodeHintType, Object> hints = new java.util.EnumMap<>(EncodeHintType.class);
+            hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M);
+            hints.put(EncodeHintType.MARGIN, 2);
+            BitMatrix matrix = new MultiFormatWriter().encode(invite, BarcodeFormat.QR_CODE, 512, 512, hints);
+            Bitmap bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888);
+            for (int y = 0; y < 512; y++) {
+                for (int x = 0; x < 512; x++) bitmap.setPixel(x, y, matrix.get(x, y) ? Color.BLACK : Color.WHITE);
+            }
+            transferQrView.setImageBitmap(bitmap);
+            transferQrView.setVisibility(View.VISIBLE);
+        } catch (Exception error) {
+            transferQrView.setImageDrawable(null);
+            transferQrView.setVisibility(View.GONE);
+            Log.w("AboAdamShare", "Could not generate pairing QR", error);
+        }
+    }
+
+    private void showTransferCenter() {
+        hideKeyboard();
+        if (browserTools != null) browserTools.setVisibility(View.GONE);
+        header.setVisibility(View.VISIBLE);
+        bottom.setVisibility(View.VISIBLE);
+        currentPage = "transfer";
+        resetContent();
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout page = column();
+        page.setPadding(dp(18), dp(18), dp(18), dp(24));
+        page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        scroll.addView(page);
+        content.addView(scroll, lp(-1, -1));
+
+        page.addView(text("نقل الملفات بين الأجهزة", 21, WHITE, true), lp(-1, 42));
+        TextView description = text("استقبال الملفات عبر شبكة Wi‑Fi المحلية بتشفير AES‑GCM والتحقق من سلامة كل ملف ببصمة SHA‑256.", 13, MUTED, false);
+        description.setGravity(Gravity.TOP | Gravity.RIGHT);
+        description.setPadding(0, dp(4), 0, dp(14));
+        page.addView(description, lp(-1, -2));
+
+        LinearLayout statusCard = column();
+        statusCard.setPadding(dp(14), dp(14), dp(14), dp(14));
+        statusCard.setBackground(shape(PANEL, PANEL2, 14));
+        statusCard.addView(text("حالة الاستقبال", 14, GOLD, true), lp(-1, 28));
+        SharedPreferences transferPrefs = getSharedPreferences("transfer_service_state", MODE_PRIVATE);
+        boolean receiverRunning = transferPrefs.getBoolean("running", false);
+        transferStatusView = text(receiverRunning
+                ? "الاستقبال يعمل على " + transferPrefs.getString("host", "") + ":" + transferPrefs.getInt("port", 0)
+                : "الاستقبال متوقف", 13, WHITE, false);
+        transferStatusView.setTextIsSelectable(true);
+        statusCard.addView(transferStatusView, lp(-1, -2));
+        transferProgressBar = new android.widget.ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        transferProgressBar.setMax(1000);
+        transferProgressBar.setProgress(0);
+        LinearLayout.LayoutParams transferProgressLp = lp(-1, 8);
+        transferProgressLp.topMargin = dp(10);
+        statusCard.addView(transferProgressBar, transferProgressLp);
+        LinearLayout actions = row();
+        TextView start = button("بدء الاستقبال", BLUE, WHITE);
+        TextView stop = button("إيقاف", PANEL2, WHITE);
+        actions.addView(start, new LinearLayout.LayoutParams(0, dp(48), 1));
+        LinearLayout.LayoutParams stopLp = new LinearLayout.LayoutParams(0, dp(48), 1);
+        stopLp.setMargins(dp(8), 0, 0, 0);
+        actions.addView(stop, stopLp);
+        LinearLayout.LayoutParams actionsLp = lp(-1, 48);
+        actionsLp.topMargin = dp(12);
+        statusCard.addView(actions, actionsLp);
+        page.addView(statusCard, lp(-1, -2));
+
+        LinearLayout inviteCard = column();
+        inviteCard.setPadding(dp(14), dp(14), dp(14), dp(14));
+        inviteCard.setBackground(shape(PANEL, PANEL2, 14));
+        inviteCard.addView(text("رابط الاقتران الآمن", 14, GOLD, true), lp(-1, 28));
+        transferInviteView = text(receiverRunning
+                ? transferPrefs.getString("invite", "رمز الاقتران غير متاح")
+                : "ابدأ الاستقبال لإنشاء رمز اقتران جديد. شارك الرمز مع الجهاز المرسل فقط.", 11, WHITE, false);
+        transferInviteView.setTextIsSelectable(true);
+        transferInviteView.setGravity(Gravity.TOP | Gravity.LEFT);
+        transferInviteView.setPadding(dp(8), dp(8), dp(8), dp(8));
+        transferInviteView.setBackground(shape(BG, PANEL2, 8));
+        inviteCard.addView(transferInviteView, lp(-1, -2));
+        transferQrView = new ImageView(this);
+        transferQrView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        transferQrView.setAdjustViewBounds(true);
+        transferQrView.setContentDescription("رمز QR للاقتران الآمن");
+        LinearLayout.LayoutParams qrLp = new LinearLayout.LayoutParams(dp(220), dp(220));
+        qrLp.gravity = Gravity.CENTER_HORIZONTAL;
+        qrLp.topMargin = dp(12);
+        inviteCard.addView(transferQrView, qrLp);
+        updateTransferQr(receiverRunning ? transferPrefs.getString("invite", "") : "");
+        TextView copy = button("نسخ رابط الاقتران", PANEL2, WHITE);
+        LinearLayout.LayoutParams copyLp = lp(-1, 46);
+        copyLp.topMargin = dp(10);
+        inviteCard.addView(copy, copyLp);
+        copy.setOnClickListener(v -> {
+            String invite = transferInviteView == null ? "" : transferInviteView.getText().toString();
+            if (!invite.startsWith("aboadamshare://")) {
+                Toast.makeText(this, "ابدأ الاستقبال أولاً", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            android.content.ClipboardManager clipboard =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("AboAdam Share pairing", invite));
+                Toast.makeText(this, "تم نسخ رابط الاقتران. لا تشاركه إلا مع جهازك الآخر.", Toast.LENGTH_LONG).show();
+            }
+        });
+
+        TextView shareInvite = button("مشاركة رابط الاقتران", PANEL2, WHITE);
+        LinearLayout.LayoutParams shareInviteLp = lp(-1, 46);
+        shareInviteLp.topMargin = dp(8);
+        inviteCard.addView(shareInvite, shareInviteLp);
+        shareInvite.setOnClickListener(v -> {
+            String invite = transferInviteView == null ? "" : transferInviteView.getText().toString();
+            if (!invite.startsWith("aboadamshare://")) {
+                Toast.makeText(this, "ابدأ الاستقبال أولاً", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType("text/plain");
+            share.putExtra(Intent.EXTRA_TEXT, invite);
+            startActivity(Intent.createChooser(share, "مشاركة رابط اقتران AboAdam Share"));
+        });
+        LinearLayout.LayoutParams inviteLp = lp(-1, -2);
+        inviteLp.topMargin = dp(12);
+        page.addView(inviteCard, inviteLp);
+
+        TextView sendFiles = button("إرسال ملفات إلى جهاز آخر", PANEL2, WHITE);
+        LinearLayout.LayoutParams sendFilesLp = lp(-1, 48);
+        sendFilesLp.topMargin = dp(12);
+        page.addView(sendFiles, sendFilesLp);
+        sendFiles.setOnClickListener(v -> {
+            EditText inviteInput = new EditText(this);
+            inviteInput.setSingleLine(true);
+            inviteInput.setTextSize(12);
+            inviteInput.setTextColor(WHITE);
+            inviteInput.setHintTextColor(MUTED);
+            inviteInput.setHint("الصق رابط aboadamshare://pair هنا");
+            inviteInput.setText(pendingTransferInvite);
+            new AlertDialog.Builder(this)
+                    .setTitle("الاقتران بالجهاز المستقبِل")
+                    .setMessage("انسخ رابط الاقتران من الجهاز الآخر والصقه هنا. الرابط يحتوي مفتاحًا سريًا؛ لا تشاركه إلا مع جهازك.")
+                    .setView(inviteInput)
+                    .setNegativeButton("إلغاء", null)
+                    .setPositiveButton("اختيار الملفات", (dialog, which) -> {
+                        pendingTransferInvite = inviteInput.getText().toString().trim();
+                        try {
+                            android.net.Uri parsed = android.net.Uri.parse(pendingTransferInvite);
+                            if (!"aboadamshare".equals(parsed.getScheme())
+                                    || !"pair".equals(parsed.getHost())) {
+                                throw new IllegalArgumentException("رابط الاقتران غير صالح");
+                            }
+                            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                            picker.addCategory(Intent.CATEGORY_OPENABLE);
+                            picker.setType("*/*");
+                            picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                            picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                            startActivityForResult(picker, PICK_TRANSFER_FILES_REQUEST);
+                        } catch (Exception error) {
+                            Toast.makeText(this, "رابط الاقتران غير صالح", Toast.LENGTH_LONG).show();
+                        }
+                    }).show();
+        });
+
+        TextView sendFolder = button("إرسال مجلد كامل مع المجلدات الفرعية", PANEL2, WHITE);
+        LinearLayout.LayoutParams sendFolderLp = lp(-1, 48);
+        sendFolderLp.topMargin = dp(8);
+        page.addView(sendFolder, sendFolderLp);
+        sendFolder.setOnClickListener(v -> {
+            EditText inviteInput = new EditText(this);
+            inviteInput.setSingleLine(true);
+            inviteInput.setTextSize(12);
+            inviteInput.setTextColor(WHITE);
+            inviteInput.setHintTextColor(MUTED);
+            inviteInput.setHint("الصق رابط aboadamshare://pair هنا");
+            inviteInput.setText(pendingTransferInvite);
+            new AlertDialog.Builder(this)
+                    .setTitle("إرسال مجلد")
+                    .setMessage("الصق رابط الاقتران من الجهاز المستقبِل، ثم اختر المجلد المطلوب. سيتم الحفاظ على بنية المجلدات الفرعية.")
+                    .setView(inviteInput)
+                    .setNegativeButton("إلغاء", null)
+                    .setPositiveButton("اختيار المجلد", (dialog, which) -> {
+                        pendingTransferInvite = inviteInput.getText().toString().trim();
+                        try {
+                            android.net.Uri parsed = android.net.Uri.parse(pendingTransferInvite);
+                            if (!"aboadamshare".equals(parsed.getScheme())
+                                    || !"pair".equals(parsed.getHost())) {
+                                throw new IllegalArgumentException("رابط الاقتران غير صالح");
+                            }
+                            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                            picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                            startActivityForResult(picker, PICK_TRANSFER_FOLDER_REQUEST);
+                        } catch (Exception error) {
+                            Toast.makeText(this, "رابط الاقتران غير صالح", Toast.LENGTH_LONG).show();
+                        }
+                    }).show();
+        });
+
+        TextView note = text("ملاحظة: يمكن إرسال الملفات باختيارها بعد لصق رابط الاقتران من الجهاز المستقبِل. يظل النقل محليًا ومشفّرًا، ويجب أن يكون الجهازان على نفس شبكة Wi‑Fi.", 12, MUTED, false);
+        note.setGravity(Gravity.TOP | Gravity.RIGHT);
+        note.setPadding(0, dp(12), 0, 0);
+        page.addView(note, lp(-1, -2));
+
+        start.setOnClickListener(v -> {
+            SharedPreferences state = getSharedPreferences("transfer_service_state", MODE_PRIVATE);
+            if (state.getBoolean("running", false)) {
+                Toast.makeText(this, "الاستقبال يعمل بالفعل", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            transferStatusView.setText("جارٍ تشغيل الاستقبال الآمن...");
+            com.aboezzat.share.transfer.TransferForegroundService.start(this);
+        });
+        stop.setOnClickListener(v -> com.aboezzat.share.transfer.TransferForegroundService.stop(this));
     }
 
     private void showBackupOptions() {
@@ -5430,6 +5706,74 @@ public class MainActivity extends Activity {
         }
     }
 
+    private String safeTransferName(String value) {
+        String name = value == null ? "file" : value.trim();
+        name = name.replace('/', '_').replace('\\', '_').replace(':', '_');
+        if (name.isEmpty() || ".".equals(name) || "..".equals(name)) return "file";
+        return name;
+    }
+
+    private java.util.ArrayList<com.aboezzat.share.transfer.TransferLanClient.SourceFile>
+    collectTransferFolder(Uri treeUri) throws Exception {
+        getContentResolver().takePersistableUriPermission(treeUri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        java.util.ArrayList<com.aboezzat.share.transfer.TransferLanClient.SourceFile> result =
+                new java.util.ArrayList<>();
+        java.util.ArrayDeque<String[]> pending = new java.util.ArrayDeque<>();
+        java.util.HashSet<String> visitedDirectories = new java.util.HashSet<>();
+        java.util.HashSet<String> usedPaths = new java.util.HashSet<>();
+        String rootId = android.provider.DocumentsContract.getTreeDocumentId(treeUri);
+        pending.add(new String[]{rootId, ""});
+        while (!pending.isEmpty()) {
+            String[] current = pending.removeFirst();
+            String parentId = current[0];
+            String parentPath = current[1];
+            if (!visitedDirectories.add(parentId)) continue;
+            Uri childrenUri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(
+                    treeUri, parentId);
+            String[] projection = {
+                    android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE
+            };
+            try (android.database.Cursor cursor = getContentResolver().query(
+                    childrenUri, projection, null, null, null)) {
+                if (cursor == null) throw new java.io.IOException("مزود الملفات لم يُرجع محتويات المجلد");
+                int idColumn = cursor.getColumnIndexOrThrow(
+                        android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+                int nameColumn = cursor.getColumnIndexOrThrow(
+                        android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+                int mimeColumn = cursor.getColumnIndexOrThrow(
+                        android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE);
+                while (cursor.moveToNext()) {
+                    String documentId = cursor.getString(idColumn);
+                    String name = safeTransferName(cursor.getString(nameColumn));
+                    String relativePath = parentPath.isEmpty() ? name : parentPath + "/" + name;
+                    String mime = cursor.getString(mimeColumn);
+                    if (android.provider.DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                        if (visitedDirectories.size() + pending.size() >=
+                                com.aboezzat.share.transfer.TransferManifest.MAX_ENTRIES) {
+                            throw new java.io.IOException("المجلد يحتوي على عناصر أكثر من الحد المسموح");
+                        }
+                        pending.addLast(new String[]{documentId, relativePath});
+                    } else {
+                        if (result.size() >= com.aboezzat.share.transfer.TransferManifest.MAX_ENTRIES) {
+                            throw new java.io.IOException("عدد الملفات يتجاوز الحد المسموح");
+                        }
+                        if (!usedPaths.add(relativePath)) {
+                            throw new java.io.IOException("يوجد اسمان متكرران داخل المجلد: " + relativePath);
+                        }
+                        Uri fileUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(
+                                treeUri, documentId);
+                        result.add(new com.aboezzat.share.transfer.TransferLanClient.SourceFile(
+                                fileUri, relativePath));
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
     private String getDisplayName(Uri uri) {
         String name = uri.getLastPathSegment();
         try (android.database.Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
@@ -5610,6 +5954,90 @@ public class MainActivity extends Activity {
             }
             return;
         }
+        if (requestCode == PICK_TRANSFER_FILES_REQUEST || requestCode == PICK_TRANSFER_FOLDER_REQUEST) {
+            if (resultCode != RESULT_OK || data == null) return;
+            if (requestCode == PICK_TRANSFER_FOLDER_REQUEST && data.getData() == null) return;
+            java.util.ArrayList<com.aboezzat.share.transfer.TransferLanClient.SourceFile> sources;
+            try {
+                if (requestCode == PICK_TRANSFER_FOLDER_REQUEST) {
+                    sources = collectTransferFolder(data.getData());
+                } else {
+                    java.util.LinkedHashSet<Uri> chosen = new java.util.LinkedHashSet<>();
+                    if (data.getClipData() != null) {
+                        android.content.ClipData clips = data.getClipData();
+                        for (int i = 0; i < clips.getItemCount(); i++) {
+                            Uri uri = clips.getItemAt(i) == null ? null : clips.getItemAt(i).getUri();
+                            if (uri != null) chosen.add(uri);
+                        }
+                    } else if (data.getData() != null) {
+                        chosen.add(data.getData());
+                    }
+                    if (chosen.isEmpty()) {
+                        Toast.makeText(this, "لم يتم اختيار ملفات", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    sources = new java.util.ArrayList<>();
+                    java.util.HashMap<String, Integer> usedNames = new java.util.HashMap<>();
+                    for (Uri uri : chosen) {
+                        try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+                        catch (Exception ignored) { }
+                        String name = safeTransferName(getDisplayName(uri));
+                        Integer count = usedNames.get(name);
+                        int number = count == null ? 1 : count + 1;
+                        usedNames.put(name, number);
+                        if (number > 1) {
+                            int dot = name.lastIndexOf('.');
+                            name = dot > 0 ? name.substring(0, dot) + "_" + number + name.substring(dot)
+                                    : name + "_" + number;
+                        }
+                        sources.add(new com.aboezzat.share.transfer.TransferLanClient.SourceFile(uri, name));
+                    }
+                }
+            } catch (Exception error) {
+                Toast.makeText(this, "تعذر قراءة المجلد: " + error.getMessage(), Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (sources.isEmpty()) {
+                Toast.makeText(this, "المجلد لا يحتوي على ملفات قابلة للإرسال", Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (activeTransferClient != null) activeTransferClient.cancel();
+            activeTransferClient = new com.aboezzat.share.transfer.TransferLanClient();
+            if (transferStatusView != null) transferStatusView.setText("جارٍ تجهيز " + sources.size() + " ملف...");
+            if (transferProgressBar != null) transferProgressBar.setProgress(0);
+            activeTransferClient.send(getApplicationContext(), pendingTransferInvite, sources,
+                    "AboAdam Share", new com.aboezzat.share.transfer.TransferLanClient.Listener() {
+                @Override public void onProgress(String path, long fileBytes, long fileSize,
+                                                 long totalSentBytes, long totalBytes) {
+                    runOnUiThread(() -> {
+                        if (transferStatusView != null) transferStatusView.setText(
+                                "جارٍ إرسال: " + path + "\n" + fileBytes + " / " + fileSize
+                                        + " بايت\nالإجمالي: " + totalSentBytes + " / " + totalBytes);
+                        if (transferProgressBar != null) {
+                            int progress = totalBytes <= 0 ? 0
+                                    : (int) Math.min(1000L, (totalSentBytes * 1000L) / totalBytes);
+                            transferProgressBar.setProgress(progress);
+                        }
+                    });
+                }
+                @Override public void onComplete(int fileCount, long totalBytes) {
+                    runOnUiThread(() -> {
+                        if (transferStatusView != null) transferStatusView.setText(
+                                "اكتمل إرسال " + fileCount + " ملف (" + totalBytes + " بايت)");
+                        if (transferProgressBar != null) transferProgressBar.setProgress(1000);
+                        Toast.makeText(MainActivity.this, "تم إرسال الملفات بنجاح", Toast.LENGTH_LONG).show();
+                    });
+                }
+                @Override public void onError(String message) {
+                    runOnUiThread(() -> {
+                        if (transferStatusView != null) transferStatusView.setText(message);
+                        if (transferProgressBar != null) transferProgressBar.setProgress(0);
+                        Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
+                    });
+                }
+            });
+            return;
+        }
         if (resultCode != RESULT_OK || data == null) return;
         if (requestCode == PICK_LOCAL_MEDIA_REQUEST) {
             // Build the replacement selection first. Some document providers can return
@@ -5687,6 +6115,10 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        if (transferEventsRegistered) {
+            try { unregisterReceiver(transferEventsReceiver); } catch (Exception ignored) { }
+            transferEventsRegistered = false;
+        }
         // Pause visual interaction for each tab, but do NOT call WebView.pauseTimers().
         // pauseTimers() is process-wide for WebViews and can freeze unrelated WebViews
         // or leave background/return transitions in a bad state. Android may reclaim a
@@ -5707,6 +6139,12 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (!transferEventsRegistered) {
+            IntentFilter filter = new IntentFilter(com.aboezzat.share.transfer.TransferForegroundService.ACTION_EVENT);
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(transferEventsReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(transferEventsReceiver, filter);
+            transferEventsRegistered = true;
+        }
         for (WebView tab : new ArrayList<>(browserTabs)) {
             try { tab.onResume(); } catch (Exception ignored) { }
         }
@@ -5733,6 +6171,10 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy(){
+        if (activeTransferClient != null) {
+            activeTransferClient.cancel();
+            activeTransferClient = null;
+        }
         // Invalidate pending authenticated WebView URL-resolution retries before
         // destroying tabs so late JavaScript callbacks cannot act on stale pages.
         authenticatedResolveGeneration++;
