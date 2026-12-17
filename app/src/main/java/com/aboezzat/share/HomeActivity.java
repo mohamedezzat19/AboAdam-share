@@ -503,7 +503,12 @@ public final class HomeActivity extends Activity {
         new AlertDialog.Builder(this).setView(box).setNegativeButton("إلغاء", (d, w) -> { })
                 .setPositiveButton("اتصال وإرسال", (d, w) -> {
                     String invite = inviteInput.getText().toString().trim();
-                    beginSend(invite);
+                    if (selectedUris.isEmpty()) {
+                        activeInvite = invite;
+                        openFilePicker();
+                    } else {
+                        beginSend(invite);
+                    }
                 }).show();
     }
 
