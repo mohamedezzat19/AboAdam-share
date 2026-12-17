@@ -1260,6 +1260,22 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "تم نسخ رابط الاقتران. لا تشاركه إلا مع جهازك الآخر.", Toast.LENGTH_LONG).show();
             }
         });
+
+        TextView shareInvite = button("مشاركة رابط الاقتران", PANEL2, WHITE);
+        LinearLayout.LayoutParams shareInviteLp = lp(-1, 46);
+        shareInviteLp.topMargin = dp(8);
+        inviteCard.addView(shareInvite, shareInviteLp);
+        shareInvite.setOnClickListener(v -> {
+            String invite = transferInviteView == null ? "" : transferInviteView.getText().toString();
+            if (!invite.startsWith("aboadamshare://")) {
+                Toast.makeText(this, "ابدأ الاستقبال أولاً", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType("text/plain");
+            share.putExtra(Intent.EXTRA_TEXT, invite);
+            startActivity(Intent.createChooser(share, "مشاركة رابط اقتران AboAdam Share"));
+        });
         LinearLayout.LayoutParams inviteLp = lp(-1, -2);
         inviteLp.topMargin = dp(12);
         page.addView(inviteCard, inviteLp);
