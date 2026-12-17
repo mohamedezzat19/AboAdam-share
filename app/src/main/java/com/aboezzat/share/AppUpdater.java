@@ -24,7 +24,7 @@ import java.util.concurrent.Executors;
 public final class AppUpdater {
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final String RELEASES_API = "https://api.github.com/repos/mohamedezzat19/AboEzzat-share-new/releases/latest";
+    private static final String RELEASES_API = "https://api.github.com/repos/mohamedezzat19/AboAdam-share/releases/latest";
     private final Activity activity;
     public AppUpdater(Activity activity) { this.activity = activity; }
 
@@ -34,7 +34,7 @@ public final class AppUpdater {
                 HttpURLConnection c = (HttpURLConnection) new URL(RELEASES_API).openConnection();
                 c.setConnectTimeout(10000); c.setReadTimeout(15000);
                 c.setRequestProperty("Accept", "application/vnd.github+json");
-                c.setRequestProperty("User-Agent", "AboEzzat-Android-Updater");
+                c.setRequestProperty("User-Agent", "AboAdam-Share-Updater");
                 JSONObject release;
                 try (InputStream in = c.getInputStream(); java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
                     byte[] b = new byte[4096]; int n;
@@ -104,7 +104,7 @@ public final class AppUpdater {
                 MAIN.post(() -> install(apk));
             } catch (Exception e) {
                 if (apk.exists()) apk.delete();
-                android.util.Log.e("AboEzzatUpdater", "Update download/validation failed", e);
+                android.util.Log.e("AboAdamUpdater", "Update download/validation failed", e);
                 MAIN.post(() -> Toast.makeText(activity, "فشل تنزيل التحديث أو التحقق من ملفه. لم يتم تثبيت شيء.", Toast.LENGTH_LONG).show());
             }
         });
@@ -125,7 +125,7 @@ public final class AppUpdater {
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
             activity.startActivity(i);
         } catch (Exception e) {
-            android.util.Log.e("AboEzzatUpdater", "Could not launch package installer", e);
+            android.util.Log.e("AboAdamUpdater", "Could not launch package installer", e);
             Toast.makeText(activity, "تعذر فتح مثبت التحديث.", Toast.LENGTH_LONG).show();
         }
     }
