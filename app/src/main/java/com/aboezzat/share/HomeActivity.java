@@ -568,17 +568,20 @@ public final class HomeActivity extends Activity {
         address.setGravity(Gravity.CENTER);
         address.setPadding(0, dp(12), 0, dp(4));
         box.addView(address);
-        new AlertDialog.Builder(this).setView(box)
-                .setPositiveButton("نسخ الرابط", (d, w) -> {
+        AlertDialog dialog = new AlertDialog.Builder(this).setView(box)
+                .setPositiveButton("نسخ الرابط", null)
+                .setNegativeButton("إيقاف المشاركة", (d, w) -> {
+                    if (webShareServer != null) { webShareServer.close(); webShareServer = null; }
+                    toast("تم إيقاف مشاركة الويب");
+                }).setCancelable(false).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
                     android.content.ClipboardManager clipboard =
                             (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                     clipboard.setPrimaryClip(ClipData.newPlainText("AboAdam Share", url));
                     toast("تم نسخ رابط المشاركة");
-                })
-                .setNegativeButton("إيقاف المشاركة", (d, w) -> {
-                    if (webShareServer != null) { webShareServer.close(); webShareServer = null; }
-                    toast("تم إيقاف مشاركة الويب");
-                }).setCancelable(false).show();
+                }));
+        dialog.show();
     }
 
     private void openFilePicker() {
