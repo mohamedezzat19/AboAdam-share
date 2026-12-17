@@ -20,6 +20,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
+import android.provider.DocumentsContract;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
@@ -51,6 +52,7 @@ import java.util.List;
  */
 public final class HomeActivity extends Activity {
     private static final int PICK_FILES = 7101;
+    private static final int PICK_FOLDER = 7103;
     private static final int REQUEST_NOTIFICATIONS = 7102;
     private static final int BG = Color.rgb(9, 14, 28);
     private static final int SURFACE = Color.rgb(19, 28, 48);
@@ -237,6 +239,16 @@ public final class HomeActivity extends Activity {
                 new LinearLayout.LayoutParams(0, dp(112), 1));
         page.addView(tools2);
 
+        LinearLayout tools3 = new LinearLayout(this);
+        tools3.setOrientation(LinearLayout.HORIZONTAL);
+        tools3.setPadding(0, dp(10), 0, 0);
+        tools3.addView(toolCard("إرسال مجلد كامل", "مع كل الملفات والمجلدات الفرعية", "▣", this::openFolderPicker),
+                new LinearLayout.LayoutParams(0, dp(104), 1));
+        tools3.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
+        tools3.addView(toolCard("سجل النقل", "آخر عمليات الإرسال والاستقبال", "◷", this::showHistoryInfo),
+                new LinearLayout.LayoutParams(0, dp(104), 1));
+        page.addView(tools3);
+
         LinearLayout footer = new LinearLayout(this);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(22), 0, 0);
@@ -394,7 +406,23 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != PICK_FILES || resultCode != RESULT_OK || data == null) return;
+        if (resultCode != RESULT_OK || data == null) return;
+        if (requestCode == PICK_FOLDER) {
+            Uri tree = data.getData();
+            if (tree == null) return;
+            try {
+                getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                selectedUris.clear();
+                selectedNames.clear();
+                collectFolder(tree, DocumentsContract.getTreeDocumentId(tree), "", 0);
+                if (selectedUris.isEmpty()) toast("المجلد لا يحتوي على ملفات قابلة للإرسال");
+                else showInviteEntry();
+            } catch (Exception error) {
+                toast("تعذّر قراءة المجلد: " + error.getMessage());
+            }
+            return;
+        }
+        if (requestCode != PICK_FILES) return;
         selectedUris.clear();
         selectedNames.clear();
         if (data.getClipData() != null) {
@@ -412,6 +440,37 @@ public final class HomeActivity extends Activity {
         } catch (Exception ignored) { }
         selectedUris.add(uri);
         selectedNames.add(queryName(uri));
+    }
+
+    private void openFolderPicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try { startActivityForResult(intent, PICK_FOLDER); }
+        catch (Exception error) { toast("مدير الملفات لا يدعم اختيار المجلدات"); }
+    }
+
+    private void collectFolder(Uri tree, String documentId, String parentPath, int depth) throws Exception {
+        if (depth > 32) throw new IllegalArgumentException("المجلد متداخل بعمق غير آمن");
+        if (selectedUris.size() >= 2000) throw new IllegalArgumentException("المجلد يحتوي على ملفات أكثر من الحد المسموح");
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, documentId);
+        String[] columns = {DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE};
+        try (android.database.Cursor cursor = getContentResolver().query(children, columns, null, null, null)) {
+            if (cursor == null) throw new IllegalStateException("تعذّر قراءة محتويات المجلد");
+            while (cursor.moveToNext()) {
+                String id = cursor.getString(0);
+                String name = cursor.getString(1);
+                String mime = cursor.getString(2);
+                if (name == null || name.trim().isEmpty()) continue;
+                String relative = parentPath.isEmpty() ? name : parentPath + "/" + name;
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                    collectFolder(tree, id, relative, depth + 1);
+                } else {
+                    selectedUris.add(DocumentsContract.buildDocumentUriUsingTree(tree, id));
+                    selectedNames.add(relative);
+                }
+            }
+        }
     }
 
     private String queryName(Uri uri) {
