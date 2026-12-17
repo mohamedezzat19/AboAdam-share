@@ -10,6 +10,13 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.ResolveInfo;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.util.Collections;
+import java.util.Comparator;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -227,7 +234,7 @@ public final class HomeActivity extends Activity {
                 toast("قسم تنزيل الفيديو والصوت قيد إعادة البناء ضمن التطبيق الجديد.")),
                 new LinearLayout.LayoutParams(0, dp(112), 1));
         tools.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
-        tools.addView(toolCard("التطبيقات", "مشاركة ملفات APK", "▣", this::openFilePicker),
+        tools.addView(toolCard("التطبيقات", "مشاركة التطبيقات المثبتة كـ APK", "▣", this::showInstalledApps),
                 new LinearLayout.LayoutParams(0, dp(112), 1));
         page.addView(tools);
 
@@ -394,6 +401,87 @@ public final class HomeActivity extends Activity {
                 bitmap.setPixel(x, y, matrix.get(x, y) ? Color.BLACK : Color.WHITE);
             return bitmap;
         } catch (Exception error) { return null; }
+    }
+
+    /** Lists launchable installed apps and exports their base APKs for LAN transfer. */
+    private void showInstalledApps() {
+        PackageManager pm = getPackageManager();
+        Intent launchable = new Intent(Intent.ACTION_MAIN, null);
+        launchable.addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> activities = pm.queryIntentActivities(launchable, 0);
+        java.util.LinkedHashMap<String, ApplicationInfo> apps = new java.util.LinkedHashMap<>();
+        for (ResolveInfo item : activities) {
+            if (item.activityInfo == null) continue;
+            String packageName = item.activityInfo.packageName;
+            if (packageName == null || packageName.equals(getPackageName())) continue;
+            try { apps.put(packageName, pm.getApplicationInfo(packageName, 0)); }
+            catch (PackageManager.NameNotFoundException ignored) { }
+        }
+        ArrayList<ApplicationInfo> choices = new ArrayList<>(apps.values());
+        Collections.sort(choices, (a, b) -> pm.getApplicationLabel(a).toString()
+                .compareToIgnoreCase(pm.getApplicationLabel(b).toString()));
+        if (choices.isEmpty()) {
+            toast("لم يتم العثور على تطبيقات قابلة للمشاركة");
+            return;
+        }
+        String[] labels = new String[choices.size()];
+        boolean[] checked = new boolean[choices.size()];
+        for (int i = 0; i < choices.size(); i++) {
+            ApplicationInfo app = choices.get(i);
+            labels[i] = pm.getApplicationLabel(app) + "  •  " + app.packageName;
+        }
+        new AlertDialog.Builder(this).setTitle("اختر التطبيقات للمشاركة")
+                .setMultiChoiceItems(labels, checked, (dialog, which, selected) -> checked[which] = selected)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("تصدير وإرسال", (dialog, which) -> {
+                    ArrayList<ApplicationInfo> selected = new ArrayList<>();
+                    for (int i = 0; i < choices.size(); i++) if (checked[i]) selected.add(choices.get(i));
+                    if (selected.isEmpty()) {
+                        toast("اختر تطبيقًا واحدًا على الأقل");
+                        return;
+                    }
+                    exportSelectedApps(selected);
+                }).show();
+    }
+
+    private void exportSelectedApps(ArrayList<ApplicationInfo> apps) {
+        new Thread(() -> {
+            ArrayList<Uri> exportedUris = new ArrayList<>();
+            ArrayList<String> exportedNames = new ArrayList<>();
+            try {
+                File root = getExternalFilesDir("shared-apks");
+                if (root == null) throw new java.io.IOException("مساحة التخزين غير متاحة");
+                if (!root.exists() && !root.mkdirs()) throw new java.io.IOException("تعذّر إنشاء مجلد APK");
+                PackageManager pm = getPackageManager();
+                for (ApplicationInfo app : apps) {
+                    File source = new File(app.sourceDir);
+                    String safePackage = app.packageName.replaceAll("[^A-Za-z0-9._-]", "_");
+                    File target = new File(root, safePackage + ".apk");
+                    try (FileInputStream input = new FileInputStream(source);
+                         FileOutputStream output = new FileOutputStream(target, false)) {
+                        byte[] buffer = new byte[64 * 1024];
+                        int count;
+                        while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                        output.getFD().sync();
+                    }
+                    Uri contentUri = androidx.core.content.FileProvider.getUriForFile(
+                            this, getPackageName() + ".fileprovider", target);
+                    exportedUris.add(contentUri);
+                    exportedNames.add(pm.getApplicationLabel(app) + ".apk");
+                }
+                main.post(() -> {
+                    selectedUris.clear();
+                    selectedNames.clear();
+                    selectedUris.addAll(exportedUris);
+                    selectedNames.addAll(exportedNames);
+                    toast("تم تجهيز " + exportedUris.size() + " تطبيق للمشاركة");
+                    showInviteEntry();
+                });
+            } catch (Exception error) {
+                main.post(() -> toast("تعذّر تجهيز التطبيقات: " +
+                        (error.getMessage() == null ? "خطأ غير معروف" : error.getMessage())));
+            }
+        }, "AboAdamApkExporter").start();
     }
 
     private void openFilePicker() {
