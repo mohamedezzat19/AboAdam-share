@@ -107,12 +107,14 @@ public final class HomeActivity extends Activity {
         buildHome();
         refreshReceiverState();
         handlePairIntent(getIntent());
+        handleIncomingFiles(getIntent());
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
         handlePairIntent(intent);
+        handleIncomingFiles(intent);
     }
 
     @Override protected void onResume() {
@@ -495,6 +497,27 @@ public final class HomeActivity extends Activity {
 
     private void showHistoryInfo() {
         toast("سجل النقل التفصيلي قيد البناء؛ النقل الحالي يعرض التقدم لحظيًا.");
+    }
+
+    private void handleIncomingFiles(Intent intent) {
+        if (intent == null) return;
+        String action = intent.getAction();
+        if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
+        selectedUris.clear();
+        selectedNames.clear();
+        if (Intent.ACTION_SEND.equals(action)) {
+            Uri uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (uri != null) addSelectedUri(uri, intent);
+        } else {
+            ClipData clip = intent.getClipData();
+            if (clip != null) {
+                for (int i = 0; i < clip.getItemCount(); i++) addSelectedUri(clip.getItemAt(i).getUri(), intent);
+            } else {
+                ArrayList<Uri> streams = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+                if (streams != null) for (Uri uri : streams) addSelectedUri(uri, intent);
+            }
+        }
+        if (!selectedUris.isEmpty()) showInviteEntry();
     }
 
     private void handlePairIntent(Intent intent) {
