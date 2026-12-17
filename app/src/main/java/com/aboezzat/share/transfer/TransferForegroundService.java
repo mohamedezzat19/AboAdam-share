@@ -11,13 +11,10 @@ import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.IBinder;
 
-import com.aboezzat.share.MainActivity;
+import com.aboezzat.share.HomeActivity;
 import com.aboezzat.share.R;
 
-/**
- * Keeps the encrypted LAN receiver alive while the user leaves the activity.
- * The foreground notification is persistent until the user explicitly stops receiving.
- */
+/** Keeps the encrypted LAN receiver alive while the user leaves the activity. */
 public final class TransferForegroundService extends Service {
     public static final String ACTION_START = "com.aboezzat.share.transfer.START";
     public static final String ACTION_STOP = "com.aboezzat.share.transfer.STOP";
@@ -26,7 +23,6 @@ public final class TransferForegroundService extends Service {
     private static final String CHANNEL_ID = "aboadam_transfer";
     private static final int NOTIFICATION_ID = 4812;
     private static final String PREFS = "transfer_service_state";
-
     private TransferLanServer server;
 
     public static void start(Context context) {
@@ -39,10 +35,7 @@ public final class TransferForegroundService extends Service {
         context.startService(new Intent(context, TransferForegroundService.class).setAction(ACTION_STOP));
     }
 
-    @Override public void onCreate() {
-        super.onCreate();
-        createChannel();
-    }
+    @Override public void onCreate() { super.onCreate(); createChannel(); }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? ACTION_START : intent.getAction();
@@ -53,7 +46,6 @@ public final class TransferForegroundService extends Service {
             return START_NOT_STICKY;
         }
         if (server != null && server.isRunning()) return START_NOT_STICKY;
-
         startForeground(NOTIFICATION_ID, buildNotification("جارٍ تجهيز الاستقبال الآمن"));
         server = new TransferLanServer(getApplicationContext(), new TransferLanServer.Listener() {
             @Override public void onStarted(String host, int port, String invitePayload) {
@@ -63,12 +55,10 @@ public final class TransferForegroundService extends Service {
                 sendEvent("started", host, port, invitePayload, null, 0, 0, false);
                 updateNotification("الاستقبال يعمل على " + host + ":" + port);
             }
-
             @Override public void onProgress(String path, long received, long total, boolean complete) {
                 sendEvent("progress", null, 0, null, path, received, total, complete);
                 updateNotification(complete ? "اكتمل استقبال " + path : "جارٍ استقبال " + path);
             }
-
             @Override public void onError(String message) {
                 sendEvent("error", null, 0, null, message, 0, 0, false);
             }
@@ -102,18 +92,14 @@ public final class TransferForegroundService extends Service {
     }
 
     private Notification buildNotification(String text) {
-        Intent open = new Intent(this, MainActivity.class);
+        Intent open = new Intent(this, HomeActivity.class);
         PendingIntent pending = PendingIntent.getActivity(this, 4812, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CHANNEL_ID) : new Notification.Builder(this);
-        return builder.setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("AboAdam Share")
-                .setContentText(text)
-                .setContentIntent(pending)
-                .setOngoing(true)
-                .setCategory(Notification.CATEGORY_SERVICE)
-                .build();
+        return builder.setSmallIcon(R.mipmap.ic_launcher).setContentTitle("AboAdam Share")
+                .setContentText(text).setContentIntent(pending).setOngoing(true)
+                .setCategory(Notification.CATEGORY_SERVICE).build();
     }
 
     private void updateNotification(String text) {
@@ -132,18 +118,11 @@ public final class TransferForegroundService extends Service {
     }
 
     private void stopReceiver() {
-        if (server != null) {
-            server.close();
-            server = null;
-        }
+        if (server != null) { server.close(); server = null; }
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().clear().apply();
         sendEvent("stopped", null, 0, null, null, 0, 0, false);
     }
 
-    @Override public void onDestroy() {
-        stopReceiver();
-        super.onDestroy();
-    }
-
+    @Override public void onDestroy() { stopReceiver(); super.onDestroy(); }
     @Override public IBinder onBind(Intent intent) { return null; }
 }
