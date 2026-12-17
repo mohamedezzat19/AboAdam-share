@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - abo-adam-share-foundation
     tags:
       - 'v*'
   pull_request:
@@ -46,6 +47,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.6'
+
+      - name: Run transfer safety unit tests
+        run: gradle testDebugUnitTest
 
       - name: Build debug APK
         run: gradle assembleDebug
