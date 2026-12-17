@@ -56,6 +56,7 @@ public final class TransferForegroundService extends Service {
                 updateNotification("الاستقبال يعمل على " + host + ":" + port);
             }
             @Override public void onProgress(String path, long received, long total, boolean complete) {
+                if (complete) saveHistory("استقبال", path + " • " + human(total));
                 sendEvent("progress", null, 0, null, path, received, total, complete);
                 updateNotification(complete ? "اكتمل استقبال " + path : "جارٍ استقبال " + path);
             }
@@ -75,6 +76,30 @@ public final class TransferForegroundService extends Service {
             stopSelf(startId);
         }
         return START_NOT_STICKY;
+    }
+
+    private void saveHistory(String type, String details) {
+        android.content.SharedPreferences prefs = getSharedPreferences("transfer_history", MODE_PRIVATE);
+        org.json.JSONArray items;
+        try { items = new org.json.JSONArray(prefs.getString("items", "[]")); }
+        catch (Exception ignored) { items = new org.json.JSONArray(); }
+        try {
+            org.json.JSONObject entry = new org.json.JSONObject();
+            entry.put("type", type);
+            entry.put("details", details);
+            entry.put("time", System.currentTimeMillis());
+            org.json.JSONArray updated = new org.json.JSONArray();
+            updated.put(entry);
+            for (int i = 0; i < items.length() && i < 29; i++) updated.put(items.getJSONObject(i));
+            prefs.edit().putString("items", updated.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    private String human(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024L * 1024) return String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0);
+        if (bytes < 1024L * 1024 * 1024) return String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024));
+        return String.format(java.util.Locale.US, "%.2f GB", bytes / (1024.0 * 1024 * 1024));
     }
 
     private void sendEvent(String type, String host, int port, String invite,
