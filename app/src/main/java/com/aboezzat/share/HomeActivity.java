@@ -201,14 +201,8 @@ public final class HomeActivity extends Activity {
         settings.setPadding(dp(10), dp(10), dp(10), dp(10));
         settings.setBackground(round(SURFACE_2, 14, Color.rgb(48, 67, 96)));
         settings.setFocusable(true);
-        settings.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setTitle("AboAdam Share")
-                .setItems(new String[]{"سجل النقل", "الملفات المستلمة", "معلومات التطبيق"}, (d, which) -> {
-                    if (which == 0) showHistoryInfo();
-                    else if (which == 1) showReceivedFolder();
-                    else new AlertDialog.Builder(this).setMessage("AboAdam Share\\nمشاركة الملفات بسرعة وأمان عبر الشبكة المحلية.")
-                            .setPositiveButton("حسنًا", null).show();
-                }).show());
+        settings.setContentDescription("الإعدادات");
+        settings.setOnClickListener(v -> showSettingsMenu());
         top.addView(settings, new LinearLayout.LayoutParams(dp(42), dp(42)));
         page.addView(top, params(-1, -2, 0, 0, 0, 25));
 
