@@ -45,6 +45,12 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
+import com.google.zxing.MultiFormatWriter;
+import com.google.zxing.common.BitMatrix;
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -191,6 +197,7 @@ public class MainActivity extends Activity {
                 int port = intent.getIntExtra("port", 0);
                 if (transferStatusView != null) transferStatusView.setText("الاستقبال يعمل على " + host + ":" + port);
                 if (transferInviteView != null) transferInviteView.setText(intent.getStringExtra("invite"));
+                updateTransferQr(intent.getStringExtra("invite"));
             } else if ("progress".equals(type)) {
                 String path = intent.getStringExtra("detail");
                 long received = intent.getLongExtra("received", 0);
@@ -205,10 +212,12 @@ public class MainActivity extends Activity {
                 if (transferStatusView != null) transferStatusView.setText("الاستقبال متوقف");
                 if (transferProgressBar != null) transferProgressBar.setProgress(0);
                 if (transferInviteView != null) transferInviteView.setText("انتهى رمز الاقتران. ابدأ الاستقبال لإنشاء رمز جديد.");
+                updateTransferQr("");
             }
         }
     };
     private TextView transferStatusView, transferInviteView;
+    private ImageView transferQrView;
     private android.widget.ProgressBar transferProgressBar;
     private String pendingTransferInvite = "";
     private com.aboezzat.share.transfer.TransferLanClient activeTransferClient;
@@ -264,6 +273,12 @@ public class MainActivity extends Activity {
             if (data == null) return;
 
             String scheme = data.getScheme();
+            if ("aboadamshare".equalsIgnoreCase(scheme) && "pair".equalsIgnoreCase(data.getHost())) {
+                pendingTransferInvite = data.toString();
+                showTransferCenter();
+                Toast.makeText(this, "تم استلام رابط الاقتران؛ اختر إرسال ملفات أو مجلد.", Toast.LENGTH_LONG).show();
+                return;
+            }
             if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
                 String sharedUrl = BrowserEngine.normalizeAddress(data.toString());
                 sendPlatformLinkToScreen(sharedUrl);
@@ -1130,6 +1145,32 @@ public class MainActivity extends Activity {
         else if ("exit".equals(key)) finish();
     }
 
+
+    private void updateTransferQr(String invite) {
+        if (transferQrView == null) return;
+        if (invite == null || !invite.startsWith("aboadamshare://pair?")) {
+            transferQrView.setImageDrawable(null);
+            transferQrView.setVisibility(View.GONE);
+            return;
+        }
+        try {
+            java.util.EnumMap<EncodeHintType, Object> hints = new java.util.EnumMap<>(EncodeHintType.class);
+            hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M);
+            hints.put(EncodeHintType.MARGIN, 2);
+            BitMatrix matrix = new MultiFormatWriter().encode(invite, BarcodeFormat.QR_CODE, 512, 512, hints);
+            Bitmap bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888);
+            for (int y = 0; y < 512; y++) {
+                for (int x = 0; x < 512; x++) bitmap.setPixel(x, y, matrix.get(x, y) ? Color.BLACK : Color.WHITE);
+            }
+            transferQrView.setImageBitmap(bitmap);
+            transferQrView.setVisibility(View.VISIBLE);
+        } catch (Exception error) {
+            transferQrView.setImageDrawable(null);
+            transferQrView.setVisibility(View.GONE);
+            Log.w("AboAdamShare", "Could not generate pairing QR", error);
+        }
+    }
+
     private void showTransferCenter() {
         hideKeyboard();
         if (browserTools != null) browserTools.setVisibility(View.GONE);
@@ -1193,6 +1234,15 @@ public class MainActivity extends Activity {
         transferInviteView.setPadding(dp(8), dp(8), dp(8), dp(8));
         transferInviteView.setBackground(shape(BG, PANEL2, 8));
         inviteCard.addView(transferInviteView, lp(-1, -2));
+        transferQrView = new ImageView(this);
+        transferQrView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        transferQrView.setAdjustViewBounds(true);
+        transferQrView.setContentDescription("رمز QR للاقتران الآمن");
+        LinearLayout.LayoutParams qrLp = new LinearLayout.LayoutParams(dp(220), dp(220));
+        qrLp.gravity = Gravity.CENTER_HORIZONTAL;
+        qrLp.topMargin = dp(12);
+        inviteCard.addView(transferQrView, qrLp);
+        updateTransferQr(receiverRunning ? transferPrefs.getString("invite", "") : "");
         TextView copy = button("نسخ رابط الاقتران", PANEL2, WHITE);
         LinearLayout.LayoutParams copyLp = lp(-1, 46);
         copyLp.topMargin = dp(10);
