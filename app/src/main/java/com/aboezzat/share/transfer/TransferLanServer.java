@@ -1,0 +1,391 @@
+package com.aboezzat.share.transfer;
+
+import android.content.Context;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Private-LAN receiver for encrypted AboAdam Share transfers.
+ *
+ * It binds to a private Wi-Fi IPv4 address (never 0.0.0.0), accepts only
+ * AES-GCM authenticated manifests/chunks, and stores incomplete files under
+ * the app-private files directory. The invite secret must be shared by QR or
+ * another trusted out-of-band method.
+ */
+public final class TransferLanServer implements AutoCloseable {
+    public interface Listener {
+        void onStarted(String host, int port, String invitePayload);
+        void onProgress(String relativePath, long receivedBytes, long totalBytes, boolean complete);
+        void onError(String message);
+    }
+
+    private static final int MAX_HEADER_BYTES = 16 * 1024;
+    private static final int MAX_MANIFEST_BYTES = 64 * 1024;
+    private static final int MAX_ENCRYPTED_CHUNK_BYTES = TransferProtocol.CHUNK_SIZE_BYTES + 64;
+    private final File privateRoot;
+    private final Listener listener;
+    private final AtomicBoolean running = new AtomicBoolean(false);
+    private final Map<String, Session> sessions = new HashMap<>();
+    private final ExecutorService workers = Executors.newFixedThreadPool(2);
+    private volatile ServerSocket serverSocket;
+    private volatile byte[] pairingSecret;
+    private volatile String host = "";
+    private volatile int port;
+
+    private static final class Session {
+        final TransferManifest manifest;
+        final Map<String, TransferFileAssembler> files = new HashMap<>();
+        Session(TransferManifest manifest) { this.manifest = manifest; }
+    }
+
+    public TransferLanServer(Context context, Listener listener) {
+        if (context == null) throw new IllegalArgumentException("Context is required");
+        this.privateRoot = new File(context.getFilesDir(), "received-transfers");
+        this.listener = listener;
+    }
+
+    public synchronized void start() throws IOException {
+        if (running.get()) return;
+        String localIp = findPrivateWifiIpv4();
+        if (localIp == null) throw new IOException("اتصل بشبكة Wi‑Fi محلية أولاً");
+        byte[] secret = TransferCrypto.newPairingSecret();
+        ServerSocket socket = new ServerSocket(0, 8, InetAddress.getByName(localIp));
+        socket.setReuseAddress(false);
+        this.pairingSecret = secret;
+        this.host = localIp;
+        this.port = socket.getLocalPort();
+        this.serverSocket = socket;
+        running.set(true);
+        String invite = "aboadamshare://pair?host=" + host + "&port=" + port
+                + "&secret=" + toHex(secret) + "&version=" + TransferProtocol.VERSION;
+        if (listener != null) listener.onStarted(host, port, invite);
+        Thread acceptThread = new Thread(this::acceptLoop, "AboAdamTransferAccept");
+        acceptThread.setDaemon(true);
+        acceptThread.start();
+    }
+
+    public boolean isRunning() { return running.get(); }
+    public String getHost() { return host; }
+    public int getPort() { return port; }
+
+    private void acceptLoop() {
+        while (running.get()) {
+            try {
+                Socket client = serverSocket.accept();
+                client.setSoTimeout(15000);
+                workers.execute(() -> handleClient(client));
+            } catch (IOException error) {
+                if (running.get() && listener != null) listener.onError("تعذّر استقبال اتصال النقل");
+            } catch (RuntimeException rejected) {
+                if (running.get() && listener != null) listener.onError("عدد اتصالات النقل أكبر من المسموح");
+            }
+        }
+    }
+
+    private void handleClient(Socket socket) {
+        try (Socket client = socket;
+             InputStream input = new BufferedInputStream(client.getInputStream());
+             BufferedOutputStream output = new BufferedOutputStream(client.getOutputStream())) {
+            String requestLine = readLine(input, 8192);
+            if (requestLine == null) return;
+            String[] request = requestLine.split(" ");
+            if (request.length != 3 || !"POST".equals(request[0])
+                    || !request[2].startsWith("HTTP/1.")) {
+                respond(output, 405, "{\"error\":\"method_not_allowed\"}");
+                return;
+            }
+            Map<String, String> headers = readHeaders(input);
+            if (headers == null) {
+                respond(output, 400, "{\"error\":\"bad_headers\"}");
+                return;
+            }
+            String transferEncoding = headers.get("transfer-encoding");
+            if (transferEncoding != null) {
+                respond(output, 400, "{\"error\":\"chunked_not_supported\"}");
+                return;
+            }
+            int length;
+            try { length = Integer.parseInt(headers.get("content-length")); }
+            catch (Exception invalid) {
+                respond(output, 411, "{\"error\":\"content_length_required\"}");
+                return;
+            }
+            URI uri = new URI(request[1]);
+            String path = uri.getPath();
+            int limit = path != null && path.startsWith("/v1/manifest/")
+                    ? MAX_MANIFEST_BYTES : MAX_ENCRYPTED_CHUNK_BYTES;
+            if (length <= 0 || length > limit) {
+                respond(output, 413, "{\"error\":\"body_too_large\"}");
+                return;
+            }
+            byte[] body = readExact(input, length);
+            if (body == null) {
+                respond(output, 400, "{\"error\":\"incomplete_body\"}");
+                return;
+            }
+            if (path != null && path.startsWith("/v1/manifest/")) {
+                acceptManifest(path.substring("/v1/manifest/".length()), body, output);
+            } else if (path != null && path.startsWith("/v1/chunk/")) {
+                acceptChunk(path.substring("/v1/chunk/".length()), uri.getRawQuery(), body, output);
+            } else {
+                respond(output, 404, "{\"error\":\"not_found\"}");
+            }
+        } catch (Exception error) {
+            // Never return exception messages, file paths, or secret material to a remote peer.
+            if (listener != null && running.get()) listener.onError("فشل التحقق من بيانات النقل");
+        }
+    }
+
+    private void acceptManifest(String transferId, byte[] encrypted, BufferedOutputStream output)
+            throws IOException, GeneralSecurityException {
+        if (!isUuid(transferId)) {
+            respond(output, 400, "{\"error\":\"invalid_transfer_id\"}");
+            return;
+        }
+        byte[] plain = TransferCrypto.decryptChunk(pairingSecret, transferId,
+                "__manifest__.json", 0, encrypted);
+        if (plain.length > MAX_MANIFEST_BYTES) {
+            respond(output, 413, "{\"error\":\"manifest_too_large\"}");
+            return;
+        }
+        JSONObject json = new JSONObject(new String(plain, StandardCharsets.UTF_8));
+        if (!transferId.equalsIgnoreCase(json.optString("transferId", ""))) {
+            respond(output, 400, "{\"error\":\"manifest_id_mismatch\"}");
+            return;
+        }
+        if (json.optInt("version", -1) != TransferManifest.VERSION) {
+            respond(output, 400, "{\"error\":\"unsupported_version\"}");
+            return;
+        }
+        JSONArray array = json.optJSONArray("entries");
+        if (array == null || array.length() == 0 || array.length() > TransferManifest.MAX_ENTRIES) {
+            respond(output, 400, "{\"error\":\"invalid_manifest_entries\"}");
+            return;
+        }
+        java.util.ArrayList<TransferManifest.Entry> entries = new java.util.ArrayList<>();
+        for (int i = 0; i < array.length(); i++) {
+            JSONObject item = array.optJSONObject(i);
+            if (item == null) throw new IOException("Invalid manifest entry");
+            entries.add(new TransferManifest.Entry(item.getString("path"),
+                    item.getLong("size"), item.getString("sha256")));
+        }
+        TransferManifest manifest = new TransferManifest(transferId,
+                json.optString("senderName", "AboAdam device"), entries);
+        Session session = new Session(manifest);
+        synchronized (sessions) {
+            if (sessions.containsKey(transferId)) {
+                respond(output, 409, "{\"error\":\"transfer_already_exists\"}");
+                return;
+            }
+            sessions.put(transferId, session);
+        }
+        // Empty files have no chunks, but still require digest verification before publishing.
+        for (TransferManifest.Entry entry : entries) {
+            if (entry.getSizeBytes() == 0) {
+                TransferFileAssembler assembler = new TransferFileAssembler(privateRoot,
+                        transferId, entry);
+                File received = assembler.finish();
+                if (listener != null) listener.onProgress(entry.getRelativePath(), 0, 0, true);
+            }
+        }
+        respond(output, 200, "{\"ok\":true,\"transferId\":\"" + transferId + "\"}");
+    }
+
+    private void acceptChunk(String transferId, String rawQuery, byte[] encrypted,
+                             BufferedOutputStream output)
+            throws IOException, GeneralSecurityException {
+        if (!isUuid(transferId)) {
+            respond(output, 400, "{\"error\":\"invalid_transfer_id\"}");
+            return;
+        }
+        Map<String, String> query = parseQuery(rawQuery);
+        String relativePath = query.get("path");
+        long offset;
+        try { offset = Long.parseLong(query.get("offset")); }
+        catch (Exception invalid) {
+            respond(output, 400, "{\"error\":\"invalid_offset\"}");
+            return;
+        }
+        TransferPathPolicy.validateRelativePath(relativePath);
+        byte[] plain = TransferCrypto.decryptChunk(pairingSecret, transferId,
+                relativePath, offset, encrypted);
+        Session session;
+        synchronized (sessions) { session = sessions.get(transferId); }
+        if (session == null) {
+            respond(output, 404, "{\"error\":\"manifest_required\"}");
+            return;
+        }
+        TransferManifest.Entry entry = null;
+        for (TransferManifest.Entry candidate : session.manifest.getEntries()) {
+            if (candidate.getRelativePath().equals(relativePath)) { entry = candidate; break; }
+        }
+        if (entry == null) {
+            respond(output, 404, "{\"error\":\"file_not_in_manifest\"}");
+            return;
+        }
+        synchronized (session) {
+            TransferFileAssembler assembler = session.files.get(relativePath);
+            if (assembler == null) {
+                assembler = new TransferFileAssembler(privateRoot, transferId, entry);
+                session.files.put(relativePath, assembler);
+            }
+            assembler.writeChunk(offset, plain);
+            long received = assembler.getNextOffset();
+            boolean complete = received == entry.getSizeBytes();
+            if (complete) {
+                assembler.finish();
+                session.files.remove(relativePath);
+            }
+            if (listener != null) listener.onProgress(relativePath, received, entry.getSizeBytes(), complete);
+            respond(output, 200, "{\"ok\":true,\"nextOffset\":" + received
+                    + ",\"complete\":" + complete + "}");
+        }
+    }
+
+    private static Map<String, String> parseQuery(String raw) throws IOException {
+        if (raw == null || raw.isEmpty()) throw new IOException("Missing query");
+        Map<String, String> values = new HashMap<>();
+        for (String pair : raw.split("&")) {
+            int equals = pair.indexOf('=');
+            if (equals <= 0) continue;
+            String key = URLDecoder.decode(pair.substring(0, equals), "UTF-8");
+            String value = URLDecoder.decode(pair.substring(equals + 1), "UTF-8");
+            values.put(key, value);
+        }
+        return values;
+    }
+
+    private static Map<String, String> readHeaders(InputStream input) throws IOException {
+        Map<String, String> result = new HashMap<>();
+        int consumed = 0;
+        while (true) {
+            String line = readLine(input, 8192);
+            if (line == null) return null;
+            consumed += line.length() + 2;
+            if (consumed > MAX_HEADER_BYTES) return null;
+            if (line.isEmpty()) return result;
+            int colon = line.indexOf(':');
+            if (colon <= 0) return null;
+            result.put(line.substring(0, colon).trim().toLowerCase(Locale.ROOT),
+                    line.substring(colon + 1).trim());
+        }
+    }
+
+    private static String readLine(InputStream input, int maxLength) throws IOException {
+        ByteArrayOutputStream line = new ByteArrayOutputStream();
+        int value;
+        while ((value = input.read()) != -1) {
+            if (value == '\n') break;
+            if (value != '\r') {
+                if (line.size() >= maxLength) throw new IOException("HTTP line too long");
+                line.write(value);
+            }
+        }
+        if (value == -1 && line.size() == 0) return null;
+        return line.toString("US-ASCII");
+    }
+
+    private static byte[] readExact(InputStream input, int length) throws IOException {
+        byte[] result = new byte[length];
+        int offset = 0;
+        while (offset < length) {
+            int count = input.read(result, offset, length - offset);
+            if (count < 0) return null;
+            offset += count;
+        }
+        return result;
+    }
+
+    private static void respond(BufferedOutputStream output, int status, String json) throws IOException {
+        byte[] body = json.getBytes(StandardCharsets.UTF_8);
+        String label = status == 200 ? "OK" : status == 400 ? "Bad Request"
+                : status == 404 ? "Not Found" : status == 405 ? "Method Not Allowed"
+                : status == 409 ? "Conflict" : status == 411 ? "Length Required"
+                : status == 413 ? "Payload Too Large" : "Error";
+        output.write(("HTTP/1.1 " + status + " " + label + "\r\n"
+                + "Content-Type: application/json; charset=utf-8\r\n"
+                + "Cache-Control: no-store\r\n"
+                + "Connection: close\r\nContent-Length: " + body.length + "\r\n\r\n")
+                .getBytes(StandardCharsets.US_ASCII));
+        output.write(body);
+        output.flush();
+    }
+
+    private static boolean isUuid(String value) {
+        return value != null && value.matches(
+                "(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$");
+    }
+
+    private static String toHex(byte[] bytes) {
+        StringBuilder value = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) value.append(String.format(Locale.ROOT, "%02x", b & 0xff));
+        return value.toString();
+    }
+
+    private static String findPrivateWifiIpv4() {
+        try {
+            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            while (interfaces != null && interfaces.hasMoreElements()) {
+                NetworkInterface network = interfaces.nextElement();
+                if (!network.isUp() || network.isLoopback() || network.isVirtual()) continue;
+                String name = network.getName() == null ? "" : network.getName().toLowerCase(Locale.ROOT);
+                boolean wifi = name.contains("wlan") || name.contains("wifi")
+                        || name.contains("swlan") || name.equals("ap0");
+                if (!wifi) continue;
+                Enumeration<InetAddress> addresses = network.getInetAddresses();
+                while (addresses.hasMoreElements()) {
+                    InetAddress address = addresses.nextElement();
+                    if (!(address instanceof Inet4Address) || address.isLoopbackAddress()
+                            || address.isLinkLocalAddress()) continue;
+                    String ip = address.getHostAddress();
+                    if (ip != null && (ip.startsWith("10.") || ip.startsWith("192.168.")
+                            || ip.matches("172\\.(1[6-9]|2[0-9]|3[0-1])\\..*"))) return ip;
+                }
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    @Override public synchronized void close() {
+        if (!running.getAndSet(false)) return;
+        try { if (serverSocket != null) serverSocket.close(); } catch (IOException ignored) { }
+        workers.shutdownNow();
+        synchronized (sessions) {
+            for (Session session : sessions.values()) {
+                for (TransferFileAssembler assembler : session.files.values()) {
+                    try { assembler.close(); } catch (IOException ignored) { }
+                }
+            }
+            sessions.clear();
+        }
+        if (pairingSecret != null) java.util.Arrays.fill(pairingSecret, (byte) 0);
+        pairingSecret = null;
+        host = "";
+        port = 0;
+    }
+}
