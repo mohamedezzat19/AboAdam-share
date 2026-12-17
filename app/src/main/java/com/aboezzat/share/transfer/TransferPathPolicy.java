@@ -54,7 +54,7 @@ public final class TransferPathPolicy {
                 }
             }
         }
-        return String.join("/", segments);
+        return path;
     }
 
     /**
@@ -67,7 +67,8 @@ public final class TransferPathPolicy {
         String safePath = validateRelativePath(relativePath);
         File canonicalRoot = root.getCanonicalFile();
         File target = new File(canonicalRoot, safePath).getCanonicalFile();
-        String rootPrefix = canonicalRoot.getPath() + File.separator;
+        String rootPath = canonicalRoot.getPath();
+        String rootPrefix = rootPath.endsWith(File.separator) ? rootPath : rootPath + File.separator;
         if (!target.getPath().startsWith(rootPrefix)) {
             throw new SecurityException("Transfer path escapes destination root");
         }
