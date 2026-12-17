@@ -140,42 +140,54 @@ public final class TransferLanClient {
             SourceFile source = files.get(i);
             long fileSize = sizes.get(i);
             long offset = 0L;
-            while (offset < fileSize) {
-                checkCancelled();
-                byte[] plain;
-                try (InputStream input = resolver.openInputStream(source.uri)) {
-                    if (input == null) throw new IOException("Cannot reopen selected file");
-                    skipFully(input, offset);
-                    plain = readChunk(input, (int) Math.min(
+            InputStream input = resolver.openInputStream(source.uri);
+            if (input == null) throw new IOException("Cannot open selected file for sending");
+            try {
+                while (offset < fileSize) {
+                    checkCancelled();
+                    byte[] plain = readChunk(input, (int) Math.min(
                             TransferProtocol.CHUNK_SIZE_BYTES, fileSize - offset));
-                }
-                if (plain.length == 0) throw new IOException("Source file changed during transfer");
-                byte[] encrypted = TransferCrypto.encryptChunk(target.secret,
-                        manifest.getTransferId(), source.relativePath, offset, plain);
-                String pathQuery = URLEncoder.encode(source.relativePath, "UTF-8");
-                JSONObject reply;
-                try {
-                    reply = post(target, "/v1/chunk/" + manifest.getTransferId()
-                            + "?path=" + pathQuery + "&offset=" + offset, encrypted);
-                } catch (HttpStatusException status) {
-                    if (status.statusCode == 409 && status.body.has("nextOffset")) {
-                        long resume = status.body.getLong("nextOffset");
-                        if (resume < 0 || resume > fileSize
-                                || (resume != fileSize && resume % TransferProtocol.CHUNK_SIZE_BYTES != 0)) {
-                            throw new IOException("Receiver returned an invalid resume offset");
+                    if (plain.length == 0) throw new IOException("Source file changed during transfer");
+                    byte[] encrypted = TransferCrypto.encryptChunk(target.secret,
+                            manifest.getTransferId(), source.relativePath, offset, plain);
+                    String pathQuery = URLEncoder.encode(source.relativePath, "UTF-8");
+                    JSONObject reply;
+                    try {
+                        reply = post(target, "/v1/chunk/" + manifest.getTransferId()
+                                + "?path=" + pathQuery + "&offset=" + offset, encrypted);
+                    } catch (HttpStatusException status) {
+                        if (status.statusCode == 409 && status.body.has("nextOffset")) {
+                            long resume = status.body.getLong("nextOffset");
+                            if (resume < 0 || resume > fileSize
+                                    || (resume != fileSize && resume % TransferProtocol.CHUNK_SIZE_BYTES != 0)) {
+                                throw new IOException("Receiver returned an invalid resume offset");
+                            }
+                            input.close();
+                            input = resolver.openInputStream(source.uri);
+                            if (input == null) throw new IOException("Cannot reopen source file");
+                            skipFully(input, resume);
+                            offset = resume;
+                            totalSent = recalculateCompletedBytes(sizes, i) + offset;
+                            if (offset == fileSize && listener != null) {
+                                listener.onProgress(source.relativePath, offset, fileSize, totalSent, totalBytes);
+                            }
+                            continue;
                         }
-                        offset = resume;
-                        totalSent = recalculateCompletedBytes(sizes, i) + offset;
-                        continue;
+                        throw status;
                     }
-                    throw status;
+                    long next = reply.getLong("nextOffset");
+                    boolean receiverAlreadyComplete = reply.optBoolean("complete", false)
+                            && next == fileSize && next != offset + plain.length;
+                    if (next != offset + plain.length && !receiverAlreadyComplete) {
+                        throw new IOException("Receiver acknowledged an unexpected offset");
+                    }
+                    offset = next;
+                    totalSent = recalculateCompletedBytes(sizes, i) + offset;
+                    if (listener != null) listener.onProgress(source.relativePath,
+                            offset, fileSize, totalSent, totalBytes);
                 }
-                long next = reply.getLong("nextOffset");
-                if (next != offset + plain.length) throw new IOException("Receiver acknowledged an unexpected offset");
-                offset = next;
-                totalSent = recalculateCompletedBytes(sizes, i) + offset;
-                if (listener != null) listener.onProgress(source.relativePath,
-                        offset, fileSize, totalSent, totalBytes);
+            } finally {
+                try { input.close(); } catch (IOException ignored) { }
             }
         }
         if (listener != null) listener.onComplete(files.size(), totalBytes);
