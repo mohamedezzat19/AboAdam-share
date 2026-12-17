@@ -19,6 +19,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.OpenableColumns;
 import android.provider.DocumentsContract;
 import android.view.Gravity;
@@ -75,6 +76,7 @@ public final class HomeActivity extends Activity {
     private String activeInvite = "";
     private TransferLanClient sender;
     private boolean receiverRegistered;
+    private long transferStartedAt;
 
     private final BroadcastReceiver transferEvents = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
@@ -514,6 +516,7 @@ public final class HomeActivity extends Activity {
             catch (Exception error) { toast("اسم ملف غير صالح: " + name); return; }
         }
         sender = new TransferLanClient();
+        transferStartedAt = SystemClock.elapsedRealtime();
         LinearLayout box = dialogContent();
         transferText = text("جارٍ تجهيز الملفات وفحص سلامتها…", 14, TEXT, true);
         box.addView(transferText);
@@ -527,8 +530,14 @@ public final class HomeActivity extends Activity {
             @Override public void onProgress(String path, long fileBytes, long fileSize, long totalSent, long total) {
                 main.post(() -> {
                     if (transferProgress != null) transferProgress.setProgress(total <= 0 ? 1000 : (int) (1000L * totalSent / total));
-                    if (transferText != null) transferText.setText("جارٍ إرسال " + path + "\n"
-                            + human(totalSent) + " من " + human(total));
+                    if (transferText != null) {
+                        long elapsed = Math.max(1L, SystemClock.elapsedRealtime() - transferStartedAt);
+                        long speed = totalSent * 1000L / elapsed;
+                        long remaining = speed > 0 ? Math.max(0L, (total - totalSent) / speed) : -1L;
+                        transferText.setText("جارٍ إرسال " + path + "\\n"
+                                + human(totalSent) + " من " + human(total) + "  •  "
+                                + human(speed) + "/ث" + (remaining >= 0 ? "  •  متبقّي " + duration(remaining) : ""));
+                    }
                 });
             }
             @Override public void onComplete(int count, long totalBytes) {
@@ -681,6 +690,12 @@ public final class HomeActivity extends Activity {
     }
 
     private int dp(float value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
+
+    private String duration(long seconds) {
+        if (seconds < 60) return seconds + " ث";
+        if (seconds < 3600) return (seconds / 60) + " د " + (seconds % 60) + " ث";
+        return (seconds / 3600) + " س " + ((seconds % 3600) / 60) + " د";
+    }
 
     private String human(long bytes) {
         if (bytes < 1024) return bytes + " B";
