@@ -178,6 +178,8 @@ public class MainActivity extends Activity {
     private static final int PICK_LOCAL_MEDIA_REQUEST = 902;
     private volatile ServerSocket localMediaServer;
     private volatile boolean localMediaServerRunning = false;
+    private com.aboezzat.share.transfer.TransferLanServer transferLanServer;
+    private TextView transferStatusView, transferInviteView;
 
     @Override @SuppressLint("SetJavaScriptEnabled")
     protected void onCreate(Bundle state) {
@@ -997,6 +999,7 @@ public class MainActivity extends Activity {
         String[][] entries = {
             {"🌐", "المتصفح وقناص الفيديو", "browser"},
             {"📡", "جهاز الاستقبال", "receiver"},
+            {"📤", "نقل الملفات بين الأجهزة", "transfer"},
             {"📁", "وسائط الهاتف", "phone_media"},
             {"📺", "تشغيل IPTV", "iptv"},
             {"🕒", "الوسائط الأخيرة", "recent"},
@@ -1089,9 +1092,130 @@ public class MainActivity extends Activity {
         else if ("popular".equals(key)) showPopularSites();
         else if ("downloads".equals(key)) openDownloads();
         else if ("receiver".equals(key)) showReceiverPicker();
+        else if ("transfer".equals(key)) showTransferCenter();
         else if ("settings".equals(key)) showAppSettings();
         else if ("backup".equals(key)) showBackupOptions();
         else if ("exit".equals(key)) finish();
+    }
+
+    private void showTransferCenter() {
+        hideKeyboard();
+        if (browserTools != null) browserTools.setVisibility(View.GONE);
+        header.setVisibility(View.VISIBLE);
+        bottom.setVisibility(View.VISIBLE);
+        currentPage = "transfer";
+        resetContent();
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout page = column();
+        page.setPadding(dp(18), dp(18), dp(18), dp(24));
+        page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        scroll.addView(page);
+        content.addView(scroll, lp(-1, -1));
+
+        page.addView(text("نقل الملفات بين الأجهزة", 21, WHITE, true), lp(-1, 42));
+        TextView description = text("استقبال الملفات عبر شبكة Wi‑Fi المحلية بتشفير AES‑GCM والتحقق من سلامة كل ملف ببصمة SHA‑256.", 13, MUTED, false);
+        description.setGravity(Gravity.TOP | Gravity.RIGHT);
+        description.setPadding(0, dp(4), 0, dp(14));
+        page.addView(description, lp(-1, -2));
+
+        LinearLayout statusCard = column();
+        statusCard.setPadding(dp(14), dp(14), dp(14), dp(14));
+        statusCard.setBackground(shape(PANEL, PANEL2, 14));
+        statusCard.addView(text("حالة الاستقبال", 14, GOLD, true), lp(-1, 28));
+        transferStatusView = text(
+                transferLanServer != null && transferLanServer.isRunning()
+                        ? "الاستقبال يعمل على " + transferLanServer.getHost() + ":" + transferLanServer.getPort()
+                        : "الاستقبال متوقف", 13, WHITE, false);
+        transferStatusView.setTextIsSelectable(true);
+        statusCard.addView(transferStatusView, lp(-1, -2));
+        LinearLayout actions = row();
+        TextView start = button("بدء الاستقبال", BLUE, WHITE);
+        TextView stop = button("إيقاف", PANEL2, WHITE);
+        actions.addView(start, new LinearLayout.LayoutParams(0, dp(48), 1));
+        LinearLayout.LayoutParams stopLp = new LinearLayout.LayoutParams(0, dp(48), 1);
+        stopLp.setMargins(dp(8), 0, 0, 0);
+        actions.addView(stop, stopLp);
+        LinearLayout.LayoutParams actionsLp = lp(-1, 48);
+        actionsLp.topMargin = dp(12);
+        statusCard.addView(actions, actionsLp);
+        page.addView(statusCard, lp(-1, -2));
+
+        LinearLayout inviteCard = column();
+        inviteCard.setPadding(dp(14), dp(14), dp(14), dp(14));
+        inviteCard.setBackground(shape(PANEL, PANEL2, 14));
+        inviteCard.addView(text("رابط الاقتران الآمن", 14, GOLD, true), lp(-1, 28));
+        transferInviteView = text("ابدأ الاستقبال لإنشاء رمز اقتران جديد. شارك الرمز مع الجهاز المرسل فقط.", 11, WHITE, false);
+        transferInviteView.setTextIsSelectable(true);
+        transferInviteView.setGravity(Gravity.TOP | Gravity.LEFT);
+        transferInviteView.setPadding(dp(8), dp(8), dp(8), dp(8));
+        transferInviteView.setBackground(shape(BG, PANEL2, 8));
+        inviteCard.addView(transferInviteView, lp(-1, -2));
+        TextView copy = button("نسخ رابط الاقتران", PANEL2, WHITE);
+        LinearLayout.LayoutParams copyLp = lp(-1, 46);
+        copyLp.topMargin = dp(10);
+        inviteCard.addView(copy, copyLp);
+        copy.setOnClickListener(v -> {
+            String invite = transferInviteView == null ? "" : transferInviteView.getText().toString();
+            if (!invite.startsWith("aboadamshare://")) {
+                Toast.makeText(this, "ابدأ الاستقبال أولاً", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            android.content.ClipboardManager clipboard =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("AboAdam Share pairing", invite));
+                Toast.makeText(this, "تم نسخ رابط الاقتران. لا تشاركه إلا مع جهازك الآخر.", Toast.LENGTH_LONG).show();
+            }
+        });
+        LinearLayout.LayoutParams inviteLp = lp(-1, -2);
+        inviteLp.topMargin = dp(12);
+        page.addView(inviteCard, inviteLp);
+
+        TextView note = text("ملاحظة: هذه المرحلة تجهّز الاستقبال المشفّر. إرسال الملفات من واجهة الجهاز الآخر وربط قارئ QR قيد الاستكمال؛ لا تعتبر النقل بين جهازين جاهزًا للاستخدام بعد.", 12, MUTED, false);
+        note.setGravity(Gravity.TOP | Gravity.RIGHT);
+        note.setPadding(0, dp(12), 0, 0);
+        page.addView(note, lp(-1, -2));
+
+        start.setOnClickListener(v -> {
+            if (transferLanServer != null && transferLanServer.isRunning()) {
+                Toast.makeText(this, "الاستقبال يعمل بالفعل", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            transferLanServer = new com.aboezzat.share.transfer.TransferLanServer(
+                    getApplicationContext(), new com.aboezzat.share.transfer.TransferLanServer.Listener() {
+                @Override public void onStarted(String host, int port, String invitePayload) {
+                    runOnUiThread(() -> {
+                        if (transferStatusView != null) transferStatusView.setText("الاستقبال يعمل على " + host + ":" + port);
+                        if (transferInviteView != null) transferInviteView.setText(invitePayload);
+                    });
+                }
+                @Override public void onProgress(String path, long received, long total, boolean complete) {
+                    runOnUiThread(() -> {
+                        if (transferStatusView != null) {
+                            transferStatusView.setText((complete ? "اكتمل: " : "جارٍ الاستقبال: ")
+                                    + path + "\n" + received + " / " + total + " بايت");
+                        }
+                    });
+                }
+                @Override public void onError(String message) {
+                    runOnUiThread(() -> Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show());
+                }
+            });
+            try {
+                transferLanServer.start();
+            } catch (Exception error) {
+                transferLanServer.close();
+                transferLanServer = null;
+                Toast.makeText(this, "تعذّر بدء الاستقبال: " + error.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        });
+        stop.setOnClickListener(v -> {
+            if (transferLanServer != null) transferLanServer.close();
+            transferLanServer = null;
+            if (transferStatusView != null) transferStatusView.setText("الاستقبال متوقف");
+            if (transferInviteView != null) transferInviteView.setText("انتهى رمز الاقتران. ابدأ الاستقبال لإنشاء رمز جديد.");
+        });
     }
 
     private void showBackupOptions() {
@@ -5733,6 +5857,10 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy(){
+        if (transferLanServer != null) {
+            transferLanServer.close();
+            transferLanServer = null;
+        }
         // Invalidate pending authenticated WebView URL-resolution retries before
         // destroying tabs so late JavaScript callbacks cannot act on stale pages.
         authenticatedResolveGeneration++;
