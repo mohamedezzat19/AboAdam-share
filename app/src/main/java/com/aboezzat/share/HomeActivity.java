@@ -452,7 +452,6 @@ public final class HomeActivity extends Activity {
                 File root = getExternalFilesDir("shared-apks");
                 if (root == null) throw new java.io.IOException("مساحة التخزين غير متاحة");
                 if (!root.exists() && !root.mkdirs()) throw new java.io.IOException("تعذّر إنشاء مجلد APK");
-                PackageManager pm = getPackageManager();
                 for (ApplicationInfo app : apps) {
                     File source = new File(app.sourceDir);
                     String safePackage = app.packageName.replaceAll("[^A-Za-z0-9._-]", "_");
@@ -467,7 +466,7 @@ public final class HomeActivity extends Activity {
                     Uri contentUri = androidx.core.content.FileProvider.getUriForFile(
                             this, getPackageName() + ".fileprovider", target);
                     exportedUris.add(contentUri);
-                    exportedNames.add(pm.getApplicationLabel(app) + ".apk");
+                    exportedNames.add(safePackage + ".apk");
                 }
                 main.post(() -> {
                     selectedUris.clear();
