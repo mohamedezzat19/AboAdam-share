@@ -164,6 +164,9 @@ public final class HomeActivity extends Activity {
     }
 
     private void buildHome() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(BG);
@@ -172,7 +175,9 @@ public final class HomeActivity extends Activity {
         page.setPadding(dp(18), dp(16), dp(18), dp(28));
         page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         scroll.addView(page);
-        setContentView(scroll);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(buildBottomNavigation(scroll), params(-1, dp(66), 0, 0, 0, 0));
+        setContentView(root);
 
         // Header — matching the approved AboAdam Share home concept.
         LinearLayout top = new LinearLayout(this);
@@ -349,6 +354,77 @@ public final class HomeActivity extends Activity {
         box.addView(text(title, 17, TEXT, true));
         box.addView(text(subtitle, 11, MUTED, false));
         return box;
+    }
+
+    private View buildBottomNavigation(ScrollView scroll) {
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setGravity(Gravity.CENTER);
+        nav.setPadding(dp(8), dp(7), dp(8), dp(7));
+        nav.setBackground(round(SURFACE, 0, Color.rgb(42, 57, 83)));
+        nav.addView(navItem("الرئيسية", "⌂", () -> scroll.smoothScrollTo(0, 0)), new LinearLayout.LayoutParams(0, -1, 1));
+        nav.addView(navItem("الملفات", "▤", this::showFileCategories), new LinearLayout.LayoutParams(0, -1, 1));
+        nav.addView(navItem("الأجهزة", "⌁", this::showDevicesMenu), new LinearLayout.LayoutParams(0, -1, 1));
+        nav.addView(navItem("المزيد", "⋯", this::showMoreMenu), new LinearLayout.LayoutParams(0, -1, 1));
+        return nav;
+    }
+
+    private View navItem(String label, String glyph, Runnable action) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER);
+        item.setFocusable(true);
+        item.setClickable(true);
+        TextView icon = text(glyph, 21, CYAN, true);
+        icon.setGravity(Gravity.CENTER);
+        item.addView(icon);
+        TextView title = text(label, 10, MUTED, true);
+        title.setGravity(Gravity.CENTER);
+        item.addView(title);
+        item.setOnClickListener(v -> action.run());
+        item.setOnFocusChangeListener((v, focused) -> v.setAlpha(focused ? 0.72f : 1f));
+        return item;
+    }
+
+    private void showFileCategories() {
+        String[] labels = {"كل الملفات", "الصور", "الفيديو", "الموسيقى والصوت", "المستندات", "ملفات التطبيقات APK"};
+        String[] types = {"*/*", "image/*", "video/*", "audio/*",
+                "application/pdf", "application/vnd.android.package-archive"};
+        new AlertDialog.Builder(this).setTitle("اختر نوع الملفات")
+                .setItems(labels, (dialog, which) -> openFilePickerForType(types[which])).show();
+    }
+
+    private void showDevicesMenu() {
+        new AlertDialog.Builder(this).setTitle("الأجهزة القريبة")
+                .setItems(new String[]{"استقبال من جهاز آخر", "الاتصال برمز اقتران"}, (dialog, which) -> {
+                    if (which == 0) startReceiver();
+                    else showInviteEntry();
+                }).show();
+    }
+
+    private void showMoreMenu() {
+        new AlertDialog.Builder(this).setTitle("المزيد من الأدوات")
+                .setItems(new String[]{"التطبيقات المثبتة", "إرسال مجلد", "مشاركة ويب بدون تثبيت",
+                        "الملفات المستلمة", "سجل النقل", "الإعدادات ومعلومات التطبيق"}, (dialog, which) -> {
+                    if (which == 0) showInstalledApps();
+                    else if (which == 1) openFolderPicker();
+                    else if (which == 2) openWebSharePicker();
+                    else if (which == 3) showReceivedFolder();
+                    else if (which == 4) showHistoryInfo();
+                    else showSettingsMenu();
+                }).show();
+    }
+
+    private void showSettingsMenu() {
+        new AlertDialog.Builder(this).setTitle("الإعدادات")
+                .setItems(new String[]{"سجل النقل", "الملفات المستلمة", "معلومات التطبيق"}, (dialog, which) -> {
+                    if (which == 0) showHistoryInfo();
+                    else if (which == 1) showReceivedFolder();
+                    else new AlertDialog.Builder(this)
+                            .setTitle("AboAdam Share")
+                            .setMessage("مشاركة الملفات بسرعة وأمان عبر الشبكة المحلية.")
+                            .setPositiveButton("حسنًا", null).show();
+                }).show();
     }
 
     private void startReceiver() {
@@ -584,10 +660,12 @@ public final class HomeActivity extends Activity {
         dialog.show();
     }
 
-    private void openFilePicker() {
+    private void openFilePicker() { openFilePickerForType("*/*"); }
+
+    private void openFilePickerForType(String mimeType) {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("*/*");
+        intent.setType(mimeType == null ? "*/*" : mimeType);
         intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         try { startActivityForResult(intent, PICK_FILES); }
