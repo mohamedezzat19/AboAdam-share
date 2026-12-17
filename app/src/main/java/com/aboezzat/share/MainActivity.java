@@ -8,7 +8,9 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.Context;
+import android.content.BroadcastReceiver;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -179,7 +181,32 @@ public class MainActivity extends Activity {
     private static final int PICK_TRANSFER_FILES_REQUEST = 909;
     private volatile ServerSocket localMediaServer;
     private volatile boolean localMediaServerRunning = false;
-    private com.aboezzat.share.transfer.TransferLanServer transferLanServer;
+    private boolean transferEventsRegistered = false;
+    private final BroadcastReceiver transferEventsReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            String type = intent.getStringExtra(com.aboezzat.share.transfer.TransferForegroundService.EXTRA_TYPE);
+            if ("started".equals(type)) {
+                String host = intent.getStringExtra("host");
+                int port = intent.getIntExtra("port", 0);
+                if (transferStatusView != null) transferStatusView.setText("الاستقبال يعمل على " + host + ":" + port);
+                if (transferInviteView != null) transferInviteView.setText(intent.getStringExtra("invite"));
+            } else if ("progress".equals(type)) {
+                String path = intent.getStringExtra("detail");
+                long received = intent.getLongExtra("received", 0);
+                long total = intent.getLongExtra("total", 0);
+                boolean complete = intent.getBooleanExtra("complete", false);
+                if (transferStatusView != null) transferStatusView.setText((complete ? "اكتمل: " : "جارٍ الاستقبال: ") + path + "\n" + received + " / " + total + " بايت");
+                if (transferProgressBar != null) transferProgressBar.setProgress(total <= 0 ? (complete ? 1000 : 0) : (int)Math.min(1000L, received * 1000L / total));
+            } else if ("error".equals(type)) {
+                String message = intent.getStringExtra("detail");
+                Toast.makeText(MainActivity.this, message == null ? "حدث خطأ في النقل" : message, Toast.LENGTH_LONG).show();
+            } else if ("stopped".equals(type)) {
+                if (transferStatusView != null) transferStatusView.setText("الاستقبال متوقف");
+                if (transferProgressBar != null) transferProgressBar.setProgress(0);
+                if (transferInviteView != null) transferInviteView.setText("انتهى رمز الاقتران. ابدأ الاستقبال لإنشاء رمز جديد.");
+            }
+        }
+    };
     private TextView transferStatusView, transferInviteView;
     private android.widget.ProgressBar transferProgressBar;
     private String pendingTransferInvite = "";
@@ -1127,10 +1154,11 @@ public class MainActivity extends Activity {
         statusCard.setPadding(dp(14), dp(14), dp(14), dp(14));
         statusCard.setBackground(shape(PANEL, PANEL2, 14));
         statusCard.addView(text("حالة الاستقبال", 14, GOLD, true), lp(-1, 28));
-        transferStatusView = text(
-                transferLanServer != null && transferLanServer.isRunning()
-                        ? "الاستقبال يعمل على " + transferLanServer.getHost() + ":" + transferLanServer.getPort()
-                        : "الاستقبال متوقف", 13, WHITE, false);
+        SharedPreferences transferPrefs = getSharedPreferences("transfer_service_state", MODE_PRIVATE);
+        boolean receiverRunning = transferPrefs.getBoolean("running", false);
+        transferStatusView = text(receiverRunning
+                ? "الاستقبال يعمل على " + transferPrefs.getString("host", "") + ":" + transferPrefs.getInt("port", 0)
+                : "الاستقبال متوقف", 13, WHITE, false);
         transferStatusView.setTextIsSelectable(true);
         statusCard.addView(transferStatusView, lp(-1, -2));
         transferProgressBar = new android.widget.ProgressBar(this, null,
@@ -1156,7 +1184,9 @@ public class MainActivity extends Activity {
         inviteCard.setPadding(dp(14), dp(14), dp(14), dp(14));
         inviteCard.setBackground(shape(PANEL, PANEL2, 14));
         inviteCard.addView(text("رابط الاقتران الآمن", 14, GOLD, true), lp(-1, 28));
-        transferInviteView = text("ابدأ الاستقبال لإنشاء رمز اقتران جديد. شارك الرمز مع الجهاز المرسل فقط.", 11, WHITE, false);
+        transferInviteView = text(receiverRunning
+                ? transferPrefs.getString("invite", "رمز الاقتران غير متاح")
+                : "ابدأ الاستقبال لإنشاء رمز اقتران جديد. شارك الرمز مع الجهاز المرسل فقط.", 11, WHITE, false);
         transferInviteView.setTextIsSelectable(true);
         transferInviteView.setGravity(Gravity.TOP | Gravity.LEFT);
         transferInviteView.setPadding(dp(8), dp(8), dp(8), dp(8));
@@ -1227,50 +1257,15 @@ public class MainActivity extends Activity {
         page.addView(note, lp(-1, -2));
 
         start.setOnClickListener(v -> {
-            if (transferLanServer != null && transferLanServer.isRunning()) {
+            SharedPreferences state = getSharedPreferences("transfer_service_state", MODE_PRIVATE);
+            if (state.getBoolean("running", false)) {
                 Toast.makeText(this, "الاستقبال يعمل بالفعل", Toast.LENGTH_SHORT).show();
                 return;
             }
-            transferLanServer = new com.aboezzat.share.transfer.TransferLanServer(
-                    getApplicationContext(), new com.aboezzat.share.transfer.TransferLanServer.Listener() {
-                @Override public void onStarted(String host, int port, String invitePayload) {
-                    runOnUiThread(() -> {
-                        if (transferStatusView != null) transferStatusView.setText("الاستقبال يعمل على " + host + ":" + port);
-                        if (transferInviteView != null) transferInviteView.setText(invitePayload);
-                    });
-                }
-                @Override public void onProgress(String path, long received, long total, boolean complete) {
-                    runOnUiThread(() -> {
-                        if (transferStatusView != null) {
-                            transferStatusView.setText((complete ? "اكتمل: " : "جارٍ الاستقبال: ")
-                                    + path + "\n" + received + " / " + total + " بايت");
-                        }
-                        if (transferProgressBar != null) {
-                            int progress = total <= 0 ? (complete ? 1000 : 0)
-                                    : (int) Math.min(1000L, (received * 1000L) / total);
-                            transferProgressBar.setProgress(complete ? 1000 : progress);
-                        }
-                    });
-                }
-                @Override public void onError(String message) {
-                    runOnUiThread(() -> Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show());
-                }
-            });
-            try {
-                transferLanServer.start();
-            } catch (Exception error) {
-                transferLanServer.close();
-                transferLanServer = null;
-                Toast.makeText(this, "تعذّر بدء الاستقبال: " + error.getMessage(), Toast.LENGTH_LONG).show();
-            }
+            transferStatusView.setText("جارٍ تشغيل الاستقبال الآمن...");
+            com.aboezzat.share.transfer.TransferForegroundService.start(this);
         });
-        stop.setOnClickListener(v -> {
-            if (transferLanServer != null) transferLanServer.close();
-            transferLanServer = null;
-            if (transferStatusView != null) transferStatusView.setText("الاستقبال متوقف");
-            if (transferProgressBar != null) transferProgressBar.setProgress(0);
-            if (transferInviteView != null) transferInviteView.setText("انتهى رمز الاقتران. ابدأ الاستقبال لإنشاء رمز جديد.");
-        });
+        stop.setOnClickListener(v -> com.aboezzat.share.transfer.TransferForegroundService.stop(this));
     }
 
     private void showBackupOptions() {
@@ -5937,6 +5932,10 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        if (transferEventsRegistered) {
+            try { unregisterReceiver(transferEventsReceiver); } catch (Exception ignored) { }
+            transferEventsRegistered = false;
+        }
         // Pause visual interaction for each tab, but do NOT call WebView.pauseTimers().
         // pauseTimers() is process-wide for WebViews and can freeze unrelated WebViews
         // or leave background/return transitions in a bad state. Android may reclaim a
@@ -5957,6 +5956,12 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (!transferEventsRegistered) {
+            IntentFilter filter = new IntentFilter(com.aboezzat.share.transfer.TransferForegroundService.ACTION_EVENT);
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(transferEventsReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(transferEventsReceiver, filter);
+            transferEventsRegistered = true;
+        }
         for (WebView tab : new ArrayList<>(browserTabs)) {
             try { tab.onResume(); } catch (Exception ignored) { }
         }
@@ -5983,10 +5988,6 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy(){
-        if (transferLanServer != null) {
-            transferLanServer.close();
-            transferLanServer = null;
-        }
         if (activeTransferClient != null) {
             activeTransferClient.cancel();
             activeTransferClient = null;
