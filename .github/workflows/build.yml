@@ -1,5 +1,9 @@
 name: Build AboAdam Share APK
 
+concurrency:
+  group: abo-adam-share-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 on:
   workflow_dispatch:
   push:
