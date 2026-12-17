@@ -10,6 +10,7 @@ on:
     branches:
       - main
       - abo-adam-share-foundation
+      - redesign/abo-adam-share-new-home
     tags:
       - 'v*'
   pull_request:

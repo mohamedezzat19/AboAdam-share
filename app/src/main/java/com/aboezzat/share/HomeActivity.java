@@ -1,0 +1,801 @@
+package com.aboezzat.share;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
+import android.content.ClipData;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.ResolveInfo;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.util.Collections;
+import java.util.Comparator;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.OpenableColumns;
+import android.provider.DocumentsContract;
+import android.view.Gravity;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.aboezzat.share.transfer.TransferForegroundService;
+import com.aboezzat.share.transfer.TransferLanClient;
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
+import com.google.zxing.MultiFormatWriter;
+import com.google.zxing.common.BitMatrix;
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
+
+import java.util.ArrayList;
+import java.util.Hashtable;
+import java.util.List;
+
+/**
+ * New AboAdam Share experience. This screen replaces the legacy browser-first
+ * home with a focused send/receive workflow designed for phones and TV remotes.
+ */
+public final class HomeActivity extends Activity {
+    private static final int PICK_FILES = 7101;
+    private static final int PICK_FOLDER = 7103;
+    private static final int REQUEST_NOTIFICATIONS = 7102;
+    private static final int BG = Color.rgb(9, 14, 28);
+    private static final int SURFACE = Color.rgb(19, 28, 48);
+    private static final int SURFACE_2 = Color.rgb(25, 38, 63);
+    private static final int TEXT = Color.WHITE;
+    private static final int MUTED = Color.rgb(164, 179, 202);
+    private static final int CYAN = Color.rgb(45, 212, 235);
+    private static final int BLUE = Color.rgb(71, 119, 255);
+    private static final int GREEN = Color.rgb(49, 211, 151);
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private LinearLayout page;
+    private TextView connectionText;
+    private TextView transferText;
+    private ProgressBar transferProgress;
+    private TextView selectedText;
+    private EditText inviteInput;
+    private final ArrayList<Uri> selectedUris = new ArrayList<>();
+    private final ArrayList<String> selectedNames = new ArrayList<>();
+    private String activeInvite = "";
+    private TransferLanClient sender;
+    private boolean receiverRegistered;
+    private long transferStartedAt;
+
+    private final BroadcastReceiver transferEvents = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (intent == null || !TransferForegroundService.ACTION_EVENT.equals(intent.getAction())) return;
+            String type = intent.getStringExtra(TransferForegroundService.EXTRA_TYPE);
+            if ("started".equals(type)) {
+                String host = intent.getStringExtra("host");
+                int port = intent.getIntExtra("port", 0);
+                activeInvite = intent.getStringExtra("invite");
+                setConnection("جهازك جاهز للاستقبال • " + host, true);
+                showReceiveDialog(host, port, activeInvite);
+            } else if ("progress".equals(type)) {
+                long done = intent.getLongExtra("received", 0);
+                long total = intent.getLongExtra("total", 0);
+                String path = intent.getStringExtra("detail");
+                updateProgress(done, total, path == null ? "جارٍ استقبال الملفات" : "استقبال: " + path);
+            } else if ("error".equals(type)) {
+                String message = intent.getStringExtra("detail");
+                setConnection(message == null ? "تعذّر تشغيل الاستقبال" : message, false);
+                toast(message == null ? "تعذّر تشغيل الاستقبال" : message);
+            } else if ("stopped".equals(type)) {
+                setConnection("الاستقبال متوقف", false);
+            }
+        }
+    };
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
+        getWindow().getDecorView().setSystemUiVisibility(0);
+        buildHome();
+        refreshReceiverState();
+        handlePairIntent(getIntent());
+        handleIncomingFiles(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handlePairIntent(intent);
+        handleIncomingFiles(intent);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        registerTransferEvents();
+        refreshReceiverState();
+    }
+
+    @Override protected void onPause() {
+        unregisterTransferEvents();
+        super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        if (sender != null) sender.cancel();
+        super.onDestroy();
+    }
+
+    private void registerTransferEvents() {
+        if (receiverRegistered) return;
+        IntentFilter filter = new IntentFilter(TransferForegroundService.ACTION_EVENT);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(transferEvents, filter, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(transferEvents, filter);
+        receiverRegistered = true;
+    }
+
+    private void unregisterTransferEvents() {
+        if (!receiverRegistered) return;
+        try { unregisterReceiver(transferEvents); } catch (Exception ignored) { }
+        receiverRegistered = false;
+    }
+
+    private void buildHome() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(BG);
+        page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(20), dp(18), dp(20), dp(30));
+        page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        scroll.addView(page);
+        setContentView(scroll);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        TextView logo = text("A", 27, Color.WHITE, true);
+        logo.setGravity(Gravity.CENTER);
+        logo.setBackground(roundGradient(new int[]{CYAN, BLUE}, 18));
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(54), dp(54));
+        top.addView(logo, logoLp);
+        LinearLayout brand = new LinearLayout(this);
+        brand.setOrientation(LinearLayout.VERTICAL);
+        brand.setPadding(dp(12), 0, 0, 0);
+        brand.addView(text("AboAdam Share", 21, TEXT, true));
+        brand.addView(text("مشاركة أسرع. أبسط. وأكثر أمانًا.", 12, MUTED, false));
+        top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView history = text("سجل النقل  ↗", 12, CYAN, true);
+        history.setPadding(dp(12), dp(10), dp(12), dp(10));
+        history.setBackground(round(SURFACE_2, 18, Color.rgb(47, 72, 105)));
+        history.setFocusable(true);
+        history.setOnClickListener(v -> showHistoryInfo());
+        top.addView(history);
+        page.addView(top, params(-1, -2, 0, 0, 0, 22));
+
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setPadding(dp(20), dp(20), dp(20), dp(20));
+        hero.setBackground(roundGradient(new int[]{Color.rgb(25, 65, 111), Color.rgb(31, 43, 89)}, 26));
+        TextView eyebrow = text("مشاركة محلية مشفّرة", 12, Color.rgb(174, 229, 255), true);
+        hero.addView(eyebrow);
+        TextView headline = text("انقل ملفاتك\nفي ثوانٍ.", 29, TEXT, true);
+        headline.setPadding(0, dp(10), 0, dp(8));
+        hero.addView(headline);
+        hero.addView(text("من هاتف لهاتف، أو إلى شاشة التلفزيون — بدون إنترنت.", 13,
+                Color.rgb(211, 226, 248), false));
+        LinearLayout status = new LinearLayout(this);
+        status.setGravity(Gravity.CENTER_VERTICAL);
+        status.setPadding(dp(12), dp(9), dp(12), dp(9));
+        status.setBackground(round(Color.rgb(16, 43, 78), 14, Color.rgb(70, 113, 165)));
+        TextView dot = text("●", 12, GREEN, true);
+        status.addView(dot);
+        connectionText = text("  الاستقبال متوقف", 12, TEXT, true);
+        status.addView(connectionText);
+        hero.addView(status, params(-2, -2, 0, 18, 0, 0));
+        page.addView(hero, params(-1, -2, 0, 0, 0, 18));
+
+        page.addView(sectionTitle("ابدأ المشاركة", "اختر ما تريد فعله"));
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        actions.addView(actionCard("إرسال", "صور، فيديوهات، ملفات وتطبيقات", "↑",
+                new int[]{Color.rgb(26, 157, 202), Color.rgb(45, 105, 230)}, this::openFilePicker),
+                new LinearLayout.LayoutParams(0, dp(176), 1));
+        View gap = new View(this);
+        actions.addView(gap, new LinearLayout.LayoutParams(dp(12), 1));
+        actions.addView(actionCard("استقبال", "استقبل من جهاز قريب بأمان", "↓",
+                new int[]{Color.rgb(25, 159, 125), Color.rgb(24, 117, 115)}, this::startReceiver),
+                new LinearLayout.LayoutParams(0, dp(176), 1));
+        page.addView(actions, params(-1, -2, 0, 0, 0, 20));
+
+        page.addView(sectionTitle("كل أدواتك في مكان واحد", "مصمّم للهاتف والتلفزيون"));
+        LinearLayout tools = new LinearLayout(this);
+        tools.setOrientation(LinearLayout.HORIZONTAL);
+        tools.addView(toolCard("الفيديو والصوت", "تنزيل وإدارة الوسائط", "▶", () ->
+                toast("قسم تنزيل الفيديو والصوت قيد إعادة البناء ضمن التطبيق الجديد.")),
+                new LinearLayout.LayoutParams(0, dp(112), 1));
+        tools.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
+        tools.addView(toolCard("التطبيقات", "مشاركة التطبيقات المثبتة كـ APK", "▣", this::showInstalledApps),
+                new LinearLayout.LayoutParams(0, dp(112), 1));
+        page.addView(tools);
+
+        LinearLayout tools2 = new LinearLayout(this);
+        tools2.setOrientation(LinearLayout.HORIZONTAL);
+        tools2.setPadding(0, dp(10), 0, 0);
+        tools2.addView(toolCard("الملفات المستلمة", "عرض ما وصل إلى جهازك", "▤", this::showReceivedFolder),
+                new LinearLayout.LayoutParams(0, dp(112), 1));
+        tools2.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
+        tools2.addView(toolCard("الاتصال بجهاز", "أدخل رمز الاقتران", "⌁", this::showInviteEntry),
+                new LinearLayout.LayoutParams(0, dp(112), 1));
+        page.addView(tools2);
+
+        LinearLayout tools3 = new LinearLayout(this);
+        tools3.setOrientation(LinearLayout.HORIZONTAL);
+        tools3.setPadding(0, dp(10), 0, 0);
+        tools3.addView(toolCard("إرسال مجلد كامل", "مع كل الملفات والمجلدات الفرعية", "▣", this::openFolderPicker),
+                new LinearLayout.LayoutParams(0, dp(104), 1));
+        tools3.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
+        tools3.addView(toolCard("سجل النقل", "آخر عمليات الإرسال والاستقبال", "◷", this::showHistoryInfo),
+                new LinearLayout.LayoutParams(0, dp(104), 1));
+        page.addView(tools3);
+
+        LinearLayout footer = new LinearLayout(this);
+        footer.setGravity(Gravity.CENTER);
+        footer.setPadding(0, dp(22), 0, 0);
+        footer.addView(text("AboAdam Share  •  نقل مباشر عبر الشبكة المحلية", 11, MUTED, false));
+        page.addView(footer);
+    }
+
+    private View actionCard(String title, String subtitle, String glyph, int[] colors, Runnable action) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(15), dp(15), dp(15), dp(14));
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setBackground(roundGradient(colors, 23));
+        card.setFocusable(true);
+        card.setClickable(true);
+        TextView icon = text(glyph, 27, Color.WHITE, true);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(round(Color.argb(48, 255, 255, 255), 16, Color.argb(65, 255, 255, 255)));
+        card.addView(icon, params(dp(48), dp(48), 0, 0, 0, 13));
+        card.addView(text(title, 22, Color.WHITE, true));
+        TextView detail = text(subtitle, 11, Color.rgb(235, 244, 255), false);
+        detail.setPadding(0, dp(5), 0, dp(9));
+        card.addView(detail);
+        TextView go = text("ابدأ الآن  ←", 12, Color.WHITE, true);
+        card.addView(go);
+        card.setOnClickListener(v -> action.run());
+        card.setOnFocusChangeListener((v, focused) -> v.setAlpha(focused ? 0.88f : 1f));
+        return card;
+    }
+
+    private View toolCard(String title, String subtitle, String glyph, Runnable action) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(13), dp(12), dp(13), dp(10));
+        card.setBackground(round(SURFACE, 18, Color.rgb(42, 57, 83)));
+        card.setFocusable(true);
+        card.setClickable(true);
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView icon = text(glyph, 21, CYAN, true);
+        row.addView(icon, new LinearLayout.LayoutParams(dp(34), dp(32)));
+        row.addView(text(title, 13, TEXT, true));
+        card.addView(row);
+        TextView sub = text(subtitle, 10, MUTED, false);
+        sub.setPadding(0, dp(8), 0, 0);
+        card.addView(sub);
+        card.setOnClickListener(v -> action.run());
+        card.setOnFocusChangeListener((v, focused) ->
+                v.setBackground(round(focused ? SURFACE_2 : SURFACE, 18,
+                        focused ? CYAN : Color.rgb(42, 57, 83))));
+        return card;
+    }
+
+    private View sectionTitle(String title, String subtitle) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, dp(3), 0, dp(12));
+        box.addView(text(title, 17, TEXT, true));
+        box.addView(text(subtitle, 11, MUTED, false));
+        return box;
+    }
+
+    private void startReceiver() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQUEST_NOTIFICATIONS);
+            return;
+        }
+        setConnection("جارٍ تجهيز الاستقبال الآمن…", true);
+        TransferForegroundService.start(this);
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == REQUEST_NOTIFICATIONS) {
+            // Android permits foreground-service startup even if notification display is declined.
+            setConnection("جارٍ تجهيز الاستقبال…", true);
+            TransferForegroundService.start(this);
+        }
+    }
+
+    private void refreshReceiverState() {
+        SharedPreferences prefs = getSharedPreferences("transfer_service_state", MODE_PRIVATE);
+        if (prefs.getBoolean("running", false)) {
+            String host = prefs.getString("host", "");
+            int port = prefs.getInt("port", 0);
+            activeInvite = prefs.getString("invite", "");
+            setConnection("الاستقبال يعمل • " + host, true);
+            if (!activeInvite.isEmpty() && port > 0) {
+                // The QR is shown only when the user taps Receive, not on every resume.
+            }
+        } else {
+            setConnection("الاستقبال متوقف", false);
+        }
+    }
+
+    private void showReceiveDialog(String host, int port, String invite) {
+        if (isFinishing() || invite == null || invite.isEmpty()) return;
+        LinearLayout content = dialogContent();
+        TextView title = text("امسح رمز الاقتران", 21, TEXT, true);
+        title.setGravity(Gravity.CENTER);
+        content.addView(title);
+        TextView sub = text("افتح AboAdam Share على الجهاز الآخر وامسح الرمز للاتصال.", 12, MUTED, false);
+        sub.setGravity(Gravity.CENTER);
+        sub.setPadding(0, dp(8), 0, dp(14));
+        content.addView(sub);
+        ImageView qr = new ImageView(this);
+        qr.setImageBitmap(makeQr(invite));
+        qr.setBackground(round(Color.WHITE, 18, Color.WHITE));
+        qr.setPadding(dp(10), dp(10), dp(10), dp(10));
+        LinearLayout.LayoutParams qrLp = new LinearLayout.LayoutParams(dp(236), dp(236));
+        qrLp.gravity = Gravity.CENTER;
+        content.addView(qr, qrLp);
+        TextView address = text(host + ":" + port, 14, CYAN, true);
+        address.setGravity(Gravity.CENTER);
+        address.setPadding(0, dp(12), 0, dp(3));
+        content.addView(address);
+        TextView hint = text("يمكنك نسخ رمز الاقتران وإرساله للجهاز الآخر.", 11, MUTED, false);
+        hint.setGravity(Gravity.CENTER);
+        content.addView(hint);
+        AlertDialog dialog = new AlertDialog.Builder(this).setView(content)
+                .setNegativeButton("إيقاف الاستقبال", (d, w) -> TransferForegroundService.stop(this))
+                .setPositiveButton("نسخ الرمز", (d, w) -> {
+                    android.content.ClipboardManager clipboard =
+                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    clipboard.setPrimaryClip(ClipData.newPlainText("AboAdam Share invite", invite));
+                    toast("تم نسخ رمز الاقتران");
+                }).create();
+        dialog.show();
+        dialog.getWindow().setBackgroundDrawable(round(SURFACE, 22, SURFACE));
+    }
+
+    private Bitmap makeQr(String value) {
+        try {
+            Hashtable<EncodeHintType, Object> hints = new Hashtable<>();
+            hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M);
+            hints.put(EncodeHintType.MARGIN, 2);
+            BitMatrix matrix = new MultiFormatWriter().encode(value, BarcodeFormat.QR_CODE, 640, 640, hints);
+            Bitmap bitmap = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888);
+            for (int x = 0; x < 640; x++) for (int y = 0; y < 640; y++)
+                bitmap.setPixel(x, y, matrix.get(x, y) ? Color.BLACK : Color.WHITE);
+            return bitmap;
+        } catch (Exception error) { return null; }
+    }
+
+    /** Lists launchable installed apps and exports their base APKs for LAN transfer. */
+    private void showInstalledApps() {
+        PackageManager pm = getPackageManager();
+        Intent launchable = new Intent(Intent.ACTION_MAIN, null);
+        launchable.addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> activities = pm.queryIntentActivities(launchable, 0);
+        java.util.LinkedHashMap<String, ApplicationInfo> apps = new java.util.LinkedHashMap<>();
+        for (ResolveInfo item : activities) {
+            if (item.activityInfo == null) continue;
+            String packageName = item.activityInfo.packageName;
+            if (packageName == null || packageName.equals(getPackageName())) continue;
+            try { apps.put(packageName, pm.getApplicationInfo(packageName, 0)); }
+            catch (PackageManager.NameNotFoundException ignored) { }
+        }
+        ArrayList<ApplicationInfo> choices = new ArrayList<>(apps.values());
+        Collections.sort(choices, (a, b) -> pm.getApplicationLabel(a).toString()
+                .compareToIgnoreCase(pm.getApplicationLabel(b).toString()));
+        if (choices.isEmpty()) {
+            toast("لم يتم العثور على تطبيقات قابلة للمشاركة");
+            return;
+        }
+        String[] labels = new String[choices.size()];
+        boolean[] checked = new boolean[choices.size()];
+        for (int i = 0; i < choices.size(); i++) {
+            ApplicationInfo app = choices.get(i);
+            labels[i] = pm.getApplicationLabel(app) + "  •  " + app.packageName;
+        }
+        new AlertDialog.Builder(this).setTitle("اختر التطبيقات للمشاركة")
+                .setMultiChoiceItems(labels, checked, (dialog, which, selected) -> checked[which] = selected)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("تصدير وإرسال", (dialog, which) -> {
+                    ArrayList<ApplicationInfo> selected = new ArrayList<>();
+                    for (int i = 0; i < choices.size(); i++) if (checked[i]) selected.add(choices.get(i));
+                    if (selected.isEmpty()) {
+                        toast("اختر تطبيقًا واحدًا على الأقل");
+                        return;
+                    }
+                    exportSelectedApps(selected);
+                }).show();
+    }
+
+    private void exportSelectedApps(ArrayList<ApplicationInfo> apps) {
+        new Thread(() -> {
+            ArrayList<Uri> exportedUris = new ArrayList<>();
+            ArrayList<String> exportedNames = new ArrayList<>();
+            try {
+                File root = getExternalFilesDir("shared-apks");
+                if (root == null) throw new java.io.IOException("مساحة التخزين غير متاحة");
+                if (!root.exists() && !root.mkdirs()) throw new java.io.IOException("تعذّر إنشاء مجلد APK");
+                PackageManager pm = getPackageManager();
+                for (ApplicationInfo app : apps) {
+                    File source = new File(app.sourceDir);
+                    String safePackage = app.packageName.replaceAll("[^A-Za-z0-9._-]", "_");
+                    File target = new File(root, safePackage + ".apk");
+                    try (FileInputStream input = new FileInputStream(source);
+                         FileOutputStream output = new FileOutputStream(target, false)) {
+                        byte[] buffer = new byte[64 * 1024];
+                        int count;
+                        while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                        output.getFD().sync();
+                    }
+                    Uri contentUri = androidx.core.content.FileProvider.getUriForFile(
+                            this, getPackageName() + ".fileprovider", target);
+                    exportedUris.add(contentUri);
+                    exportedNames.add(pm.getApplicationLabel(app) + ".apk");
+                }
+                main.post(() -> {
+                    selectedUris.clear();
+                    selectedNames.clear();
+                    selectedUris.addAll(exportedUris);
+                    selectedNames.addAll(exportedNames);
+                    toast("تم تجهيز " + exportedUris.size() + " تطبيق للمشاركة");
+                    showInviteEntry();
+                });
+            } catch (Exception error) {
+                main.post(() -> toast("تعذّر تجهيز التطبيقات: " +
+                        (error.getMessage() == null ? "خطأ غير معروف" : error.getMessage())));
+            }
+        }, "AboAdamApkExporter").start();
+    }
+
+    private void openFilePicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try { startActivityForResult(intent, PICK_FILES); }
+        catch (Exception error) { toast("تعذّر فتح مدير الملفات"); }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null) return;
+        if (requestCode == PICK_FOLDER) {
+            Uri tree = data.getData();
+            if (tree == null) return;
+            try {
+                getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                selectedUris.clear();
+                selectedNames.clear();
+                collectFolder(tree, DocumentsContract.getTreeDocumentId(tree), "", 0);
+                if (selectedUris.isEmpty()) toast("المجلد لا يحتوي على ملفات قابلة للإرسال");
+                else showInviteEntry();
+            } catch (Exception error) {
+                toast("تعذّر قراءة المجلد: " + error.getMessage());
+            }
+            return;
+        }
+        if (requestCode != PICK_FILES) return;
+        selectedUris.clear();
+        selectedNames.clear();
+        if (data.getClipData() != null) {
+            ClipData clip = data.getClipData();
+            for (int i = 0; i < clip.getItemCount(); i++) addSelectedUri(clip.getItemAt(i).getUri(), data);
+        } else if (data.getData() != null) addSelectedUri(data.getData(), data);
+        if (selectedUris.isEmpty()) return;
+        showInviteEntry();
+    }
+
+    private void addSelectedUri(Uri uri, Intent result) {
+        if (uri == null) return;
+        try {
+            getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (Exception ignored) { }
+        selectedUris.add(uri);
+        selectedNames.add(queryName(uri));
+    }
+
+    private void openFolderPicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try { startActivityForResult(intent, PICK_FOLDER); }
+        catch (Exception error) { toast("مدير الملفات لا يدعم اختيار المجلدات"); }
+    }
+
+    private void collectFolder(Uri tree, String documentId, String parentPath, int depth) throws Exception {
+        if (depth > 32) throw new IllegalArgumentException("المجلد متداخل بعمق غير آمن");
+        if (selectedUris.size() >= 2000) throw new IllegalArgumentException("المجلد يحتوي على ملفات أكثر من الحد المسموح");
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, documentId);
+        String[] columns = {DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE};
+        try (android.database.Cursor cursor = getContentResolver().query(children, columns, null, null, null)) {
+            if (cursor == null) throw new IllegalStateException("تعذّر قراءة محتويات المجلد");
+            while (cursor.moveToNext()) {
+                String id = cursor.getString(0);
+                String name = cursor.getString(1);
+                String mime = cursor.getString(2);
+                if (name == null || name.trim().isEmpty()) continue;
+                String relative = parentPath.isEmpty() ? name : parentPath + "/" + name;
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                    collectFolder(tree, id, relative, depth + 1);
+                } else {
+                    selectedUris.add(DocumentsContract.buildDocumentUriUsingTree(tree, id));
+                    selectedNames.add(relative);
+                }
+            }
+        }
+    }
+
+    private String queryName(Uri uri) {
+        try (android.database.Cursor c = getContentResolver().query(uri,
+                new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) return c.getString(0);
+        } catch (Exception ignored) { }
+        String last = uri.getLastPathSegment();
+        return last == null ? "file" : last;
+    }
+
+    private void showInviteEntry() {
+        LinearLayout box = dialogContent();
+        box.addView(text("الاتصال بالجهاز الآخر", 20, TEXT, true));
+        box.addView(text("الصق رمز الاقتران الذي ظهر على جهاز الاستقبال.", 12, MUTED, false));
+        inviteInput = new EditText(this);
+        inviteInput.setTextColor(TEXT);
+        inviteInput.setHintTextColor(MUTED);
+        inviteInput.setHint("aboadamshare://pair?...");
+        if (!activeInvite.isEmpty()) inviteInput.setText(activeInvite);
+        inviteInput.setTextSize(12);
+        inviteInput.setPadding(dp(12), dp(12), dp(12), dp(12));
+        inviteInput.setBackground(round(SURFACE_2, 12, Color.rgb(57, 76, 108)));
+        box.addView(inviteInput, params(-1, dp(110), 0, 0, 0, 10));
+        if (!selectedUris.isEmpty()) {
+            box.addView(text("تم اختيار " + selectedUris.size() + " ملف", 12, CYAN, true));
+        }
+        new AlertDialog.Builder(this).setView(box).setNegativeButton("إلغاء", (d, w) -> { })
+                .setPositiveButton("اتصال وإرسال", (d, w) -> {
+                    String invite = inviteInput.getText().toString().trim();
+                    if (selectedUris.isEmpty()) {
+                        activeInvite = invite;
+                        openFilePicker();
+                    } else {
+                        beginSend(invite);
+                    }
+                }).show();
+    }
+
+    private void beginSend(String invite) {
+        if (selectedUris.isEmpty()) { toast("اختر الملفات أولاً"); return; }
+        ArrayList<TransferLanClient.SourceFile> files = new ArrayList<>();
+        for (int i = 0; i < selectedUris.size(); i++) {
+            String name = selectedNames.get(i);
+            try { files.add(new TransferLanClient.SourceFile(selectedUris.get(i), name)); }
+            catch (Exception error) { toast("اسم ملف غير صالح: " + name); return; }
+        }
+        sender = new TransferLanClient();
+        transferStartedAt = SystemClock.elapsedRealtime();
+        LinearLayout box = dialogContent();
+        transferText = text("جارٍ تجهيز الملفات وفحص سلامتها…", 14, TEXT, true);
+        box.addView(transferText);
+        transferProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        transferProgress.setMax(1000);
+        box.addView(transferProgress, params(-1, dp(8), 0, 15, 0, 10));
+        new AlertDialog.Builder(this).setTitle("نقل الملفات").setView(box)
+                .setNegativeButton("إلغاء النقل", (d, w) -> { if (sender != null) sender.cancel(); })
+                .setCancelable(false).show();
+        sender.send(this, invite, files, Build.MODEL, new TransferLanClient.Listener() {
+            @Override public void onProgress(String path, long fileBytes, long fileSize, long totalSent, long total) {
+                main.post(() -> {
+                    if (transferProgress != null) transferProgress.setProgress(total <= 0 ? 1000 : (int) (1000L * totalSent / total));
+                    if (transferText != null) {
+                        long elapsed = Math.max(1L, SystemClock.elapsedRealtime() - transferStartedAt);
+                        long speed = totalSent * 1000L / elapsed;
+                        long remaining = speed > 0 ? Math.max(0L, (total - totalSent) / speed) : -1L;
+                        transferText.setText("جارٍ إرسال " + path + "\n"
+                                + human(totalSent) + " من " + human(total) + "  •  "
+                                + human(speed) + "/ث" + (remaining >= 0 ? "  •  متبقّي " + duration(remaining) : ""));
+                    }
+                });
+            }
+            @Override public void onComplete(int count, long totalBytes) {
+                saveHistory("إرسال", count + " ملف • " + human(totalBytes));
+                main.post(() -> {
+                    if (transferText != null) transferText.setText("اكتمل إرسال " + count + " ملف • " + human(totalBytes));
+                    toast("تم إرسال الملفات بنجاح");
+                    selectedUris.clear();
+                    selectedNames.clear();
+                });
+            }
+            @Override public void onError(String message) {
+                main.post(() -> {
+                    if (transferText != null) transferText.setText(message);
+                    toast(message);
+                });
+            }
+        });
+    }
+
+    private void showReceivedFolder() {
+        java.io.File folder = new java.io.File(getFilesDir(), "received-transfers");
+        toast(folder.exists() ? "الملفات المستلمة محفوظة داخل مساحة التطبيق." : "لا توجد ملفات مستلمة بعد.");
+    }
+
+    private void saveHistory(String type, String details) {
+        SharedPreferences prefs = getSharedPreferences("transfer_history", MODE_PRIVATE);
+        org.json.JSONArray items;
+        try { items = new org.json.JSONArray(prefs.getString("items", "[]")); }
+        catch (Exception ignored) { items = new org.json.JSONArray(); }
+        try {
+            org.json.JSONObject entry = new org.json.JSONObject();
+            entry.put("type", type);
+            entry.put("details", details);
+            entry.put("time", System.currentTimeMillis());
+            org.json.JSONArray updated = new org.json.JSONArray();
+            updated.put(entry);
+            for (int i = 0; i < items.length() && i < 29; i++) updated.put(items.getJSONObject(i));
+            prefs.edit().putString("items", updated.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    private void showHistoryInfo() {
+        org.json.JSONArray items;
+        try {
+            items = new org.json.JSONArray(getSharedPreferences("transfer_history", MODE_PRIVATE)
+                    .getString("items", "[]"));
+        } catch (Exception ignored) { items = new org.json.JSONArray(); }
+        if (items.length() == 0) {
+            new AlertDialog.Builder(this).setTitle("سجل النقل")
+                    .setMessage("لسه مفيش عمليات نقل مكتملة.")
+                    .setPositiveButton("حسنًا", null).show();
+            return;
+        }
+        StringBuilder history = new StringBuilder();
+        java.text.SimpleDateFormat format = new java.text.SimpleDateFormat("yyyy/MM/dd  HH:mm",
+                java.util.Locale.getDefault());
+        for (int i = 0; i < items.length(); i++) {
+            org.json.JSONObject item = items.optJSONObject(i);
+            if (item == null) continue;
+            history.append(item.optString("type")).append("  •  ")
+                    .append(item.optString("details")).append("\n")
+                    .append(format.format(new java.util.Date(item.optLong("time")))).append("\n\n");
+        }
+        new AlertDialog.Builder(this).setTitle("سجل آخر عمليات النقل")
+                .setMessage(history.toString()).setPositiveButton("إغلاق", null).show();
+    }
+
+    private void handleIncomingFiles(Intent intent) {
+        if (intent == null) return;
+        String action = intent.getAction();
+        if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
+        selectedUris.clear();
+        selectedNames.clear();
+        if (Intent.ACTION_SEND.equals(action)) {
+            Uri uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (uri != null) addSelectedUri(uri, intent);
+        } else {
+            ClipData clip = intent.getClipData();
+            if (clip != null) {
+                for (int i = 0; i < clip.getItemCount(); i++) addSelectedUri(clip.getItemAt(i).getUri(), intent);
+            } else {
+                ArrayList<Uri> streams = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+                if (streams != null) for (Uri uri : streams) addSelectedUri(uri, intent);
+            }
+        }
+        if (!selectedUris.isEmpty()) showInviteEntry();
+    }
+
+    private void handlePairIntent(Intent intent) {
+        if (intent == null || intent.getData() == null
+                || !"aboadamshare".equals(intent.getData().getScheme())) return;
+        String invite = intent.getData().toString();
+        new AlertDialog.Builder(this).setTitle("تم استلام رمز اقتران")
+                .setMessage("هل تريد اختيار ملفات لإرسالها إلى الجهاز الذي شارك هذا الرمز؟")
+                .setNegativeButton("لاحقًا", (d, w) -> { })
+                .setPositiveButton("اختيار الملفات", (d, w) -> {
+                    activeInvite = invite;
+                    openFilePicker();
+                }).show();
+    }
+
+    private void updateProgress(long done, long total, String label) {
+        if (transferText != null) transferText.setText(label + " • " + human(done) + " / " + human(total));
+    }
+
+    private void setConnection(String message, boolean active) {
+        if (connectionText != null) connectionText.setText("  " + message);
+    }
+
+    private LinearLayout dialogContent() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(22), dp(18), dp(22), dp(12));
+        box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        return box;
+    }
+
+    private TextView text(String value, int size, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        view.setGravity(Gravity.CENTER_VERTICAL);
+        return view;
+    }
+
+    private View space(int height) { return new View(this); }
+
+    private LinearLayout.LayoutParams params(int width, int height, int left, int top, int right, int bottom) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(width < 0 ? width : dp(width),
+                height < 0 ? height : dp(height));
+        p.setMargins(dp(left), dp(top), dp(right), dp(bottom));
+        return p;
+    }
+
+    private GradientDrawable round(int color, int radius, int stroke) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radius));
+        if (stroke != color) d.setStroke(dp(1), stroke);
+        return d;
+    }
+
+    private GradientDrawable roundGradient(int[] colors, int radius) {
+        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TL_BR, colors);
+        d.setCornerRadius(dp(radius));
+        return d;
+    }
+
+    private int dp(float value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
+
+    private String duration(long seconds) {
+        if (seconds < 60) return seconds + " ث";
+        if (seconds < 3600) return (seconds / 60) + " د " + (seconds % 60) + " ث";
+        return (seconds / 3600) + " س " + ((seconds % 3600) / 60) + " د";
+    }
+
+    private String human(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024L * 1024) return String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0);
+        if (bytes < 1024L * 1024 * 1024) return String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024));
+        return String.format(java.util.Locale.US, "%.2f GB", bytes / (1024.0 * 1024 * 1024));
+    }
+
+    private void toast(String value) { Toast.makeText(this, value, Toast.LENGTH_LONG).show(); }
+}
