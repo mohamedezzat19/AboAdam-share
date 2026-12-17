@@ -5797,7 +5797,7 @@ public class MainActivity extends Activity {
                 catch (Exception ignored) { }
                 String name = getDisplayName(uri);
                 if (name == null || name.trim().isEmpty()) name = "file";
-                name = name.replace('/', '_').replace('\\\\', '_').replace(':', '_').trim();
+                name = name.replace('/', '_').replace('\\', '_').replace(':', '_').trim();
                 if (name.isEmpty() || ".".equals(name) || "..".equals(name)) name = "file";
                 Integer count = usedNames.get(name);
                 int number = count == null ? 1 : count + 1;
