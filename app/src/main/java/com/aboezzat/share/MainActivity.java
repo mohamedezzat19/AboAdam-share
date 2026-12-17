@@ -5708,7 +5708,7 @@ public class MainActivity extends Activity {
 
     private String safeTransferName(String value) {
         String name = value == null ? "file" : value.trim();
-        name = name.replace('/', '_').replace('\\\\', '_').replace(':', '_');
+        name = name.replace('/', '_').replace('\\', '_').replace(':', '_');
         if (name.isEmpty() || ".".equals(name) || "..".equals(name)) return "file";
         return name;
     }
