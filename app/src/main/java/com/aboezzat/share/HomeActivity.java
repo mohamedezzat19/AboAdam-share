@@ -176,7 +176,7 @@ public final class HomeActivity extends Activity {
         page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         scroll.addView(page);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        root.addView(buildBottomNavigation(scroll), params(-1, dp(66), 0, 0, 0, 0));
+        root.addView(buildBottomNavigation(scroll), params(-1, 66, 0, 0, 0, 0));
         setContentView(root);
 
         // Header — matching the approved AboAdam Share home concept.
@@ -383,7 +383,7 @@ public final class HomeActivity extends Activity {
     private void showFileCategories() {
         String[] labels = {"كل الملفات", "الصور", "الفيديو", "الموسيقى والصوت", "المستندات", "ملفات التطبيقات APK"};
         String[] types = {"*/*", "image/*", "video/*", "audio/*",
-                "application/pdf", "application/vnd.android.package-archive"};
+                "application/*", "application/vnd.android.package-archive"};
         new AlertDialog.Builder(this).setTitle("اختر نوع الملفات")
                 .setItems(labels, (dialog, which) -> openFilePickerForType(types[which])).show();
     }
