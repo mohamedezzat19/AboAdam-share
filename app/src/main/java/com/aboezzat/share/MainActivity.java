@@ -5889,7 +5889,8 @@ public class MainActivity extends Activity {
             return;
         }
         if (requestCode == PICK_TRANSFER_FILES_REQUEST || requestCode == PICK_TRANSFER_FOLDER_REQUEST) {
-            if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+            if (resultCode != RESULT_OK || data == null) return;
+            if (requestCode == PICK_TRANSFER_FOLDER_REQUEST && data.getData() == null) return;
             java.util.ArrayList<com.aboezzat.share.transfer.TransferLanClient.SourceFile> sources;
             try {
                 if (requestCode == PICK_TRANSFER_FOLDER_REQUEST) {
