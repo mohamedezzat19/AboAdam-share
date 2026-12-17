@@ -532,6 +532,7 @@ public final class HomeActivity extends Activity {
                 });
             }
             @Override public void onComplete(int count, long totalBytes) {
+                saveHistory("إرسال", count + " ملف • " + human(totalBytes));
                 main.post(() -> {
                     if (transferText != null) transferText.setText("اكتمل إرسال " + count + " ملف • " + human(totalBytes));
                     toast("تم إرسال الملفات بنجاح");
@@ -553,8 +554,47 @@ public final class HomeActivity extends Activity {
         toast(folder.exists() ? "الملفات المستلمة محفوظة داخل مساحة التطبيق." : "لا توجد ملفات مستلمة بعد.");
     }
 
+    private void saveHistory(String type, String details) {
+        SharedPreferences prefs = getSharedPreferences("transfer_history", MODE_PRIVATE);
+        org.json.JSONArray items;
+        try { items = new org.json.JSONArray(prefs.getString("items", "[]")); }
+        catch (Exception ignored) { items = new org.json.JSONArray(); }
+        try {
+            org.json.JSONObject entry = new org.json.JSONObject();
+            entry.put("type", type);
+            entry.put("details", details);
+            entry.put("time", System.currentTimeMillis());
+            org.json.JSONArray updated = new org.json.JSONArray();
+            updated.put(entry);
+            for (int i = 0; i < items.length() && i < 29; i++) updated.put(items.getJSONObject(i));
+            prefs.edit().putString("items", updated.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
     private void showHistoryInfo() {
-        toast("سجل النقل التفصيلي قيد البناء؛ النقل الحالي يعرض التقدم لحظيًا.");
+        org.json.JSONArray items;
+        try {
+            items = new org.json.JSONArray(getSharedPreferences("transfer_history", MODE_PRIVATE)
+                    .getString("items", "[]"));
+        } catch (Exception ignored) { items = new org.json.JSONArray(); }
+        if (items.length() == 0) {
+            new AlertDialog.Builder(this).setTitle("سجل النقل")
+                    .setMessage("لسه مفيش عمليات نقل مكتملة.")
+                    .setPositiveButton("حسنًا", null).show();
+            return;
+        }
+        StringBuilder history = new StringBuilder();
+        java.text.SimpleDateFormat format = new java.text.SimpleDateFormat("yyyy/MM/dd  HH:mm",
+                java.util.Locale.getDefault());
+        for (int i = 0; i < items.length(); i++) {
+            org.json.JSONObject item = items.optJSONObject(i);
+            if (item == null) continue;
+            history.append(item.optString("type")).append("  •  ")
+                    .append(item.optString("details")).append("\n")
+                    .append(format.format(new java.util.Date(item.optLong("time")))).append("\n\n");
+        }
+        new AlertDialog.Builder(this).setTitle("سجل آخر عمليات النقل")
+                .setMessage(history.toString()).setPositiveButton("إغلاق", null).show();
     }
 
     private void handleIncomingFiles(Intent intent) {
