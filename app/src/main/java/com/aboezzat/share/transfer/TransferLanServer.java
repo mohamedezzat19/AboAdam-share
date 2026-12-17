@@ -162,7 +162,7 @@ public final class TransferLanServer implements AutoCloseable {
     }
 
     private void acceptManifest(String transferId, byte[] encrypted, BufferedOutputStream output)
-            throws IOException, GeneralSecurityException {
+            throws Exception {
         if (!isUuid(transferId)) {
             respond(output, 400, "{\"error\":\"invalid_transfer_id\"}");
             return;
