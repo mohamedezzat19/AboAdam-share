@@ -116,6 +116,7 @@ public final class HomeActivity extends Activity {
         getWindow().setNavigationBarColor(BG);
         getWindow().getDecorView().setSystemUiVisibility(0);
         buildHome();
+        new AppUpdater(this).checkForUpdate(false);
         refreshReceiverState();
         handlePairIntent(getIntent());
         handleIncomingFiles(getIntent());
