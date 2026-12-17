@@ -59,20 +59,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Kept temporarily for legacy social-link extraction while the new downloader is rebuilt. -->
-        <activity
-            android:name=".ShareLinkActivity"
-            android:exported="true"
-            android:excludeFromRecents="true"
-            android:noHistory="true"
-            android:theme="@style/Theme.AboAdamShare.Transparent">
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
-            </intent-filter>
-        </activity>
-
         <service
             android:name=".transfer.TransferForegroundService"
             android:enabled="true"
