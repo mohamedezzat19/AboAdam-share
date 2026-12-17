@@ -430,6 +430,7 @@ public final class HomeActivity extends Activity {
         inviteInput.setTextColor(TEXT);
         inviteInput.setHintTextColor(MUTED);
         inviteInput.setHint("aboadamshare://pair?...");
+        if (!activeInvite.isEmpty()) inviteInput.setText(activeInvite);
         inviteInput.setTextSize(12);
         inviteInput.setPadding(dp(12), dp(12), dp(12), dp(12));
         inviteInput.setBackground(round(SURFACE_2, 12, Color.rgb(57, 76, 108)));
