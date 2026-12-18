@@ -38,17 +38,22 @@ import java.util.concurrent.TimeUnit;
 public final class YoutubeDirectExtractor {
     public interface Callback {
         void onSuccess(String videoUrl, String audioUrl, String title, String quality);
+        default void onSuccess(String videoUrl, String audioUrl, String title, String quality,
+                               String userAgent) {
+            onSuccess(videoUrl, audioUrl, title, quality);
+        }
         void onError(String reason);
     }
 
-    private static final String TAG = "ReceiverYoutubeExtractor";
+    private static final String TAG = "CastYoutubeExtractor";
     private static final String STREAM_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0";
     private static final int MAX_STABLE_HEIGHT = 1080;
 
     /** Must match the fallback UA used by the extractor for googlevideo playback. */
     public static String getStreamUserAgent() {
-        return streamRequestUserAgent;
+        String current = extractionUserAgent.get();
+        return current == null || current.trim().isEmpty() ? streamRequestUserAgent : current;
     }
     // Do not serialize page extractions: a slow/stale video must not block the
     // newest YouTube page after the user navigates to another video.
@@ -60,10 +65,11 @@ public final class YoutubeDirectExtractor {
             .callTimeout(90, TimeUnit.SECONDS).build();
     private static volatile boolean initialized;
     private static volatile String streamRequestUserAgent = STREAM_USER_AGENT;
+    private static final ThreadLocal<String> extractionUserAgent = new ThreadLocal<>();
 
     private YoutubeDirectExtractor() {}
 
-    static synchronized void initialize() {
+    private static synchronized void initialize() {
         if (initialized) return;
         NewPipe.init(new Downloader() {
             @Override
@@ -78,12 +84,14 @@ public final class YoutubeDirectExtractor {
                         if (!header.getValue().isEmpty() && header.getValue().get(0) != null
                                 && !header.getValue().get(0).trim().isEmpty()) {
                             streamRequestUserAgent = header.getValue().get(0).trim();
+                            extractionUserAgent.set(header.getValue().get(0).trim());
                         }
                     }
                     for (String value : header.getValue()) builder.addHeader(header.getKey(), value);
                 }
                 if (!hasUserAgent) {
                     streamRequestUserAgent = STREAM_USER_AGENT;
+                    extractionUserAgent.set(STREAM_USER_AGENT);
                     builder.header("User-Agent", STREAM_USER_AGENT);
                 }
                 String method = request.httpMethod();
@@ -145,8 +153,9 @@ public final class YoutubeDirectExtractor {
                     }
                 } else {
                 List<VideoStream> videoOnly = new ArrayList<>(info.getVideoOnlyStreams());
-                videoOnly.removeIf(stream -> stream == null || !stream.isUrl()
-                        || stream.getContent() == null || !isHttp(stream.getContent()));
+                videoOnly.removeIf(stream -> !isUsableVideoStream(stream)
+                        || !stream.isUrl() || stream.getContent() == null
+                        || !isHttp(stream.getContent()));
 
                 List<AudioStream> audioStreams = new ArrayList<>(info.getAudioStreams());
                 audioStreams.removeIf(stream -> stream == null || !stream.isUrl()
@@ -166,8 +175,9 @@ public final class YoutubeDirectExtractor {
                     // Use the best stable progressive rendition if separate tracks
                     // are not both available.
                     List<VideoStream> combined = new ArrayList<>(info.getVideoStreams());
-                    combined.removeIf(stream -> stream == null || !stream.isUrl()
-                            || stream.getContent() == null || !isHttp(stream.getContent()));
+                    combined.removeIf(stream -> !isUsableVideoStream(stream)
+                            || !stream.isUrl() || stream.getContent() == null
+                            || !isHttp(stream.getContent()));
                     if (!combined.isEmpty()) {
                         VideoStream selected = chooseStableVideo(combined);
                         videoUrl = selected.getContent();
@@ -185,8 +195,10 @@ public final class YoutubeDirectExtractor {
                 final String resultAudio = audioUrl;
                 final String title = info.getName();
                 final String selectedQuality = quality;
+                final String selectedUserAgent = getStreamUserAgent();
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(
-                        () -> callback.onSuccess(resultVideo, resultAudio, title, selectedQuality));
+                        () -> callback.onSuccess(resultVideo, resultAudio, title, selectedQuality,
+                                selectedUserAgent));
             } catch (Throwable error) {
                 Log.e(TAG, "Sender-side YouTube extraction failed", error);
                 String message = error.getMessage();
@@ -238,11 +250,18 @@ public final class YoutubeDirectExtractor {
                 if (info.getStreamType() == StreamType.LIVE_STREAM) {
                     String liveUrl = isHttp(info.getHlsUrl()) ? info.getHlsUrl() : info.getDashMpdUrl();
                     if (!isHttp(liveUrl)) throw new IOException("تعذر استخراج رابط بث YouTube مباشر");
+                    // Keep the master playlist as the safest default: it owns live A/V
+                    // synchronization and lets Media3 adapt without stale rendition URLs.
                     options.add(new QualityOption(liveUrl, null, info.getName(), "بث مباشر تلقائي"));
+                    if (isHttp(info.getHlsUrl())) {
+                        List<QualityOption> verifiedLiveQualities =
+                                extractVerifiedLiveHlsQualities(info.getHlsUrl(), info.getName());
+                        options.addAll(verifiedLiveQualities);
+                    }
                 } else {
                     List<VideoStream> videoOnly = new ArrayList<>(info.getVideoOnlyStreams());
-                    videoOnly.removeIf(stream -> stream == null || !stream.isUrl()
-                            || !isHttp(stream.getContent()));
+                    videoOnly.removeIf(stream -> !isUsableVideoStream(stream)
+                            || !stream.isUrl() || !isHttp(stream.getContent()));
                     List<AudioStream> audioStreams = new ArrayList<>(info.getAudioStreams());
                     audioStreams.removeIf(stream -> stream == null || !stream.isUrl()
                             || !isHttp(stream.getContent()));
@@ -255,8 +274,8 @@ public final class YoutubeDirectExtractor {
                         audioUrl = choosePreferredAudio(audioStreams).getContent();
                     } else {
                         candidates = new ArrayList<>(info.getVideoStreams());
-                        candidates.removeIf(stream -> stream == null || !stream.isUrl()
-                                || !isHttp(stream.getContent()));
+                        candidates.removeIf(stream -> !isUsableVideoStream(stream)
+                                || !stream.isUrl() || !isHttp(stream.getContent()));
                     }
 
                     List<VideoStream> selected = chooseDistinctStableQualities(candidates);
@@ -293,47 +312,24 @@ public final class YoutubeDirectExtractor {
         });
     }
 
-
-    /** Enumerate all audio bitrates available for MP3 extraction. */
-    public static void extractAvailableAudioQualities(String pageUrl, QualityCallback callback) {
-        if (callback == null) return;
-        WORKER.execute(() -> {
-            try {
-                String canonicalPageUrl = normalizeYouTubePageUrl(pageUrl);
-                if (canonicalPageUrl == null) throw new IOException("رابط YouTube غير صالح");
-                initialize();
-                StreamInfo info = StreamInfo.getInfo(canonicalPageUrl);
-                List<AudioStream> streams = new ArrayList<>(info.getAudioStreams());
-                streams.removeIf(stream -> stream == null || !stream.isUrl()
-                        || !isHttp(stream.getContent()));
-                streams.sort(Comparator.comparingInt(AudioStream::getAverageBitrate).reversed());
-                List<QualityOption> options = new ArrayList<>();
-                for (AudioStream stream : streams) {
-                    int bitrate = stream.getAverageBitrate();
-                    String language = audioLanguage(stream);
-                    String label = (bitrate > 0 ? bitrate + " kbps" : "جودة صوت متاحة")
-                            + (language == null || language.trim().isEmpty() ? "" : " · " + language);
-                    options.add(new QualityOption(stream.getContent(), null, info.getName(), label));
-                }
-                if (options.isEmpty()) throw new IOException("YouTube لم يوفر مسارات صوت منفصلة");
-                final List<QualityOption> result = options;
-                new android.os.Handler(android.os.Looper.getMainLooper()).post(
-                        () -> callback.onSuccess(result));
-            } catch (Throwable error) {
-                String message = error.getMessage();
-                final String reason = message == null || message.trim().isEmpty()
-                        ? "تعذر استخراج جودات الصوت" : message;
-                new android.os.Handler(android.os.Looper.getMainLooper()).post(
-                        () -> callback.onError(reason));
-            }
-        });
-    }
-
     private static List<VideoStream> chooseDistinctStableQualities(List<VideoStream> streams) {
-        // The quality picker must expose every distinct resolution actually
-        // offered by YouTube, including 1440p/2160p when available. The
-        // 1080p stability preference belongs only to automatic selection.
         List<VideoStream> candidates = new ArrayList<>(streams);
+        if (candidates.isEmpty()) return candidates;
+        boolean hasAtOrBelowCeiling = false;
+        int lowestAboveCeiling = Integer.MAX_VALUE;
+        for (VideoStream stream : candidates) {
+            int height = videoHeight(stream);
+            if (height > 0 && height <= MAX_STABLE_HEIGHT) hasAtOrBelowCeiling = true;
+            else if (height > MAX_STABLE_HEIGHT && height < lowestAboveCeiling) {
+                lowestAboveCeiling = height;
+            }
+        }
+        if (hasAtOrBelowCeiling) {
+            candidates.removeIf(stream -> videoHeight(stream) > MAX_STABLE_HEIGHT);
+        } else if (lowestAboveCeiling != Integer.MAX_VALUE) {
+            final int fallbackHeight = lowestAboveCeiling;
+            candidates.removeIf(stream -> videoHeight(stream) != fallbackHeight);
+        }
         candidates.sort(Comparator
                 .comparingInt(YoutubeDirectExtractor::videoHeight).reversed()
                 .thenComparing(Comparator.comparingInt(VideoStream::getBitrate).reversed())
@@ -354,6 +350,132 @@ public final class YoutubeDirectExtractor {
      * exposes resolutions above that ceiling, choose the lowest above-ceiling
      * rendition rather than jumping straight to 4K.
      */
+    /**
+     * Extract only independently playable, audio/video-muxed HLS renditions from a
+     * running LIVE master playlist. YouTube may advertise DASH transport tracks or
+     * HLS variants that depend on a separate AUDIO group; those are deliberately
+     * omitted because opening them alone can produce silent or broken playback.
+     * The master playlist remains available as the always-valid adaptive option.
+     */
+    private static List<QualityOption> extractVerifiedLiveHlsQualities(
+            String masterUrl, String title) {
+        List<QualityOption> result = new ArrayList<>();
+        okhttp3.Request masterRequest = new okhttp3.Request.Builder().url(masterUrl)
+                .header("User-Agent", getStreamUserAgent())
+                .header("Referer", "https://www.youtube.com/")
+                .header("Origin", "https://www.youtube.com")
+                .header("Accept", "application/vnd.apple.mpegurl,application/x-mpegURL,*/*")
+                .get().build();
+        try (okhttp3.Response response = HTTP.newCall(masterRequest).execute()) {
+            if (!response.isSuccessful() || response.body() == null) return result;
+            String body = response.body().string();
+            if (body.length() > 1024 * 1024 || !body.startsWith("#EXTM3U")
+                    || !body.contains("#EXT-X-STREAM-INF")) return result;
+            java.net.URI base = new java.net.URI(masterUrl);
+            String pendingInfo = null;
+            for (String raw : body.split("\\r?\\n")) {
+                String line = raw.trim();
+                if (line.startsWith("#EXT-X-STREAM-INF:")) {
+                    pendingInfo = line.substring("#EXT-X-STREAM-INF:".length());
+                    continue;
+                }
+                if (pendingInfo == null || line.isEmpty() || line.startsWith("#")) continue;
+                String info = pendingInfo;
+                pendingInfo = null;
+                // A rendition tied to an external audio group is not a complete
+                // standalone source. Keep it behind the working adaptive master.
+                if (info.matches("(?is).*\\bAUDIO\\s*=\\s*[\"'][^\"']+[\"'].*")) continue;
+                java.util.regex.Matcher codecs = java.util.regex.Pattern
+                        .compile("(?i)CODECS\\s*=\\s*[\"']([^\"']+)[\"']").matcher(info);
+                if (!codecs.find()) continue;
+                String codecList = codecs.group(1);
+                boolean hasVideoCodec = codecList.matches("(?is).*(avc1|avc3|vp09|vp9|av01|hvc1|hev1).*");
+                boolean hasAudioCodec = codecList.matches("(?is).*(mp4a|ac-3|ec-3|opus|mp3).*");
+                if (!hasVideoCodec || !hasAudioCodec) continue;
+                try {
+                    java.net.URI resolved = base.resolve(line);
+                    String scheme = resolved.getScheme();
+                    if (resolved.getHost() == null || resolved.getUserInfo() != null
+                            || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) continue;
+                    String variantUrl = resolved.toString();
+                    // Relative variant URIs sometimes inherit the signed query on
+                    // the master URL; retain it only when the child has no query.
+                    if (resolved.getRawQuery() == null && base.getRawQuery() != null) {
+                        variantUrl += "?" + base.getRawQuery();
+                    }
+                    okhttp3.Request variantRequest = new okhttp3.Request.Builder().url(variantUrl)
+                            .header("User-Agent", getStreamUserAgent())
+                            .header("Referer", "https://www.youtube.com/")
+                            .header("Origin", "https://www.youtube.com")
+                            .header("Accept", "application/vnd.apple.mpegurl,application/x-mpegURL,*/*")
+                            .get().build();
+                    try (okhttp3.Response variantResponse = HTTP.newCall(variantRequest).execute()) {
+                        if (!variantResponse.isSuccessful() || variantResponse.body() == null) continue;
+                        String playlist = variantResponse.body().string();
+                        if (playlist.length() > 1024 * 1024 || !playlist.startsWith("#EXTM3U")
+                                || playlist.contains("#EXT-X-STREAM-INF")
+                                || !(playlist.contains("#EXTINF:")
+                                || playlist.contains("#EXT-X-PART:")
+                                || playlist.contains("#EXT-X-PRELOAD-HINT:"))) continue;
+                    }
+                    java.util.regex.Matcher resolution = java.util.regex.Pattern
+                            .compile("(?i)RESOLUTION\\s*=\\s*\\d+x(\\d+)").matcher(info);
+                    java.util.regex.Matcher bandwidth = java.util.regex.Pattern
+                            .compile("(?i)BANDWIDTH\\s*=\\s*(\\d+)").matcher(info);
+                    String label;
+                    if (resolution.find()) {
+                        label = resolution.group(1) + "p";
+                    } else if (bandwidth.find()) {
+                        long bits = Long.parseLong(bandwidth.group(1));
+                        label = String.format(Locale.US, "%.1f Mbps", bits / 1000000.0);
+                    } else {
+                        label = "جودة بث مباشر";
+                    }
+                    boolean duplicate = false;
+                    for (QualityOption existing : result) {
+                        if (variantUrl.equals(existing.videoUrl)) { duplicate = true; break; }
+                    }
+                    if (!duplicate) result.add(new QualityOption(
+                            variantUrl, null, title, label + " • HLS مباشر"));
+                    if (result.size() >= 12) break;
+                } catch (Exception invalidVariant) {
+                    Log.d(TAG, "Skipping an unplayable YouTube LIVE HLS rendition");
+                }
+            }
+        } catch (Exception error) {
+            Log.w(TAG, "Could not enumerate YouTube LIVE HLS renditions; adaptive master remains available",
+                    error);
+        }
+        result.sort(Comparator.comparingInt(YoutubeDirectExtractor::liveQualityHeight).reversed());
+        return result;
+    }
+
+    private static int liveQualityHeight(QualityOption option) {
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(?i)(\\d+)p").matcher(option.quality == null ? "" : option.quality);
+        return matcher.find() ? Integer.parseInt(matcher.group(1)) : 0;
+    }
+
+    // NewPipe can expose separate audio renditions alongside video renditions.
+    // Never allow an audio/webm (or other audio MIME) URL into the video slot:
+    // Receiver then labels it as a video request and Media3 remains IDLE after
+    // receiving audio-only bytes. Unknown MIME is retained for extractor versions
+    // that do not publish a format label; explicit audio MIME is always rejected.
+    private static boolean isUsableVideoStream(VideoStream stream) {
+        if (stream == null || stream.getContent() == null) return false;
+        try {
+            if (stream.getFormat() != null) {
+                String mime = stream.getFormat().getMimeType();
+                if (mime != null && !mime.trim().isEmpty()
+                        && mime.toLowerCase(Locale.ROOT).startsWith("audio/")) {
+                    Log.w(TAG, "Rejecting audio-only rendition from video candidates: " + mime);
+                    return false;
+                }
+            }
+        } catch (Exception ignored) { }
+        return true;
+    }
+
     private static VideoStream chooseStableVideo(List<VideoStream> streams) {
         List<VideoStream> atOrBelowCeiling = new ArrayList<>();
         int lowestAboveCeiling = Integer.MAX_VALUE;
