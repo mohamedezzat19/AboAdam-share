@@ -93,7 +93,7 @@ final class BrowserFileDownloader {
             item.put("file", fileName);
             item.put("type", type);
             item.put("mime", mime);
-            item.put("url", target);
+            item.put("url", target);\n            item.put("source_url", referer == null ? target : referer);\n            item.put("referer", referer == null ? "" : referer);
             if (posterUrl != null && (posterUrl.startsWith("http://") || posterUrl.startsWith("https://"))) item.put("poster", posterUrl);
             item.put("status", "downloading");
             item.put("bytes", 0L);
@@ -207,7 +207,7 @@ final class BrowserFileDownloader {
         JSONObject record = new JSONObject();
         try {
             record.put("id", id); record.put("title", safeTitle); record.put("file", fileName);
-            record.put("type", "video"); record.put("mime", "video/mp4"); record.put("url", source);
+            record.put("type", "video"); record.put("mime", "video/mp4"); record.put("url", source);\n            record.put("source_url", pageReferer.isEmpty() ? source : pageReferer); record.put("referer", pageReferer);
             record.put("status", "downloading"); record.put("bytes", 0L); record.put("total", -1L);
             record.put("progress", -1); record.put("created", System.currentTimeMillis());
             record.put("operation", "adaptive-video"); saveItem(activity, record);
@@ -291,7 +291,7 @@ final class BrowserFileDownloader {
         try {
             record.put("id", id); record.put("title", safeTitle); record.put("file", fileName);
             record.put("type", "audio"); record.put("mime", "audio/mpeg");
-            record.put("url", source); record.put("status", "downloading");
+            record.put("url", source); record.put("source_url", pageReferer.isEmpty() ? source : pageReferer); record.put("referer", pageReferer); record.put("status", "downloading");
             record.put("bytes", 0L); record.put("total", -1L); record.put("progress", -1);
             record.put("created", System.currentTimeMillis()); record.put("operation", "mp3");
             saveItem(activity, record);
