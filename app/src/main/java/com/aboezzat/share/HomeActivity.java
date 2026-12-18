@@ -478,15 +478,8 @@ public final class HomeActivity extends Activity {
     private void startReceiver() {
         SharedPreferences prefs = getSharedPreferences("transfer_service_state", MODE_PRIVATE);
         if (prefs.getBoolean("running", false)) {
-            String host = prefs.getString("host", "");
-            int port = prefs.getInt("port", 0);
-            activeInvite = prefs.getString("invite", "");
-            if (!activeInvite.isEmpty() && port > 0) {
-                showReceiveDialog(host, port, activeInvite);
-            } else {
-                TransferForegroundService.stop(this);
-                setConnection("جارٍ إيقاف الاستقبال…", false);
-            }
+            TransferForegroundService.stop(this);
+            setConnection("جارٍ إيقاف الاستقبال…", false);
             return;
         }
         if (Build.VERSION.SDK_INT >= 33
