@@ -1390,10 +1390,84 @@ public final class HomeActivity extends Activity {
             @Override public void onError(String message) {
                 main.post(() -> {
                     if (transferText != null) transferText.setText(message);
-                    toast(message);
+                    showTransferErrorReport("إرسال الملفات", new java.io.IOException(message), invite);
                 });
             }
         });
+    }
+
+    private void showTransferErrorReport(String phase, Exception failure, String invite) {
+        StringBuilder report = new StringBuilder();
+        report.append("AboAdam Share Diagnostic Report\\n")
+                .append("Time: ").append(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z",
+                        java.util.Locale.US).format(new java.util.Date())).append('\\n')
+                .append("Phase: ").append(phase).append('\\n')
+                .append("Error: ").append(failure == null ? "Unknown" : failure.toString()).append('\\n')
+                .append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\\n')
+                .append("Android: ").append(Build.VERSION.RELEASE).append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\\n")
+                .append("App: ");
+        try {
+            android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            report.append(info.versionName).append(" / ").append(info.versionCode);
+        } catch (Exception ignored) { report.append("unknown"); }
+        report.append('\\n').append("Package: ").append(getPackageName()).append('\\n')
+                .append("Selected files: ").append(selectedUris.size()).append('\\n');
+        for (int i = 0; i < selectedNames.size(); i++)
+            report.append("File ").append(i + 1).append(": ").append(selectedNames.get(i)).append('\\n');
+        if (invite != null && !invite.isEmpty()) {
+            try {
+                Uri pair = Uri.parse(invite);
+                report.append("Target IPv4: ").append(pair.getQueryParameter("host")).append('\\n')
+                        .append("Target port: ").append(pair.getQueryParameter("port")).append('\\n')
+                        .append("Protocol version: ").append(pair.getQueryParameter("version")).append('\\n');
+            } catch (Exception ignored) { report.append("Target: QR invite parse failed\\n"); }
+        }
+        report.append("Network interfaces:\\n");
+        try {
+            java.util.Enumeration<java.net.NetworkInterface> all = java.net.NetworkInterface.getNetworkInterfaces();
+            while (all != null && all.hasMoreElements()) {
+                java.net.NetworkInterface ni = all.nextElement();
+                report.append(" - ").append(ni.getName()).append(" up=").append(ni.isUp())
+                        .append(" loopback=").append(ni.isLoopback()).append(':');
+                java.util.Enumeration<java.net.InetAddress> addresses = ni.getInetAddresses();
+                while (addresses.hasMoreElements()) report.append(' ').append(addresses.nextElement().getHostAddress());
+                report.append('\\n');
+            }
+        } catch (Exception networkError) {
+            report.append("Network enumeration error: ").append(networkError).append('\\n');
+        }
+        android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
+                getSystemService(CONNECTIVITY_SERVICE);
+        if (cm != null) {
+            android.net.Network active = cm.getActiveNetwork();
+            android.net.NetworkCapabilities caps = active == null ? null : cm.getNetworkCapabilities(active);
+            report.append("Active network: ").append(caps == null ? "unknown"
+                    : caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ? "Wi-Fi"
+                    : caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) ? "Cellular"
+                    : caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) ? "VPN" : "Other").append('\\n')
+                    .append("VPN active: ").append(caps != null
+                            && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)).append('\\n');
+        }
+        final String fullReport = report.toString();
+        new AlertDialog.Builder(this).setTitle("فشل النقل — تقرير التشخيص")
+                .setMessage(fullReport)
+                .setPositiveButton("نسخ التقرير", (d, w) -> {
+                    android.content.ClipboardManager clipboard =
+                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    if (clipboard != null) {
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
+                                "AboAdam Share Diagnostic", fullReport));
+                        toast("تم نسخ تقرير التشخيص");
+                    }
+                })
+                .setNeutralButton("مشاركة التقرير", (d, w) -> {
+                    Intent share = new Intent(Intent.ACTION_SEND);
+                    share.setType("text/plain");
+                    share.putExtra(Intent.EXTRA_SUBJECT, "AboAdam Share Diagnostic Report");
+                    share.putExtra(Intent.EXTRA_TEXT, fullReport);
+                    startActivity(Intent.createChooser(share, "مشاركة تقرير التشخيص"));
+                })
+                .setNegativeButton("إغلاق", null).show();
     }
 
     private void showReceivedFolder() {
