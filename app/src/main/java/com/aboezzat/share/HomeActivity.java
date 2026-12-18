@@ -28,6 +28,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.OpenableColumns;
+import android.provider.MediaStore;
+import android.database.Cursor;
+import android.widget.GridLayout;
 import android.provider.DocumentsContract;
 import android.view.Gravity;
 import android.view.View;
@@ -701,6 +704,172 @@ public final class HomeActivity extends Activity {
                     toast("تم إيقاف مشاركة الويب");
                 }).setCancelable(false).create();
         dialog.show();
+    }
+
+    private void showDownloadCenter() {
+        // Until a dedicated online media extraction engine is integrated, this
+        // section opens the actual received/downloaded files rather than a dead screen.
+        showReceivedFolder();
+    }
+
+    private static final class MediaEntry {
+        final Uri uri;
+        final String name;
+        final String mime;
+        final long size;
+        final long modified;
+        MediaEntry(Uri uri, String name, String mime, long size, long modified) {
+            this.uri = uri; this.name = name; this.mime = mime;
+            this.size = size; this.modified = modified;
+        }
+    }
+
+    private void showMediaLibrary(String kind) {
+        Uri collection;
+        String selection = null;
+        String[] selectionArgs = null;
+        if ("image".equals(kind)) collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+        else if ("video".equals(kind)) collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+        else if ("audio".equals(kind)) collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+        else {
+            collection = MediaStore.Files.getContentUri("external");
+            selection = MediaStore.MediaColumns.MIME_TYPE + " IS NOT NULL AND "
+                    + MediaStore.MediaColumns.MIME_TYPE + " NOT LIKE ? AND "
+                    + MediaStore.MediaColumns.MIME_TYPE + " NOT LIKE ? AND "
+                    + MediaStore.MediaColumns.MIME_TYPE + " NOT LIKE ?";
+            selectionArgs = new String[]{"image/%", "video/%", "audio/%"};
+        }
+        ArrayList<MediaEntry> entries = new ArrayList<>();
+        String[] columns = {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.MIME_TYPE, MediaStore.MediaColumns.SIZE,
+                MediaStore.MediaColumns.DATE_MODIFIED};
+        try (Cursor cursor = getContentResolver().query(collection, columns, selection, selectionArgs,
+                MediaStore.MediaColumns.DATE_MODIFIED + " DESC")) {
+            if (cursor != null) {
+                int idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID);
+                int nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME);
+                int mimeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE);
+                int sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE);
+                int dateCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED);
+                while (cursor.moveToNext()) {
+                    long id = cursor.getLong(idCol);
+                    String name = cursor.getString(nameCol);
+                    String mime = cursor.getString(mimeCol);
+                    long size = cursor.getLong(sizeCol);
+                    long modified = cursor.getLong(dateCol);
+                    if (name == null) continue;
+                    entries.add(new MediaEntry(Uri.withAppendedPath(collection, String.valueOf(id)),
+                            name, mime == null ? "" : mime, size, modified));
+                }
+            }
+        } catch (Exception error) {
+            toast("تعذّر قراءة ملفات الجهاز: " + error.getMessage());
+            return;
+        }
+        if (entries.isEmpty()) {
+            toast("لا توجد ملفات في هذا القسم");
+            return;
+        }
+        final ArrayList<MediaEntry> all = entries;
+        final ArrayList<MediaEntry> chosen = new ArrayList<>();
+        LinearLayout content = dialogContent();
+        LinearLayout toolbar = new LinearLayout(this);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        TextView count = text("لم يتم اختيار ملفات", 12, MUTED, true);
+        toolbar.addView(count, new LinearLayout.LayoutParams(0, -2, 1));
+        Button layoutToggle = new Button(this);
+        layoutToggle.setText("عرض شبكي");
+        toolbar.addView(layoutToggle);
+        content.addView(toolbar);
+        ScrollView listScroll = new ScrollView(this);
+        listScroll.setFillViewport(true);
+        LinearLayout holder = new LinearLayout(this);
+        holder.setOrientation(LinearLayout.VERTICAL);
+        listScroll.addView(holder);
+        content.addView(listScroll, new LinearLayout.LayoutParams(-1, dp(390)));
+        final boolean[] grid = {true};
+        final AlertDialog dialog = new AlertDialog.Builder(this).setTitle(titleForMediaKind(kind))
+                .setView(content).setNegativeButton("إغلاق", null)
+                .setPositiveButton("إرسال المحدد", null).create();
+        Runnable render = () -> {
+            holder.removeAllViews();
+            if (grid[0]) {
+                GridLayout cells = new GridLayout(this);
+                cells.setColumnCount(2);
+                for (MediaEntry entry : all) cells.addView(mediaEntryView(entry, chosen, count, false),
+                        new GridLayout.LayoutParams());
+                holder.addView(cells);
+                layoutToggle.setText("عرض قائمة");
+            } else {
+                for (MediaEntry entry : all) holder.addView(mediaEntryView(entry, chosen, count, true));
+                layoutToggle.setText("عرض شبكي");
+            }
+        };
+        layoutToggle.setOnClickListener(v -> { grid[0] = !grid[0]; render.run(); });
+        render.run();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (chosen.isEmpty()) { toast("حدد ملفًا واحدًا على الأقل"); return; }
+            selectedUris.clear(); selectedNames.clear();
+            for (MediaEntry entry : chosen) { selectedUris.add(entry.uri); selectedNames.add(entry.name); }
+            dialog.dismiss();
+            showInviteEntry();
+        }));
+        dialog.show();
+        dialog.getWindow().setBackgroundDrawable(round(SURFACE, 20, SURFACE));
+    }
+
+    private String titleForMediaKind(String kind) {
+        if ("image".equals(kind)) return "الصور";
+        if ("video".equals(kind)) return "الفيديو";
+        if ("audio".equals(kind)) return "الموسيقى والصوت";
+        return "المستندات";
+    }
+
+    private View mediaEntryView(MediaEntry entry, ArrayList<MediaEntry> chosen, TextView count, boolean listMode) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(listMode ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER_VERTICAL);
+        item.setPadding(dp(8), dp(8), dp(8), dp(8));
+        item.setBackground(round(SURFACE_2, 12, Color.rgb(48, 68, 98)));
+        ImageView thumb = new ImageView(this);
+        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        try {
+            if (Build.VERSION.SDK_INT >= 29 && (entry.mime.startsWith("image/") || entry.mime.startsWith("video/"))) {
+                thumb.setImageBitmap(getContentResolver().loadThumbnail(entry.uri,
+                        new android.util.Size(dp(52), dp(52)), null));
+            } else thumb.setImageResource(entry.mime.startsWith("audio/") ? R.drawable.ic_share_music
+                    : entry.mime.startsWith("image/") ? R.drawable.ic_share_photos
+                    : entry.mime.startsWith("video/") ? R.drawable.ic_share_video : R.drawable.ic_share_documents);
+        } catch (Exception ignored) {
+            thumb.setImageResource(R.drawable.ic_share_documents);
+        }
+        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(dp(52), dp(52));
+        if (listMode) thumbLp.setMargins(0, 0, dp(10), 0);
+        else thumbLp.gravity = Gravity.CENTER_HORIZONTAL;
+        item.addView(thumb, thumbLp);
+        LinearLayout details = new LinearLayout(this);
+        details.setOrientation(LinearLayout.VERTICAL);
+        TextView name = text(entry.name, 12, TEXT, true);
+        name.setMaxLines(2);
+        details.addView(name);
+        details.addView(text(human(entry.size) + " • " +
+                android.text.format.DateFormat.format("yyyy/MM/dd", entry.modified * 1000L), 10, MUTED, false));
+        if (listMode) item.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
+        else {
+            details.setGravity(Gravity.CENTER);
+            details.setPadding(0, dp(5), 0, 0);
+            item.addView(details);
+        }
+        item.setOnClickListener(v -> {
+            if (chosen.contains(entry)) chosen.remove(entry); else chosen.add(entry);
+            item.setBackground(round(chosen.contains(entry) ? Color.rgb(30, 65, 86) : SURFACE_2,
+                    12, chosen.contains(entry) ? CYAN : Color.rgb(48, 68, 98)));
+            count.setText(chosen.size() + " ملف محدد");
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(listMode ? -1 : dp(150), -2);
+        lp.setMargins(dp(3), dp(3), dp(3), dp(3));
+        item.setLayoutParams(lp);
+        return item;
     }
 
     private void openFilePicker() { openFilePickerForType("*/*"); }
