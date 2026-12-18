@@ -584,71 +584,73 @@ public final class HomeActivity extends Activity {
         Intent launchable = new Intent(Intent.ACTION_MAIN, null);
         launchable.addCategory(Intent.CATEGORY_LAUNCHER);
         List<ResolveInfo> activities = pm.queryIntentActivities(launchable, 0);
-        java.util.LinkedHashMap<String, ApplicationInfo> apps = new java.util.LinkedHashMap<>();
+        java.util.LinkedHashMap<String, ApplicationInfo> unique = new java.util.LinkedHashMap<>();
         for (ResolveInfo item : activities) {
             if (item.activityInfo == null) continue;
             String packageName = item.activityInfo.packageName;
             if (packageName == null || packageName.equals(getPackageName())) continue;
-            try { apps.put(packageName, pm.getApplicationInfo(packageName, 0)); }
+            try { unique.put(packageName, pm.getApplicationInfo(packageName, 0)); }
             catch (PackageManager.NameNotFoundException ignored) { }
         }
-        ArrayList<ApplicationInfo> choices = new ArrayList<>(apps.values());
-        Collections.sort(choices, (a, b) -> Long.compare(
-                new File(b.sourceDir).lastModified(), new File(a.sourceDir).lastModified()));
-        if (choices.isEmpty()) {
-            toast("لم يتم العثور على تطبيقات قابلة للمشاركة");
-            return;
-        }
-        boolean[] checked = new boolean[choices.size()];
+        ArrayList<ApplicationInfo> apps = new ArrayList<>(unique.values());
+        Collections.sort(apps, (a, b) -> pm.getApplicationLabel(a).toString()
+                .compareToIgnoreCase(pm.getApplicationLabel(b).toString()));
+        if (apps.isEmpty()) { toast("لم يتم العثور على تطبيقات قابلة للمشاركة"); return; }
+        boolean[] checked = new boolean[apps.size()];
         LinearLayout content = dialogContent();
-        TextView count = text("حدد التطبيقات التي تريد إرسالها", 12, MUTED, true);
+        TextView count = text("0 تطبيق محدد • اضغط على التطبيق لتحديده", 12, MUTED, true);
         content.addView(count);
         ScrollView scroll = new ScrollView(this);
-        LinearLayout rows = new LinearLayout(this);
-        rows.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(rows);
-        content.addView(scroll, new LinearLayout.LayoutParams(-1, dp(420)));
-        for (int i = 0; i < choices.size(); i++) {
+        scroll.setFillViewport(true);
+        GridLayout grid = new GridLayout(this);
+        int widthDp = (int) (getResources().getDisplayMetrics().widthPixels
+                / getResources().getDisplayMetrics().density);
+        int columns = Math.max(2, Math.min(4, (widthDp - 48) / 108));
+        grid.setColumnCount(columns);
+        for (int i = 0; i < apps.size(); i++) {
             final int index = i;
-            ApplicationInfo app = choices.get(i);
-            LinearLayout row = new LinearLayout(this);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(8), dp(7), dp(8), dp(7));
-            row.setBackground(round(SURFACE_2, 12, Color.rgb(45, 64, 94)));
+            ApplicationInfo app = apps.get(i);
+            LinearLayout tile = new LinearLayout(this);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setGravity(Gravity.CENTER);
+            tile.setPadding(dp(5), dp(8), dp(5), dp(8));
+            tile.setBackground(round(SURFACE_2, 13, Color.rgb(48, 68, 98)));
             ImageView icon = new ImageView(this);
             try { icon.setImageDrawable(pm.getApplicationIcon(app)); }
             catch (Exception ignored) { icon.setImageResource(R.drawable.ic_share_apps); }
-            row.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(42)));
-            LinearLayout details = new LinearLayout(this);
-            details.setOrientation(LinearLayout.VERTICAL);
-            details.setPadding(dp(10), 0, dp(8), 0);
-            TextView label = text(pm.getApplicationLabel(app).toString(), 13, TEXT, true);
-            label.setMaxLines(1);
-            details.addView(label);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            tile.addView(icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            TextView name = text(pm.getApplicationLabel(app).toString(), 10, TEXT, true);
+            name.setGravity(Gravity.CENTER);
+            name.setMaxLines(2);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            tile.addView(name, new LinearLayout.LayoutParams(-1, -2));
             long apkBytes = new File(app.sourceDir).length();
-            details.addView(text(app.packageName + " • APK " + human(apkBytes), 10, MUTED, false));
-            row.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
-            TextView check = text("□", 23, CYAN, true);
-            row.addView(check);
-            row.setOnClickListener(v -> {
+            TextView size = text("APK " + human(apkBytes), 9, MUTED, false);
+            size.setGravity(Gravity.CENTER);
+            tile.addView(size);
+            tile.setOnClickListener(v -> {
                 checked[index] = !checked[index];
-                check.setText(checked[index] ? "✓" : "□");
-                row.setBackground(round(checked[index] ? Color.rgb(30, 65, 86) : SURFACE_2,
-                        12, checked[index] ? CYAN : Color.rgb(45, 64, 94)));
+                tile.setBackground(round(checked[index] ? Color.rgb(30, 65, 86) : SURFACE_2,
+                        13, checked[index] ? CYAN : Color.rgb(48, 68, 98)));
                 int selected = 0;
                 for (boolean value : checked) if (value) selected++;
-                count.setText(selected + " تطبيق محدد • الأحدث أولًا");
+                count.setText(selected + " تطبيق محدد • اضغط على التطبيق لتحديده");
             });
-            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
-            rowLp.setMargins(0, dp(4), 0, dp(4));
-            rows.addView(row, rowLp);
+            GridLayout.LayoutParams lp = new GridLayout.LayoutParams(
+                    GridLayout.spec(i / columns), GridLayout.spec(i % columns, 1f));
+            lp.width = 0; lp.height = -2;
+            lp.setMargins(dp(3), dp(3), dp(3), dp(3));
+            grid.addView(tile, lp);
         }
+        scroll.addView(grid);
+        content.addView(scroll, new LinearLayout.LayoutParams(-1, dp(430)));
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("التطبيقات المثبتة")
                 .setView(content).setNegativeButton("إلغاء", null)
                 .setPositiveButton("تصدير وإرسال", null).create();
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             ArrayList<ApplicationInfo> selected = new ArrayList<>();
-            for (int i = 0; i < choices.size(); i++) if (checked[i]) selected.add(choices.get(i));
+            for (int i = 0; i < apps.size(); i++) if (checked[i]) selected.add(apps.get(i));
             if (selected.isEmpty()) { toast("اختر تطبيقًا واحدًا على الأقل"); return; }
             dialog.dismiss();
             exportSelectedApps(selected);
