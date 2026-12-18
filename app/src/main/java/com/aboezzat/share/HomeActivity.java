@@ -217,13 +217,13 @@ public final class HomeActivity extends Activity {
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.CENTER_VERTICAL);
-        actions.addView(featureTile("محلي", "▣", this::showFileCategories),
+        actions.addView(featureTile("محلي", R.drawable.ic_share_local, this::showFileCategories),
                 new LinearLayout.LayoutParams(0, dp(94), 1));
         actions.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        actions.addView(featureTile("إرسال", "↗", this::openFilePicker),
+        actions.addView(featureTile("إرسال", R.drawable.ic_share_send, this::openFilePicker),
                 new LinearLayout.LayoutParams(0, dp(94), 1));
         actions.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        actions.addView(featureTile("استقبال", "↓", this::startReceiver),
+        actions.addView(featureTile("استقبال", R.drawable.ic_share_download, this::startReceiver),
                 new LinearLayout.LayoutParams(0, dp(94), 1));
         page.addView(actions, params(-1, -2, 0, 0, 0, 18));
 
@@ -231,25 +231,25 @@ public final class HomeActivity extends Activity {
                 params(-1, -2, 0, 0, 0, 4));
         LinearLayout categories1 = new LinearLayout(this);
         categories1.setOrientation(LinearLayout.HORIZONTAL);
-        categories1.addView(featureTile("الصور", "▧", () -> openFilePickerForType("image/*")),
+        categories1.addView(featureTile("الصور", R.drawable.ic_share_photos, () -> openFilePickerForType("image/*")),
                 new LinearLayout.LayoutParams(0, dp(86), 1));
         categories1.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        categories1.addView(featureTile("الفيديو", "▶", () -> openFilePickerForType("video/*")),
+        categories1.addView(featureTile("الفيديو", R.drawable.ic_share_video, () -> openFilePickerForType("video/*")),
                 new LinearLayout.LayoutParams(0, dp(86), 1));
         categories1.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        categories1.addView(featureTile("الموسيقى", "♫", () -> openFilePickerForType("audio/*")),
+        categories1.addView(featureTile("الموسيقى", R.drawable.ic_share_music, () -> openFilePickerForType("audio/*")),
                 new LinearLayout.LayoutParams(0, dp(86), 1));
         page.addView(categories1, params(-1, -2, 0, 0, 0, 8));
 
         LinearLayout categories2 = new LinearLayout(this);
         categories2.setOrientation(LinearLayout.HORIZONTAL);
-        categories2.addView(featureTile("المستندات", "▤", () -> openFilePickerForType("application/*")),
+        categories2.addView(featureTile("المستندات", R.drawable.ic_share_documents, () -> openFilePickerForType("application/*")),
                 new LinearLayout.LayoutParams(0, dp(86), 1));
         categories2.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        categories2.addView(featureTile("التطبيقات", "▦", this::showInstalledApps),
+        categories2.addView(featureTile("التطبيقات", R.drawable.ic_share_apps, this::showInstalledApps),
                 new LinearLayout.LayoutParams(0, dp(86), 1));
         categories2.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        categories2.addView(featureTile("المجلدات", "▣", this::openFolderPicker),
+        categories2.addView(featureTile("المجلدات", R.drawable.ic_share_folders, this::openFolderPicker),
                 new LinearLayout.LayoutParams(0, dp(86), 1));
         page.addView(categories2, params(-1, -2, 0, 0, 0, 18));
 
@@ -299,26 +299,43 @@ public final class HomeActivity extends Activity {
         return card;
     }
 
-    private View featureTile(String title, String glyph, Runnable action) {
+    private View featureTile(String title, int iconRes, Runnable action) {
         LinearLayout tile = new LinearLayout(this);
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER);
-        tile.setPadding(dp(5), dp(9), dp(5), dp(7));
-        tile.setBackground(round(SURFACE_2, 16, Color.rgb(43, 62, 91)));
+        tile.setPadding(dp(5), dp(9), dp(5), dp(8));
+        tile.setBackground(round(SURFACE_2, 18, Color.rgb(55, 76, 108)));
         tile.setFocusable(true);
         tile.setClickable(true);
-        TextView icon = text(glyph, 25, CYAN, true);
-        icon.setGravity(Gravity.CENTER);
-        tile.addView(icon, new LinearLayout.LayoutParams(-1, dp(38)));
+
+        FrameLayout iconFrame = new FrameLayout(this);
+        iconFrame.setBackground(round(SURFACE, 15, Color.rgb(58, 82, 116)));
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(iconRes);
+        icon.setColorFilter(CYAN);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(dp(27), dp(27), Gravity.CENTER);
+        iconFrame.addView(icon, iconLp);
+        LinearLayout.LayoutParams frameLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+        frameLp.gravity = Gravity.CENTER_HORIZONTAL;
+        tile.addView(iconFrame, frameLp);
+
         TextView label = text(title, 11, TEXT, true);
         label.setGravity(Gravity.CENTER);
-        tile.addView(label);
+        label.setSingleLine(true);
+        label.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(-1, -2);
+        labelLp.topMargin = dp(8);
+        tile.addView(label, labelLp);
+
         tile.setContentDescription(title);
         tile.setOnClickListener(v -> action.run());
         tile.setOnFocusChangeListener((v, focused) -> {
-            tile.setBackground(round(focused ? SURFACE : SURFACE_2, 16,
-                    focused ? CYAN : Color.rgb(43, 62, 91)));
-            tile.setAlpha(focused ? 0.88f : 1f);
+            tile.setBackground(round(focused ? SURFACE : SURFACE_2, 18,
+                    focused ? CYAN : Color.rgb(55, 76, 108)));
+            iconFrame.setBackground(round(focused ? SURFACE_2 : SURFACE, 15,
+                    focused ? CYAN : Color.rgb(58, 82, 116)));
+            tile.setAlpha(focused ? 0.92f : 1f);
         });
         return tile;
     }
