@@ -208,7 +208,7 @@ public final class TransferLanServer implements AutoCloseable {
                 }
                 String name = query.get("name");
                 if (name == null || name.trim().isEmpty()) name = "browser-file";
-                name = new File(name).getName().replaceAll("[\\\\r\\\\n\\\\x00-\\\\x1F]", "_");
+                name = new File(name).getName().replace("/", "_").replace("\\\\", "_").replace("\\r", "_").replace("\\n", "_");
                 File destinationDir = new File(context.getFilesDir(), "received-transfers/browser");
                 if (!destinationDir.exists() && !destinationDir.mkdirs()) {
                     respond(output, 500, "{\\"error\\":\\"storage_unavailable\\"}");
