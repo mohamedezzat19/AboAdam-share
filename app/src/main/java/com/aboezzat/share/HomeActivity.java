@@ -1269,7 +1269,7 @@ public final class HomeActivity extends Activity {
         scanner.setDesiredBarcodeFormats(IntentIntegrator.QR_CODE);
         scanner.setPrompt("امسح رمز AboAdam Share على الجهاز الآخر");
         scanner.setBeepEnabled(false);
-        scanner.setOrientationLocked(false);
+        scanner.setOrientationLocked(true);
         scanner.initiateScan();
     }
 
