@@ -226,7 +226,7 @@ public final class HomeActivity extends Activity {
         // Three compact shortcuts matching the reference layout.
         LinearLayout shortcuts = new LinearLayout(this);
         shortcuts.setOrientation(LinearLayout.HORIZONTAL);
-        shortcuts.addView(shortcutCard("الهاتف", R.drawable.ic_share_phone, this::showInviteEntry),
+        shortcuts.addView(shortcutCard("اتصال بجهاز", R.drawable.ic_share_phone, this::showInviteEntry),
                 new LinearLayout.LayoutParams(0, dp(88), 1));
         shortcuts.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
         shortcuts.addView(shortcutCard("مشاركة ويب", R.drawable.ic_share_globe, this::openWebSharePicker),
@@ -261,7 +261,7 @@ public final class HomeActivity extends Activity {
         rowTwo.addView(toolCard("الملفات المستلمة", "فتح مجلد الاستقبال", "▧", this::showReceivedFolder),
                 new LinearLayout.LayoutParams(0, dp(100), 1));
         rowTwo.addView(space(9), new LinearLayout.LayoutParams(dp(9), 1));
-        rowTwo.addView(toolCard("رمز الاتصال", "إدخال رابط الاقتران", "⌁", this::showInviteEntry),
+        rowTwo.addView(toolCard("اتصال يدوي", "استخدم رمز الاقتران", "⌁", this::showInviteEntry),
                 new LinearLayout.LayoutParams(0, dp(100), 1));
         page.addView(rowTwo, params(-1, -2, 0, 0, 0, 14));
 
@@ -480,17 +480,12 @@ public final class HomeActivity extends Activity {
         address.setGravity(Gravity.CENTER);
         address.setPadding(0, dp(12), 0, dp(3));
         content.addView(address);
-        TextView hint = text("يمكنك نسخ رمز الاقتران وإرساله للجهاز الآخر.", 11, MUTED, false);
+        TextView hint = text("افتح الكاميرا في الجهاز الآخر وامسح الرمز للاتصال.", 11, MUTED, false);
         hint.setGravity(Gravity.CENTER);
         content.addView(hint);
         AlertDialog dialog = new AlertDialog.Builder(this).setView(content)
                 .setNegativeButton("إيقاف الاستقبال", (d, w) -> TransferForegroundService.stop(this))
-                .setPositiveButton("نسخ الرمز", (d, w) -> {
-                    android.content.ClipboardManager clipboard =
-                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                    clipboard.setPrimaryClip(ClipData.newPlainText("AboAdam Share invite", invite));
-                    toast("تم نسخ رمز الاقتران");
-                }).create();
+                .setPositiveButton("تم", null).create();
         dialog.show();
         dialog.getWindow().setBackgroundDrawable(round(SURFACE, 22, SURFACE));
     }
@@ -643,18 +638,11 @@ public final class HomeActivity extends Activity {
         address.setPadding(0, dp(12), 0, dp(4));
         box.addView(address);
         AlertDialog dialog = new AlertDialog.Builder(this).setView(box)
-                .setPositiveButton("نسخ الرابط", null)
+                .setPositiveButton("إخفاء", null)
                 .setNegativeButton("إيقاف المشاركة", (d, w) -> {
                     if (webShareServer != null) { webShareServer.close(); webShareServer = null; }
                     toast("تم إيقاف مشاركة الويب");
                 }).setCancelable(false).create();
-        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-                .setOnClickListener(v -> {
-                    android.content.ClipboardManager clipboard =
-                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                    clipboard.setPrimaryClip(ClipData.newPlainText("AboAdam Share", url));
-                    toast("تم نسخ رابط المشاركة");
-                }));
         dialog.show();
     }
 
