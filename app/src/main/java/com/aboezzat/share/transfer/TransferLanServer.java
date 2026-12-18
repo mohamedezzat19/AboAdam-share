@@ -1,6 +1,11 @@
 package com.aboezzat.share.transfer;
 
 import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -47,6 +52,7 @@ public final class TransferLanServer implements AutoCloseable {
     private static final int MAX_HEADER_BYTES = 16 * 1024;
     private static final int MAX_MANIFEST_BYTES = 64 * 1024;
     private static final int MAX_ENCRYPTED_CHUNK_BYTES = TransferProtocol.CHUNK_SIZE_BYTES + 64;
+    private final Context context;
     private final File privateRoot;
     private final Listener listener;
     private final AtomicBoolean running = new AtomicBoolean(false);
@@ -65,6 +71,7 @@ public final class TransferLanServer implements AutoCloseable {
 
     public TransferLanServer(Context context, Listener listener) {
         if (context == null) throw new IllegalArgumentException("Context is required");
+        this.context = context.getApplicationContext();
         this.privateRoot = new File(context.getFilesDir(), "received-transfers");
         this.listener = listener;
     }
@@ -359,28 +366,63 @@ public final class TransferLanServer implements AutoCloseable {
         return value.toString();
     }
 
-    private static String findPrivateWifiIpv4() {
+    private String findPrivateWifiIpv4() {
+        // Use Android's actual Wi-Fi/Ethernet network properties instead of
+        // assuming a vendor-specific interface name such as wlan0 or ap0.
+        try {
+            ConnectivityManager manager = (ConnectivityManager)
+                    context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (manager != null) {
+                Network[] networks = manager.getAllNetworks();
+                for (int pass = 0; pass < 2; pass++) {
+                    for (Network network : networks) {
+                        NetworkCapabilities caps = manager.getNetworkCapabilities(network);
+                        if (caps == null || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue;
+                        boolean preferred = pass == 0
+                                ? caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                                : caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
+                        if (!preferred) continue;
+                        LinkProperties links = manager.getLinkProperties(network);
+                        if (links == null) continue;
+                        for (LinkAddress link : links.getLinkAddresses()) {
+                            InetAddress address = link.getAddress();
+                            if (address instanceof Inet4Address && isPrivateIpv4(address)) {
+                                return address.getHostAddress();
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) { }
+
+        // Compatibility fallback for vendor hotspot implementations.
         try {
             Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
             while (interfaces != null && interfaces.hasMoreElements()) {
                 NetworkInterface network = interfaces.nextElement();
                 if (!network.isUp() || network.isLoopback() || network.isVirtual()) continue;
                 String name = network.getName() == null ? "" : network.getName().toLowerCase(Locale.ROOT);
-                boolean wifi = name.contains("wlan") || name.contains("wifi")
-                        || name.contains("swlan") || name.equals("ap0");
-                if (!wifi) continue;
+                if (name.contains("tun") || name.contains("vpn") || name.contains("ppp")
+                        || name.contains("wg") || name.contains("rmnet") || name.contains("ccmni")) continue;
                 Enumeration<InetAddress> addresses = network.getInetAddresses();
                 while (addresses.hasMoreElements()) {
                     InetAddress address = addresses.nextElement();
-                    if (!(address instanceof Inet4Address) || address.isLoopbackAddress()
-                            || address.isLinkLocalAddress()) continue;
-                    String ip = address.getHostAddress();
-                    if (ip != null && (ip.startsWith("10.") || ip.startsWith("192.168.")
-                            || ip.matches("172\\.(1[6-9]|2[0-9]|3[0-1])\\..*"))) return ip;
+                    if (address instanceof Inet4Address && isPrivateIpv4(address)) {
+                        return address.getHostAddress();
+                    }
                 }
             }
         } catch (Exception ignored) { }
         return null;
+    }
+
+    private static boolean isPrivateIpv4(InetAddress address) {
+        if (address == null || address.isAnyLocalAddress() || address.isLoopbackAddress()
+                || address.isLinkLocalAddress()) return false;
+        byte[] b = address.getAddress();
+        int first = b[0] & 0xff, second = b[1] & 0xff;
+        return first == 10 || (first == 192 && second == 168)
+                || (first == 172 && second >= 16 && second <= 31);
     }
 
     @Override public synchronized void close() {
