@@ -212,17 +212,46 @@ public final class HomeActivity extends Activity {
         page.addView(text("سريع • آمن • بدون إنترنت محليًا", 13, MUTED, false),
                 params(-1, -2, 0, 0, 0, 18));
 
-        // Primary actions — blue Send and green Receive cards.
+        // SHAREit-inspired Local & Share strip: Local, Send, Receive.
+        page.addView(sectionTitle("محلي ومشاركة", "اختصارات أساسية واضحة في صف واحد"), params(-1, -2, 0, 0, 0, 2));
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.CENTER_VERTICAL);
-        actions.addView(actionCard("إرسال", "صور وفيديو وملفات وتطبيقات", R.drawable.ic_share_send,
-                new int[]{Color.rgb(39, 119, 235), Color.rgb(29, 91, 201)}, this::openFilePicker),
-                new LinearLayout.LayoutParams(0, dp(158), 1));        actions.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
-        actions.addView(actionCard("استقبال", "استقبل من الأجهزة القريبة", R.drawable.ic_share_download,
-                new int[]{Color.rgb(24, 151, 119), Color.rgb(17, 113, 91)}, this::startReceiver),
-                new LinearLayout.LayoutParams(0, dp(158), 1));
-        page.addView(actions, params(-1, -2, 0, 0, 0, 16));
+        actions.addView(featureTile("محلي", "▣", this::showFileCategories),
+                new LinearLayout.LayoutParams(0, dp(94), 1));
+        actions.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
+        actions.addView(featureTile("إرسال", "↗", this::openFilePicker),
+                new LinearLayout.LayoutParams(0, dp(94), 1));
+        actions.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
+        actions.addView(featureTile("استقبال", "↓", this::startReceiver),
+                new LinearLayout.LayoutParams(0, dp(94), 1));
+        page.addView(actions, params(-1, -2, 0, 0, 0, 18));
+
+        page.addView(sectionTitle("اختر نوع الملف", "حدد الصور أو الفيديو أو الموسيقى أو المستندات مباشرة"),
+                params(-1, -2, 0, 0, 0, 4));
+        LinearLayout categories1 = new LinearLayout(this);
+        categories1.setOrientation(LinearLayout.HORIZONTAL);
+        categories1.addView(featureTile("الصور", "▧", () -> openFilePickerForType("image/*")),
+                new LinearLayout.LayoutParams(0, dp(86), 1));
+        categories1.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
+        categories1.addView(featureTile("الفيديو", "▶", () -> openFilePickerForType("video/*")),
+                new LinearLayout.LayoutParams(0, dp(86), 1));
+        categories1.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
+        categories1.addView(featureTile("الموسيقى", "♫", () -> openFilePickerForType("audio/*")),
+                new LinearLayout.LayoutParams(0, dp(86), 1));
+        page.addView(categories1, params(-1, -2, 0, 0, 0, 8));
+
+        LinearLayout categories2 = new LinearLayout(this);
+        categories2.setOrientation(LinearLayout.HORIZONTAL);
+        categories2.addView(featureTile("المستندات", "▤", () -> openFilePickerForType("application/*")),
+                new LinearLayout.LayoutParams(0, dp(86), 1));
+        categories2.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
+        categories2.addView(featureTile("التطبيقات", "▦", this::showInstalledApps),
+                new LinearLayout.LayoutParams(0, dp(86), 1));
+        categories2.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
+        categories2.addView(featureTile("المجلدات", "▣", this::openFolderPicker),
+                new LinearLayout.LayoutParams(0, dp(86), 1));
+        page.addView(categories2, params(-1, -2, 0, 0, 0, 18));
 
         // Keep the home screen focused: only primary actions and one clear status panel.
         LinearLayout status = new LinearLayout(this);
@@ -235,7 +264,7 @@ public final class HomeActivity extends Activity {
         status.addView(connectionText);
         page.addView(status, params(-1, -2, 0, 0, 0, 22));
 
-        TextView note = text("اختر إرسال لتحديد الملفات، أو استقبال لبدء استقبالها على هذا الجهاز. بقية الأدوات موجودة في شريط التنقل بالأسفل.", 12, MUTED, false);
+        TextView note = text("اختر نوع الملف مباشرة، أو ابدأ الإرسال والاستقبال من الاختصارات. سجل النقل والأدوات الإضافية في المزيد.", 12, MUTED, false);
         note.setGravity(Gravity.CENTER);
         note.setPadding(dp(12), dp(8), dp(12), dp(8));
         page.addView(note, params(-1, -2, 0, 0, 0, 10));
@@ -268,6 +297,30 @@ public final class HomeActivity extends Activity {
         card.setOnClickListener(v -> action.run());
         card.setOnFocusChangeListener((v, focused) -> v.setAlpha(focused ? 0.88f : 1f));
         return card;
+    }
+
+    private View featureTile(String title, String glyph, Runnable action) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER);
+        tile.setPadding(dp(5), dp(9), dp(5), dp(7));
+        tile.setBackground(round(SURFACE_2, 16, Color.rgb(43, 62, 91)));
+        tile.setFocusable(true);
+        tile.setClickable(true);
+        TextView icon = text(glyph, 25, CYAN, true);
+        icon.setGravity(Gravity.CENTER);
+        tile.addView(icon, new LinearLayout.LayoutParams(-1, dp(38)));
+        TextView label = text(title, 11, TEXT, true);
+        label.setGravity(Gravity.CENTER);
+        tile.addView(label);
+        tile.setContentDescription(title);
+        tile.setOnClickListener(v -> action.run());
+        tile.setOnFocusChangeListener((v, focused) -> {
+            tile.setBackground(round(focused ? SURFACE : SURFACE_2, 16,
+                    focused ? CYAN : Color.rgb(43, 62, 91)));
+            tile.setAlpha(focused ? 0.88f : 1f);
+        });
+        return tile;
     }
 
     private View shortcutCard(String title, int iconRes, Runnable action) {
@@ -331,8 +384,9 @@ public final class HomeActivity extends Activity {
         nav.setPadding(dp(8), dp(7), dp(8), dp(7));
         nav.setBackground(round(SURFACE, 0, Color.rgb(42, 57, 83)));
         nav.addView(navItem("الرئيسية", R.drawable.ic_share_nav_home, () -> scroll.smoothScrollTo(0, 0)), new LinearLayout.LayoutParams(0, -1, 1));
+        nav.addView(navItem("إرسال", R.drawable.ic_share_send, this::openFilePicker), new LinearLayout.LayoutParams(0, -1, 1));
+        nav.addView(navItem("استقبال", R.drawable.ic_share_download, this::startReceiver), new LinearLayout.LayoutParams(0, -1, 1));
         nav.addView(navItem("الملفات", R.drawable.ic_share_nav_files, this::showFileCategories), new LinearLayout.LayoutParams(0, -1, 1));
-        nav.addView(navItem("الأجهزة", R.drawable.ic_share_nav_devices, this::showDevicesMenu), new LinearLayout.LayoutParams(0, -1, 1));
         nav.addView(navItem("المزيد", R.drawable.ic_share_nav_more, this::showMoreMenu), new LinearLayout.LayoutParams(0, -1, 1));
         return nav;
     }
