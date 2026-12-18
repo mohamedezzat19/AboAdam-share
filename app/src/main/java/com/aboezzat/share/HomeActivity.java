@@ -217,8 +217,7 @@ public final class HomeActivity extends Activity {
         actions.setGravity(Gravity.CENTER_VERTICAL);
         actions.addView(actionCard("إرسال", "صور وفيديو وملفات وتطبيقات", R.drawable.ic_share_send,
                 new int[]{Color.rgb(39, 119, 235), Color.rgb(29, 91, 201)}, this::openFilePicker),
-                new LinearLayout.LayoutParams(0, dp(158), 1));
-        actions.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
+                new LinearLayout.LayoutParams(0, dp(158), 1));        actions.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
         actions.addView(actionCard("استقبال", "استقبل من الأجهزة القريبة", R.drawable.ic_share_download,
                 new int[]{Color.rgb(24, 151, 119), Color.rgb(17, 113, 91)}, this::startReceiver),
                 new LinearLayout.LayoutParams(0, dp(158), 1));
@@ -356,27 +355,33 @@ public final class HomeActivity extends Activity {
         nav.setGravity(Gravity.CENTER);
         nav.setPadding(dp(8), dp(7), dp(8), dp(7));
         nav.setBackground(round(SURFACE, 0, Color.rgb(42, 57, 83)));
-        nav.addView(navItem("الرئيسية", "⌂", () -> scroll.smoothScrollTo(0, 0)), new LinearLayout.LayoutParams(0, -1, 1));
-        nav.addView(navItem("الملفات", "▤", this::showFileCategories), new LinearLayout.LayoutParams(0, -1, 1));
-        nav.addView(navItem("الأجهزة", "⌁", this::showDevicesMenu), new LinearLayout.LayoutParams(0, -1, 1));
-        nav.addView(navItem("المزيد", "⋯", this::showMoreMenu), new LinearLayout.LayoutParams(0, -1, 1));
+        nav.addView(navItem("الرئيسية", R.drawable.ic_share_nav_home, () -> scroll.smoothScrollTo(0, 0)), new LinearLayout.LayoutParams(0, -1, 1));
+        nav.addView(navItem("الملفات", R.drawable.ic_share_nav_files, this::showFileCategories), new LinearLayout.LayoutParams(0, -1, 1));
+        nav.addView(navItem("الأجهزة", R.drawable.ic_share_nav_devices, this::showDevicesMenu), new LinearLayout.LayoutParams(0, -1, 1));
+        nav.addView(navItem("المزيد", R.drawable.ic_share_nav_more, this::showMoreMenu), new LinearLayout.LayoutParams(0, -1, 1));
         return nav;
     }
 
-    private View navItem(String label, String glyph, Runnable action) {
+    private View navItem(String label, int iconRes, Runnable action) {
         LinearLayout item = new LinearLayout(this);
         item.setOrientation(LinearLayout.VERTICAL);
         item.setGravity(Gravity.CENTER);
         item.setFocusable(true);
         item.setClickable(true);
-        TextView icon = text(glyph, 21, CYAN, true);
-        icon.setGravity(Gravity.CENTER);
-        item.addView(icon);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(iconRes);
+        icon.setColorFilter(CYAN);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        item.addView(icon, new LinearLayout.LayoutParams(dp(23), dp(23)));
         TextView title = text(label, 10, MUTED, true);
         title.setGravity(Gravity.CENTER);
         item.addView(title);
+        item.setContentDescription(label);
         item.setOnClickListener(v -> action.run());
-        item.setOnFocusChangeListener((v, focused) -> v.setAlpha(focused ? 0.72f : 1f));
+        item.setOnFocusChangeListener((v, focused) -> {
+            v.setAlpha(focused ? 0.78f : 1f);
+            title.setTextColor(focused ? TEXT : MUTED);
+        });
         return item;
     }
 
@@ -437,8 +442,7 @@ public final class HomeActivity extends Activity {
             // Android permits foreground-service startup even if notification display is declined.
             setConnection("جارٍ تجهيز الاستقبال…", true);
             TransferForegroundService.start(this);
-        }
-    }
+        }    }
 
     private void refreshReceiverState() {
         SharedPreferences prefs = getSharedPreferences("transfer_service_state", MODE_PRIVATE);
@@ -697,8 +701,7 @@ public final class HomeActivity extends Activity {
         if (requestCode != PICK_FILES) return;
         selectedUris.clear();
         selectedNames.clear();
-        if (data.getClipData() != null) {
-            ClipData clip = data.getClipData();
+        if (data.getClipData() != null) {            ClipData clip = data.getClipData();
             for (int i = 0; i < clip.getItemCount(); i++) addSelectedUri(clip.getItemAt(i).getUri(), data);
         } else if (data.getData() != null) addSelectedUri(data.getData(), data);
         if (selectedUris.isEmpty()) return;
