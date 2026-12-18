@@ -159,11 +159,12 @@ final class SocialMediaDownloadFlow {
     }
 
     private static void showFailure(Activity activity, String pageUrl, String reason) {
+        DownloadDiagnostics.recordExtraction(activity, pageUrl, reason);
         new AlertDialog.Builder(activity).setTitle("تعذر استخراج الفيديو")
                 .setMessage((reason == null ? "لم يتم العثور على رابط وسائط مباشر." : reason)
-                        + "\\nقد تتطلب الصفحة تسجيل الدخول أو قد تكون محمية.")
+                        + "\\nتم حفظ تقرير تشخيص يتضمن الرابط والجهاز والشبكة ومرحلة الفشل.")
                 .setPositiveButton("إعادة المحاولة", (d, w) -> start(activity, pageUrl))
-                .setNeutralButton("إدارة التنزيلات", (d, w) -> DownloadManagerDialog.show(activity, "all", pageUrl))
+                .setNeutralButton("نسخ / مشاركة التقرير", (d, w) -> DownloadDiagnostics.showLatest(activity))
                 .setNegativeButton("إغلاق", null).show();
     }
 
