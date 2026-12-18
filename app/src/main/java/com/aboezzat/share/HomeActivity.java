@@ -505,8 +505,18 @@ public final class HomeActivity extends Activity {
         } else if (requestCode == REQUEST_MEDIA_PERMISSIONS) {
             String kind = pendingMediaKind;
             pendingMediaKind = "";
-            if (kind != null && !kind.isEmpty()) showMediaLibrary(kind);
-            else toast("لم يتم منح صلاحية عرض الملفات");
+            boolean granted = false;
+            if (kind != null) {
+                String permission = "image".equals(kind) ? Manifest.permission.READ_MEDIA_IMAGES
+                        : "video".equals(kind) ? Manifest.permission.READ_MEDIA_VIDEO
+                        : "audio".equals(kind) ? Manifest.permission.READ_MEDIA_AUDIO
+                        : Manifest.permission.READ_EXTERNAL_STORAGE;
+                granted = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+                        || (Build.VERSION.SDK_INT >= 34 && checkSelfPermission(
+                        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED") == PackageManager.PERMISSION_GRANTED);
+            }
+            if (granted && kind != null && !kind.isEmpty()) showMediaLibrary(kind);
+            else toast("لازم تسمح بالوصول للملفات علشان نعرضها");
         }
     }
 
@@ -822,7 +832,10 @@ public final class HomeActivity extends Activity {
             String permission = "image".equals(kind) ? Manifest.permission.READ_MEDIA_IMAGES
                     : "video".equals(kind) ? Manifest.permission.READ_MEDIA_VIDEO
                     : "audio".equals(kind) ? Manifest.permission.READ_MEDIA_AUDIO : null;
-            if (permission != null && checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+            boolean partialVisualAccess = Build.VERSION.SDK_INT >= 34
+                    && checkSelfPermission("android.permission.READ_MEDIA_VISUAL_USER_SELECTED") == PackageManager.PERMISSION_GRANTED;
+            if (permission != null && checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
+                    && !partialVisualAccess) {
                 ArrayList<String> requested = new ArrayList<>();
                 requested.add(permission);
                 if (Build.VERSION.SDK_INT >= 34)
