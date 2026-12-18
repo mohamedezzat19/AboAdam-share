@@ -216,7 +216,6 @@ public final class HomeActivity extends Activity {
     }
 
     private void buildShareHome() {
-        // Header — matching the approved AboAdam Share home concept.
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setOrientation(LinearLayout.HORIZONTAL);
@@ -225,12 +224,13 @@ public final class HomeActivity extends Activity {
         logo.setImageResource(R.drawable.ic_share_send);
         logo.setPadding(dp(10), dp(10), dp(10), dp(10));
         logo.setBackground(roundGradient(new int[]{Color.rgb(40, 120, 240), Color.rgb(31, 93, 210)}, 14));
-        top.addView(logo, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        top.addView(logo, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
         LinearLayout brand = new LinearLayout(this);
         brand.setOrientation(LinearLayout.VERTICAL);
         brand.setPadding(dp(10), 0, 0, 0);
         brand.addView(text("AboAdam Share", 19, TEXT, true));
+        brand.addView(text("مشاركة ملفاتك وإدارتها بسهولة", 11, MUTED, false));
         top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
 
         ImageView settings = new ImageView(this);
@@ -241,71 +241,49 @@ public final class HomeActivity extends Activity {
         settings.setContentDescription("الإعدادات");
         settings.setOnClickListener(v -> showSettingsMenu());
         top.addView(settings, new LinearLayout.LayoutParams(dp(42), dp(42)));
-        page.addView(top, params(-1, -2, 0, 0, 0, 25));
+        page.addView(top, params(-1, -2, 0, 0, 0, 18));
 
-        TextView headline = text("انقل ملفاتك بسهولة", 27, TEXT, true);
-        page.addView(headline, params(-1, -2, 0, 0, 0, 5));
-        page.addView(text("سريع • آمن • بدون إنترنت محليًا", 13, MUTED, false),
-                params(-1, -2, 0, 0, 0, 18));
+        page.addView(text("مشاركة سريعة", 24, TEXT, true),
+                params(-1, -2, 0, 0, 0, 3));
+        page.addView(text("اختر الإرسال أو الاستقبال، وباقي الأدوات مرتبة داخل قوائم متفرعة.",
+                12, MUTED, false), params(-1, -2, 0, 0, 0, 14));
 
-        // SHAREit-inspired Local & Share strip: Local, Send, Receive.
-        page.addView(sectionTitle("محلي ومشاركة", "اختصارات أساسية واضحة في صف واحد"), params(-1, -2, 0, 0, 0, 2));
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setGravity(Gravity.CENTER_VERTICAL);
-        actions.addView(featureTile("محلي", R.drawable.ic_share_local, this::showFileCategories),
-                new LinearLayout.LayoutParams(0, dp(94), 1));
-        actions.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        actions.addView(featureTile("إرسال", R.drawable.ic_share_send, this::openFilePicker),
-                new LinearLayout.LayoutParams(0, dp(94), 1));
-        actions.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        actions.addView(featureTile("استقبال", R.drawable.ic_share_download, this::startReceiver),
-                new LinearLayout.LayoutParams(0, dp(94), 1));
-        page.addView(actions, params(-1, -2, 0, 0, 0, 18));
+        LinearLayout primary = new LinearLayout(this);
+        primary.setOrientation(LinearLayout.HORIZONTAL);
+        primary.setGravity(Gravity.CENTER_VERTICAL);
+        primary.addView(featureTile("إرسال ملفات", R.drawable.ic_share_send, this::openFilePicker),
+                new LinearLayout.LayoutParams(0, dp(96), 1));
+        primary.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
+        primary.addView(featureTile("استقبال", R.drawable.ic_share_download, this::startReceiver),
+                new LinearLayout.LayoutParams(0, dp(96), 1));
+        page.addView(primary, params(-1, -2, 0, 0, 0, 14));
 
-        page.addView(sectionTitle("اختر نوع الملف", "حدد الصور أو الفيديو أو الموسيقى أو المستندات مباشرة"),
-                params(-1, -2, 0, 0, 0, 4));
-        LinearLayout categories1 = new LinearLayout(this);
-        categories1.setOrientation(LinearLayout.HORIZONTAL);
-        categories1.addView(featureTile("الصور", R.drawable.ic_share_photos, () -> showMediaLibrary("image")),
-                new LinearLayout.LayoutParams(0, dp(86), 1));
-        categories1.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        categories1.addView(featureTile("الفيديو", R.drawable.ic_share_video, () -> showMediaLibrary("video")),
-                new LinearLayout.LayoutParams(0, dp(86), 1));
-        categories1.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        categories1.addView(featureTile("الموسيقى", R.drawable.ic_share_music, () -> showMediaLibrary("audio")),
-                new LinearLayout.LayoutParams(0, dp(86), 1));
-        page.addView(categories1, params(-1, -2, 0, 0, 0, 8));
+        page.addView(treeSection("تصفح واختيار الملفات",
+                "افتح القسم المطلوب بدل عرض كل التصنيفات على الصفحة",
+                new String[]{"كل الملفات", "الصور", "الفيديو", "الموسيقى والصوت", "المستندات", "التطبيقات", "المجلدات"},
+                new int[]{R.drawable.ic_share_local, R.drawable.ic_share_photos, R.drawable.ic_share_video,
+                        R.drawable.ic_share_music, R.drawable.ic_share_documents, R.drawable.ic_share_apps,
+                        R.drawable.ic_share_folders},
+                new Runnable[]{this::openFilePicker, () -> showMediaLibrary("image"),
+                        () -> showMediaLibrary("video"), () -> showMediaLibrary("audio"),
+                        () -> showMediaLibrary("document"), this::showInstalledApps, this::openFolderPicker}),
+                params(-1, -2, 0, 0, 0, 9));
 
-        LinearLayout categories2 = new LinearLayout(this);
-        categories2.setOrientation(LinearLayout.HORIZONTAL);
-        categories2.addView(featureTile("المستندات", R.drawable.ic_share_documents, () -> showMediaLibrary("document")),
-                new LinearLayout.LayoutParams(0, dp(86), 1));
-        categories2.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        categories2.addView(featureTile("التطبيقات", R.drawable.ic_share_apps, this::showInstalledApps),
-                new LinearLayout.LayoutParams(0, dp(86), 1));
-        categories2.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        categories2.addView(featureTile("المجلدات", R.drawable.ic_share_folders, this::openFolderPicker),
-                new LinearLayout.LayoutParams(0, dp(86), 1));
-        page.addView(categories2, params(-1, -2, 0, 0, 0, 18));
+        page.addView(treeSection("الملفات والسجل",
+                "الوصول للملفات المستلمة وسجل عمليات النقل",
+                new String[]{"الملفات المستلمة", "سجل النقل"},
+                new int[]{R.drawable.ic_share_folders, R.drawable.ic_share_history},
+                new Runnable[]{this::showReceivedFolder, this::showHistoryInfo}),
+                params(-1, -2, 0, 0, 0, 9));
 
-        // Keep the home screen focused: only primary actions and one clear status panel.
         LinearLayout status = new LinearLayout(this);
         status.setGravity(Gravity.CENTER_VERTICAL);
-        status.setPadding(dp(16), dp(15), dp(16), dp(15));
-        status.setBackground(round(SURFACE_2, 18, Color.rgb(43, 62, 91)));
-        TextView dot = text("●", 12, GREEN, true);
-        status.addView(dot);
-        connectionText = text("  الأجهزة القريبة • الاستقبال متوقف", 13, MUTED, true);
+        status.setPadding(dp(14), dp(12), dp(14), dp(12));
+        status.setBackground(round(SURFACE_2, 16, Color.rgb(43, 62, 91)));
+        status.addView(text("●", 12, GREEN, true));
+        connectionText = text("  الاستقبال متوقف • جاهز للمشاركة", 12, MUTED, true);
         status.addView(connectionText);
-        page.addView(status, params(-1, -2, 0, 0, 0, 22));
-
-        TextView note = text("اختر نوع الملف مباشرة، أو ابدأ الإرسال والاستقبال من الاختصارات. سجل النقل والأدوات الإضافية في المزيد.", 12, MUTED, false);
-        note.setGravity(Gravity.CENTER);
-        note.setPadding(dp(12), dp(8), dp(12), dp(8));
-        page.addView(note, params(-1, -2, 0, 0, 0, 10));
-
-
+        page.addView(status, params(-1, -2, 0, 0, 0, 10));
     }
 
     private void buildDownloaderHome() {
@@ -364,10 +342,6 @@ public final class HomeActivity extends Activity {
         page.addView(actionCard("سجل التنزيلات", "التقدم والملفات المكتملة وإدارة التنزيل", 
                 R.drawable.ic_share_download, new int[]{Color.rgb(34, 105, 160), Color.rgb(25, 66, 118)},
                 () -> DownloadManagerDialog.show(this, "all", "")),
-                new LinearLayout.LayoutParams(-1, dp(118)));
-        page.addView(actionCard("تنزيل ملف مباشر", "تنزيل رابط MP4 أو MP3 أو أي ملف مباشر",
-                R.drawable.ic_share_video, new int[]{Color.rgb(30, 128, 113), Color.rgb(24, 82, 88)},
-                () -> showDownloadCenter()),
                 new LinearLayout.LayoutParams(-1, dp(118)));
         page.addView(text("للتنزيل من منصات التواصل: افتح الفيديو ثم مشاركة ← AboAdam Share. ستظهر خيارات الفيديو والصوت والجودات التي يوفرها المصدر.",
                 12, MUTED, false), params(-1, -2, 0, 0, 0, 18));
@@ -523,6 +497,76 @@ public final class HomeActivity extends Activity {
             title.setTextColor(focused ? TEXT : MUTED);
         });
         return item;
+    }
+
+    private View treeSection(String title, String subtitle, String[] labels,
+                              int[] icons, Runnable[] actions) {
+        LinearLayout section = new LinearLayout(this);
+        section.setOrientation(LinearLayout.VERTICAL);
+        section.setBackground(round(SURFACE_2, 16, Color.rgb(48, 67, 96)));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(13), dp(11), dp(13), dp(11));
+
+        ImageView leading = new ImageView(this);
+        leading.setImageResource(R.drawable.ic_share_nav_files);
+        leading.setColorFilter(CYAN);
+        header.addView(leading, new LinearLayout.LayoutParams(dp(25), dp(25)));
+
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.setPadding(dp(10), 0, dp(6), 0);
+        titles.addView(text(title, 14, TEXT, true));
+        titles.addView(text(subtitle, 10, MUTED, false));
+        header.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
+
+        TextView arrow = text("⌄", 22, CYAN, true);
+        header.addView(arrow, new LinearLayout.LayoutParams(dp(28), -2));
+        section.addView(header);
+
+        LinearLayout children = new LinearLayout(this);
+        children.setOrientation(LinearLayout.VERTICAL);
+        children.setVisibility(View.GONE);
+        children.setPadding(dp(10), 0, dp(10), dp(8));
+        int count = Math.min(labels.length, Math.min(icons.length, actions.length));
+        for (int i = 0; i < count; i++) {
+            final Runnable action = actions[i];
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.HORIZONTAL);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setPadding(dp(12), dp(9), dp(12), dp(9));
+            item.setBackground(round(SURFACE, 11, Color.rgb(54, 73, 101)));
+
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(icons[i]);
+            icon.setColorFilter(CYAN);
+            item.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
+
+            TextView label = text(labels[i], 12, TEXT, true);
+            label.setPadding(dp(10), 0, 0, 0);
+            item.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+            item.addView(text("‹", 18, MUTED, true));
+
+            LinearLayout.LayoutParams rowParams = params(-1, dp(44), 0, 0, 0, 5);
+            children.addView(item, rowParams);
+            item.setFocusable(true);
+            item.setClickable(true);
+            item.setOnClickListener(v -> action.run());
+            item.setOnFocusChangeListener((v, focused) ->
+                    item.setBackground(round(focused ? SURFACE_2 : SURFACE, 11,
+                            focused ? CYAN : Color.rgb(54, 73, 101))));
+        }
+        section.addView(children);
+        header.setFocusable(true);
+        header.setClickable(true);
+        header.setOnClickListener(v -> {
+            boolean opening = children.getVisibility() != View.VISIBLE;
+            children.setVisibility(opening ? View.VISIBLE : View.GONE);
+            arrow.setText(opening ? "⌃" : "⌄");
+        });
+        return section;
     }
 
     private void showFileCategories() {
