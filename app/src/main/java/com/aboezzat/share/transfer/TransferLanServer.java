@@ -486,24 +486,15 @@ public final class TransferLanServer implements AutoCloseable {
             ConnectivityManager manager = (ConnectivityManager)
                     context.getSystemService(Context.CONNECTIVITY_SERVICE);
             if (manager != null) {
+                // Prefer the active default LAN route. Enumerating every network first
+                // can select a stale Wi-Fi/VPN address that the sender cannot reach.
+                Network active = manager.getActiveNetwork();
+                String activeAddress = privateAddressForNetwork(manager, active);
+                if (activeAddress != null) return activeAddress;
                 Network[] networks = manager.getAllNetworks();
-                for (int pass = 0; pass < 2; pass++) {
-                    for (Network network : networks) {
-                        NetworkCapabilities caps = manager.getNetworkCapabilities(network);
-                        if (caps == null || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue;
-                        boolean preferred = pass == 0
-                                ? caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-                                : caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
-                        if (!preferred) continue;
-                        LinkProperties links = manager.getLinkProperties(network);
-                        if (links == null) continue;
-                        for (LinkAddress link : links.getLinkAddresses()) {
-                            InetAddress address = link.getAddress();
-                            if (address instanceof Inet4Address && isPrivateIpv4(address)) {
-                                return address.getHostAddress();
-                            }
-                        }
-                    }
+                for (Network network : networks) {
+                    String candidate = privateAddressForNetwork(manager, network);
+                    if (candidate != null) return candidate;
                 }
             }
         } catch (Exception ignored) { }
@@ -511,8 +502,11 @@ public final class TransferLanServer implements AutoCloseable {
         // Compatibility fallback for vendor hotspot implementations.
         try {
             Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
-            while (interfaces != null && interfaces.hasMoreElements()) {
-                NetworkInterface network = interfaces.nextElement();
+            java.util.ArrayList<NetworkInterface> candidates = new java.util.ArrayList<>();
+            while (interfaces != null && interfaces.hasMoreElements()) candidates.add(interfaces.nextElement());
+            java.util.Collections.sort(candidates, (a, b) ->
+                    Integer.compare(interfaceRank(a), interfaceRank(b)));
+            for (NetworkInterface network : candidates) {
                 if (!network.isUp() || network.isLoopback() || network.isVirtual()) continue;
                 String name = network.getName() == null ? "" : network.getName().toLowerCase(Locale.ROOT);
                 if (name.contains("tun") || name.contains("vpn") || name.contains("ppp")
@@ -520,13 +514,38 @@ public final class TransferLanServer implements AutoCloseable {
                 Enumeration<InetAddress> addresses = network.getInetAddresses();
                 while (addresses.hasMoreElements()) {
                     InetAddress address = addresses.nextElement();
-                    if (address instanceof Inet4Address && isPrivateIpv4(address)) {
+                    if (address instanceof Inet4Address && isPrivateIpv4(address))
                         return address.getHostAddress();
-                    }
                 }
             }
         } catch (Exception ignored) { }
         return null;
+    }
+
+    private static String privateAddressForNetwork(ConnectivityManager manager, Network network) {
+        if (manager == null || network == null) return null;
+        try {
+            NetworkCapabilities caps = manager.getNetworkCapabilities(network);
+            if (caps == null || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                    || !(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                    || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) return null;
+            LinkProperties links = manager.getLinkProperties(network);
+            if (links == null) return null;
+            for (LinkAddress link : links.getLinkAddresses()) {
+                InetAddress address = link.getAddress();
+                if (address instanceof Inet4Address && isPrivateIpv4(address))
+                    return address.getHostAddress();
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    private static int interfaceRank(NetworkInterface network) {
+        String name = network == null || network.getName() == null
+                ? "" : network.getName().toLowerCase(Locale.ROOT);
+        if (name.contains("wlan") || name.contains("ap") || name.contains("softap")) return 0;
+        if (name.contains("p2p")) return 1;
+        return 2;
     }
 
     private static boolean isPrivateIpv4(InetAddress address) {
