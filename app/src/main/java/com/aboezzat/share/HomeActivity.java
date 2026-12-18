@@ -1356,10 +1356,12 @@ public final class HomeActivity extends Activity {
                 String sharedUrl = SocialMediaDownloadFlow.findUrl(intent.getCharSequenceExtra(Intent.EXTRA_TEXT));
                 if (sharedUrl == null) sharedUrl = SocialMediaDownloadFlow.findUrl(intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT));
                 if (SocialMediaDownloadFlow.isSupportedPage(sharedUrl)) {
+                    switchHomeMode(true);
                     SocialMediaDownloadFlow.start(this, sharedUrl);
                     return;
                 }
                 if (sharedUrl != null) {
+                    switchHomeMode(true);
                     showDirectDownloadForUrl(sharedUrl);
                     return;
                 }
