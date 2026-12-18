@@ -50,6 +50,7 @@ import com.google.zxing.EncodeHintType;
 import com.google.zxing.MultiFormatWriter;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
+import com.google.zxing.integration.android.IntentIntegrator;
 
 import java.util.ArrayList;
 import java.util.Hashtable;
@@ -79,7 +80,6 @@ public final class HomeActivity extends Activity {
     private TextView transferText;
     private ProgressBar transferProgress;
     private TextView selectedText;
-    private EditText inviteInput;
     private final ArrayList<Uri> selectedUris = new ArrayList<>();
     private final ArrayList<String> selectedNames = new ArrayList<>();
     private String activeInvite = "";
@@ -660,6 +660,11 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        IntentIntegrator.IntentResult scan = IntentIntegrator.parseActivityResult(requestCode, resultCode, data);
+        if (scan != null) {
+            if (scan.getContents() != null) handleScannedPairCode(scan.getContents());
+            return;
+        }
         if (resultCode != RESULT_OK || data == null) return;
         if (requestCode == PICK_FOLDER) {
             Uri tree = data.getData();
@@ -747,30 +752,39 @@ public final class HomeActivity extends Activity {
 
     private void showInviteEntry() {
         LinearLayout box = dialogContent();
-        box.addView(text("الاتصال بالجهاز الآخر", 20, TEXT, true));
-        box.addView(text("الصق رمز الاقتران الذي ظهر على جهاز الاستقبال.", 12, MUTED, false));
-        inviteInput = new EditText(this);
-        inviteInput.setTextColor(TEXT);
-        inviteInput.setHintTextColor(MUTED);
-        inviteInput.setHint("aboadamshare://pair?...");
-        if (!activeInvite.isEmpty()) inviteInput.setText(activeInvite);
-        inviteInput.setTextSize(12);
-        inviteInput.setPadding(dp(12), dp(12), dp(12), dp(12));
-        inviteInput.setBackground(round(SURFACE_2, 12, Color.rgb(57, 76, 108)));
-        box.addView(inviteInput, params(-1, dp(110), 0, 0, 0, 10));
-        if (!selectedUris.isEmpty()) {
-            box.addView(text("تم اختيار " + selectedUris.size() + " ملف", 12, CYAN, true));
+        TextView title = text("الاتصال بجهاز قريب", 20, TEXT, true);
+        title.setGravity(Gravity.CENTER);
+        box.addView(title);
+        TextView hint = text(selectedUris.isEmpty()
+                ? "وجّه الكاميرا إلى رمز QR الظاهر على جهاز الاستقبال."
+                : "تم اختيار " + selectedUris.size() + " ملف. امسح رمز QR على جهاز الاستقبال لبدء الإرسال.",
+                13, MUTED, false);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(0, dp(10), 0, dp(14));
+        box.addView(hint);
+        new AlertDialog.Builder(this).setView(box)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("مسح رمز الجهاز", (d, w) -> scanPairQr())
+                .show();
+    }
+
+    private void scanPairQr() {
+        IntentIntegrator scanner = new IntentIntegrator(this);
+        scanner.setDesiredBarcodeFormats(IntentIntegrator.QR_CODE);
+        scanner.setPrompt("امسح رمز AboAdam Share على الجهاز الآخر");
+        scanner.setBeepEnabled(false);
+        scanner.setOrientationLocked(false);
+        scanner.initiateScan();
+    }
+
+    private void handleScannedPairCode(String value) {
+        if (value == null || !value.startsWith("aboadamshare://pair?")) {
+            toast("رمز الاقتران غير صالح");
+            return;
         }
-        new AlertDialog.Builder(this).setView(box).setNegativeButton("إلغاء", (d, w) -> { })
-                .setPositiveButton("اتصال وإرسال", (d, w) -> {
-                    String invite = inviteInput.getText().toString().trim();
-                    if (selectedUris.isEmpty()) {
-                        activeInvite = invite;
-                        openFilePicker();
-                    } else {
-                        beginSend(invite);
-                    }
-                }).show();
+        activeInvite = value;
+        if (selectedUris.isEmpty()) openFilePicker();
+        else beginSend(value);
     }
 
     private void beginSend(String invite) {
