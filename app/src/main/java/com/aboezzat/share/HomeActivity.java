@@ -60,6 +60,10 @@ import com.google.zxing.integration.android.IntentResult;
 import java.util.ArrayList;
 import java.util.Hashtable;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import android.app.DownloadManager;
+import android.os.Environment;
 
 /**
  * New AboAdam Share experience. This screen replaces the legacy browser-first
@@ -82,6 +86,7 @@ public final class HomeActivity extends Activity {
     private static final int GREEN = Color.rgb(49, 211, 151);
 
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService mediaExecutor = Executors.newFixedThreadPool(2);
     private LinearLayout page;
     private TextView connectionText;
     private TextView transferText;
@@ -152,6 +157,7 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onDestroy() {
         if (sender != null) sender.cancel();
+        mediaExecutor.shutdownNow();
         if (webShareServer != null) webShareServer.close();
         super.onDestroy();
     }
@@ -753,9 +759,47 @@ public final class HomeActivity extends Activity {
     }
 
     private void showDownloadCenter() {
-        // Until a dedicated online media extraction engine is integrated, this
-        // section opens the actual received/downloaded files rather than a dead screen.
-        showReceivedFolder();
+        LinearLayout box = dialogContent();
+        TextView intro = text("تنزيل فيديو أو صوت من رابط مباشر", 14, TEXT, true);
+        box.addView(intro);
+        TextView hint = text("الصق رابط ملف وسائط مباشر (MP4 أو MP3 أو أي صيغة يدعمها الجهاز). روابط صفحات المنصات تحتاج محرك استخراج منفصل.", 11, MUTED, false);
+        hint.setPadding(0, dp(8), 0, dp(12));
+        box.addView(hint);
+        EditText url = new EditText(this);
+        url.setSingleLine(true);
+        url.setHint("https://example.com/video.mp4");
+        url.setTextColor(TEXT);
+        url.setHintTextColor(MUTED);
+        url.setInputType(android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        box.addView(url, params(-1, 48, 0, 0, 0, 12));
+        new AlertDialog.Builder(this).setTitle("تنزيل الفيديو والصوت").setView(box)
+                .setNegativeButton("إغلاق", null)
+                .setPositiveButton("بدء التنزيل", (d, w) -> enqueueDirectDownload(url.getText().toString().trim()))
+                .show();
+    }
+
+    private void enqueueDirectDownload(String value) {
+        try {
+            Uri uri = Uri.parse(value);
+            String scheme = uri.getScheme();
+            if (scheme == null || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))
+                    || uri.getHost() == null) throw new IllegalArgumentException();
+            DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            if (manager == null) throw new IllegalStateException("مدير التنزيلات غير متاح");
+            String name = uri.getLastPathSegment();
+            if (name == null || name.trim().isEmpty()) name = "AboAdam-" + System.currentTimeMillis();
+            DownloadManager.Request request = new DownloadManager.Request(uri);
+            request.setTitle(name);
+            request.setDescription("AboAdam Share • تنزيل مباشر");
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            request.setAllowedOverMetered(true);
+            request.setAllowedOverRoaming(true);
+            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
+            manager.enqueue(request);
+            toast("بدأ التنزيل • " + name);
+        } catch (Exception error) {
+            toast("الرابط غير صالح أو ليس رابط ملف مباشر");
+        }
     }
 
     private static final class MediaEntry {
@@ -776,12 +820,11 @@ public final class HomeActivity extends Activity {
             String permission = "image".equals(kind) ? Manifest.permission.READ_MEDIA_IMAGES
                     : "video".equals(kind) ? Manifest.permission.READ_MEDIA_VIDEO
                     : "audio".equals(kind) ? Manifest.permission.READ_MEDIA_AUDIO : null;
-            if (permission != null && checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
-                    && (Build.VERSION.SDK_INT < 34
-                    || checkSelfPermission("android.permission.READ_MEDIA_VISUAL_USER_SELECTED") != PackageManager.PERMISSION_GRANTED)) {
+            if (permission != null && checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
                 ArrayList<String> requested = new ArrayList<>();
                 requested.add(permission);
-                if (Build.VERSION.SDK_INT >= 34) requested.add("android.permission.READ_MEDIA_VISUAL_USER_SELECTED");
+                if (Build.VERSION.SDK_INT >= 34)
+                    requested.add("android.permission.READ_MEDIA_VISUAL_USER_SELECTED");
                 requestPermissions(requested.toArray(new String[0]), REQUEST_MEDIA_PERMISSIONS);
                 return;
             }
@@ -789,80 +832,102 @@ public final class HomeActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE}, REQUEST_MEDIA_PERMISSIONS);
             return;
         }
-        Uri collection;
-        String selection = null;
-        String[] selectionArgs = null;
-        if ("image".equals(kind)) collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
-        else if ("video".equals(kind)) collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
-        else if ("audio".equals(kind)) collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
-        else {
-            collection = MediaStore.Files.getContentUri("external");
-            selection = MediaStore.MediaColumns.MIME_TYPE + " IS NOT NULL AND "
-                    + MediaStore.MediaColumns.MIME_TYPE + " NOT LIKE ? AND "
-                    + MediaStore.MediaColumns.MIME_TYPE + " NOT LIKE ? AND "
-                    + MediaStore.MediaColumns.MIME_TYPE + " NOT LIKE ?";
-            selectionArgs = new String[]{"image/%", "video/%", "audio/%"};
-        }
-        ArrayList<MediaEntry> entries = new ArrayList<>();
-        String[] columns = {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
-                MediaStore.MediaColumns.MIME_TYPE, MediaStore.MediaColumns.SIZE,
-                MediaStore.MediaColumns.DATE_MODIFIED};
-        try (Cursor cursor = getContentResolver().query(collection, columns, selection, selectionArgs,
-                MediaStore.MediaColumns.DATE_MODIFIED + " DESC")) {
-            if (cursor != null) {
-                int idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID);
-                int nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME);
-                int mimeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE);
-                int sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE);
-                int dateCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED);
-                while (cursor.moveToNext()) {
-                    long id = cursor.getLong(idCol);
-                    String name = cursor.getString(nameCol);
-                    String mime = cursor.getString(mimeCol);
-                    long size = cursor.getLong(sizeCol);
-                    long modified = cursor.getLong(dateCol);
-                    if (name == null) continue;
-                    entries.add(new MediaEntry(Uri.withAppendedPath(collection, String.valueOf(id)),
-                            name, mime == null ? "" : mime, size, modified));
-                }
+        final AlertDialog loading = new AlertDialog.Builder(this).setTitle(titleForMediaKind(kind))
+                .setMessage("جارٍ فهرسة الملفات…").setNegativeButton("إلغاء", null).create();
+        loading.show();
+        mediaExecutor.execute(() -> {
+            ArrayList<MediaEntry> entries = new ArrayList<>();
+            Uri collection;
+            String selection = null;
+            String[] selectionArgs = null;
+            if ("image".equals(kind)) collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+            else if ("video".equals(kind)) collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+            else if ("audio".equals(kind)) collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+            else {
+                collection = MediaStore.Files.getContentUri("external");
+                selection = MediaStore.MediaColumns.MIME_TYPE + " IS NOT NULL AND "
+                        + MediaStore.MediaColumns.MIME_TYPE + " NOT LIKE ? AND "
+                        + MediaStore.MediaColumns.MIME_TYPE + " NOT LIKE ? AND "
+                        + MediaStore.MediaColumns.MIME_TYPE + " NOT LIKE ?";
+                selectionArgs = new String[]{"image/%", "video/%", "audio/%"};
             }
-        } catch (Exception error) {
-            toast("تعذّر قراءة ملفات الجهاز: " + error.getMessage());
-            return;
-        }
-        if (entries.isEmpty()) {
-            toast("لا توجد ملفات في هذا القسم");
-            return;
-        }
+            String[] columns = {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
+                    MediaStore.MediaColumns.MIME_TYPE, MediaStore.MediaColumns.SIZE,
+                    MediaStore.MediaColumns.DATE_MODIFIED};
+            try (Cursor cursor = getContentResolver().query(collection, columns, selection, selectionArgs,
+                    MediaStore.MediaColumns.DATE_MODIFIED + " DESC")) {
+                if (cursor != null) {
+                    int idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID);
+                    int nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME);
+                    int mimeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE);
+                    int sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE);
+                    int dateCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED);
+                    while (cursor.moveToNext()) {
+                        String name = cursor.getString(nameCol);
+                        if (name == null) continue;
+                        long id = cursor.getLong(idCol);
+                        entries.add(new MediaEntry(Uri.withAppendedPath(collection, String.valueOf(id)),
+                                name, cursor.getString(mimeCol) == null ? "" : cursor.getString(mimeCol),
+                                cursor.getLong(sizeCol), cursor.getLong(dateCol)));
+                    }
+                }
+            } catch (Exception error) {
+                main.post(() -> {
+                    if (!isFinishing()) loading.dismiss();
+                    toast("تعذّرت قراءة الملفات: " + error.getMessage());
+                });
+                return;
+            }
+            main.post(() -> {
+                if (isFinishing()) return;
+                loading.dismiss();
+                if (entries.isEmpty()) { toast("لا توجد ملفات في هذا القسم"); return; }
+                showMediaLibraryResults(kind, entries);
+            });
+        });
+    }
+
+    private void showMediaLibraryResults(String kind, ArrayList<MediaEntry> entries) {
         final ArrayList<MediaEntry> all = entries;
         final ArrayList<MediaEntry> chosen = new ArrayList<>();
         LinearLayout content = dialogContent();
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        TextView count = text("لم يتم اختيار ملفات", 12, MUTED, true);
+        TextView count = text("0 ملف محدد • الأحدث أولًا", 12, MUTED, true);
         toolbar.addView(count, new LinearLayout.LayoutParams(0, -2, 1));
         Button layoutToggle = new Button(this);
-        layoutToggle.setText("عرض شبكي");
+        layoutToggle.setText("عرض قائمة");
         toolbar.addView(layoutToggle);
         content.addView(toolbar);
-        ScrollView listScroll = new ScrollView(this);
-        listScroll.setFillViewport(true);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
         LinearLayout holder = new LinearLayout(this);
         holder.setOrientation(LinearLayout.VERTICAL);
-        listScroll.addView(holder);
-        content.addView(listScroll, new LinearLayout.LayoutParams(-1, dp(390)));
+        scroll.addView(holder);
+        content.addView(scroll, new LinearLayout.LayoutParams(-1, dp(430)));
         final boolean[] grid = {true};
-        final AlertDialog dialog = new AlertDialog.Builder(this).setTitle(titleForMediaKind(kind))
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(titleForMediaKind(kind))
                 .setView(content).setNegativeButton("إغلاق", null)
                 .setPositiveButton("إرسال المحدد", null).create();
         Runnable render = () -> {
             holder.removeAllViews();
             if (grid[0]) {
+                int widthDp = (int) (getResources().getDisplayMetrics().widthPixels
+                        / getResources().getDisplayMetrics().density);
+                int columns = Math.max(2, Math.min(4, (widthDp - 48) / 108));
                 GridLayout cells = new GridLayout(this);
-                cells.setColumnCount(2);
-                for (MediaEntry entry : all) cells.addView(mediaEntryView(entry, chosen, count, false),
-                        new GridLayout.LayoutParams());
-                holder.addView(cells);
+                cells.setColumnCount(columns);
+                cells.setUseDefaultMargins(false);
+                for (int i = 0; i < all.size(); i++) {
+                    int row = i / columns, col = i % columns;
+                    GridLayout.LayoutParams cellLp = new GridLayout.LayoutParams(
+                            GridLayout.spec(row), GridLayout.spec(col, 1f));
+                    cellLp.width = 0;
+                    cellLp.height = -2;
+                    cellLp.setMargins(dp(3), dp(3), dp(3), dp(3));
+                    cells.addView(mediaEntryView(all.get(i), chosen, count, false), cellLp);
+                }
+                holder.addView(cells, new LinearLayout.LayoutParams(-1, -2));
                 layoutToggle.setText("عرض قائمة");
             } else {
                 for (MediaEntry entry : all) holder.addView(mediaEntryView(entry, chosen, count, true));
@@ -893,44 +958,54 @@ public final class HomeActivity extends Activity {
         LinearLayout item = new LinearLayout(this);
         item.setOrientation(listMode ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         item.setGravity(Gravity.CENTER_VERTICAL);
-        item.setPadding(dp(8), dp(8), dp(8), dp(8));
+        item.setPadding(dp(5), dp(7), dp(5), dp(7));
         item.setBackground(round(SURFACE_2, 12, Color.rgb(48, 68, 98)));
         ImageView thumb = new ImageView(this);
         thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        try {
-            if (Build.VERSION.SDK_INT >= 29 && (entry.mime.startsWith("image/") || entry.mime.startsWith("video/"))) {
-                thumb.setImageBitmap(getContentResolver().loadThumbnail(entry.uri,
-                        new android.util.Size(dp(52), dp(52)), null));
-            } else thumb.setImageResource(entry.mime.startsWith("audio/") ? R.drawable.ic_share_music
-                    : entry.mime.startsWith("image/") ? R.drawable.ic_share_photos
-                    : entry.mime.startsWith("video/") ? R.drawable.ic_share_video : R.drawable.ic_share_documents);
-        } catch (Exception ignored) {
-            thumb.setImageResource(R.drawable.ic_share_documents);
-        }
-        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(dp(52), dp(52));
+        thumb.setImageResource(entry.mime.startsWith("audio/") ? R.drawable.ic_share_music
+                : entry.mime.startsWith("video/") ? R.drawable.ic_share_video
+                : entry.mime.startsWith("image/") ? R.drawable.ic_share_photos : R.drawable.ic_share_documents);
+        thumb.setTag(entry.uri);
+        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(listMode ? dp(54) : dp(46),
+                listMode ? dp(54) : dp(46));
         if (listMode) thumbLp.setMargins(0, 0, dp(10), 0);
         else thumbLp.gravity = Gravity.CENTER_HORIZONTAL;
         item.addView(thumb, thumbLp);
+        if (Build.VERSION.SDK_INT >= 29 && (entry.mime.startsWith("image/") || entry.mime.startsWith("video/"))) {
+            mediaExecutor.execute(() -> {
+                try {
+                    Bitmap bitmap = getContentResolver().loadThumbnail(entry.uri, new android.util.Size(dp(112), dp(112)), null);
+                    main.post(() -> {
+                        if (thumb.getTag() == entry.uri && bitmap != null) thumb.setImageBitmap(bitmap);
+                    });
+                } catch (Exception ignored) { }
+            });
+        }
         LinearLayout details = new LinearLayout(this);
         details.setOrientation(LinearLayout.VERTICAL);
-        TextView name = text(entry.name, 12, TEXT, true);
+        TextView name = text(entry.name, listMode ? 13 : 10, TEXT, true);
         name.setMaxLines(2);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        name.setGravity(listMode ? Gravity.CENTER_VERTICAL : Gravity.CENTER);
         details.addView(name);
-        details.addView(text(human(entry.size) + " • " +
-                android.text.format.DateFormat.format("yyyy/MM/dd", entry.modified * 1000L), 10, MUTED, false));
+        TextView meta = text(human(entry.size) + "\n" +
+                android.text.format.DateFormat.format("yyyy/MM/dd", entry.modified * 1000L), 9, MUTED, false);
+        meta.setGravity(listMode ? Gravity.CENTER_VERTICAL : Gravity.CENTER);
+        details.addView(meta);
         if (listMode) item.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
         else {
             details.setGravity(Gravity.CENTER);
-            details.setPadding(0, dp(5), 0, 0);
-            item.addView(details);
+            details.setPadding(0, dp(4), 0, 0);
+            item.addView(details, new LinearLayout.LayoutParams(-1, -2));
         }
         item.setOnClickListener(v -> {
             if (chosen.contains(entry)) chosen.remove(entry); else chosen.add(entry);
-            item.setBackground(round(chosen.contains(entry) ? Color.rgb(30, 65, 86) : SURFACE_2,
-                    12, chosen.contains(entry) ? CYAN : Color.rgb(48, 68, 98)));
-            count.setText(chosen.size() + " ملف محدد");
+            boolean selected = chosen.contains(entry);
+            item.setBackground(round(selected ? Color.rgb(30, 65, 86) : SURFACE_2,
+                    12, selected ? CYAN : Color.rgb(48, 68, 98)));
+            count.setText(chosen.size() + " ملف محدد • الأحدث أولًا");
         });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(listMode ? -1 : dp(150), -2);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(listMode ? -1 : -2, -2);
         lp.setMargins(dp(3), dp(3), dp(3), dp(3));
         item.setLayoutParams(lp);
         return item;
