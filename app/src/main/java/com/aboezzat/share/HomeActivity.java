@@ -774,20 +774,35 @@ public final class HomeActivity extends Activity {
         LinearLayout box = dialogContent();
         TextView intro = text("تنزيل فيديو أو صوت من الإنترنت", 17, TEXT, true);
         box.addView(intro);
-        TextView hint = text("يدعم حاليًا روابط ملفات الوسائط المباشرة. تنزيل الروابط من صفحات المنصات يتطلب محرك استخراج خاص بكل منصة، ولن نعرضه كأنه مدعوم قبل اكتماله.", 12, MUTED, false);
+        TextView hint = text("شارك رابط الفيديو من التطبيق الأصلي إلى AboAdam Share، أو الصق رابط الصفحة هنا لاستخراج الجودات والصوت.", 12, MUTED, false);
         hint.setPadding(0, dp(8), 0, dp(14));
         box.addView(hint);
         EditText url = new EditText(this);
         url.setSingleLine(true);
-        url.setHint("رابط ملف MP4 أو MP3 أو غيره");
+        url.setHint("رابط صفحة الفيديو أو ملف الوسائط");
         url.setTextColor(TEXT);
         url.setHintTextColor(MUTED);
         url.setInputType(android.text.InputType.TYPE_TEXT_VARIATION_URI);
         box.addView(url, params(-1, 48, 0, 0, 0, 12));
         new AlertDialog.Builder(this).setTitle("قسم التنزيل")
                 .setView(box).setNegativeButton("إغلاق", null)
-                .setPositiveButton("تنزيل", (d, w) -> enqueueDirectDownload(url.getText().toString().trim()))
+                .setPositiveButton("تحليل الرابط", (d, w) -> {
+                    String value = SocialMediaDownloadFlow.findUrl(url.getText());
+                    if (value == null) { toast("الرابط غير صالح"); return; }
+                    if (SocialMediaDownloadFlow.isSupportedPage(value)) SocialMediaDownloadFlow.start(this, value);
+                    else BrowserFileDownloader.start(this, value, "video", "video/mp4", value);
+                })
+                .setNeutralButton("سجل التنزيلات", (d, w) -> DownloadManagerDialog.show(this, "all", ""))
                 .show();
+    }
+
+    private void showDirectDownloadForUrl(String value) {
+        new AlertDialog.Builder(this).setTitle("تنزيل الملف")
+                .setMessage("تم استلام رابط مباشر. هل تريد بدء تنزيله؟")
+                .setPositiveButton("تنزيل", (d, w) -> BrowserFileDownloader.start(
+                        this, value, "video", "video/mp4", value))
+                .setNeutralButton("إدارة التنزيلات", (d, w) -> DownloadManagerDialog.show(this, "all", value))
+                .setNegativeButton("إلغاء", null).show();
     }
 
     private static final class MediaEntry {
@@ -1262,7 +1277,20 @@ public final class HomeActivity extends Activity {
         selectedNames.clear();
         if (Intent.ACTION_SEND.equals(action)) {
             Uri uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
-            if (uri != null) addSelectedUri(uri, intent);
+            if (uri != null) {
+                addSelectedUri(uri, intent);
+            } else {
+                String sharedUrl = SocialMediaDownloadFlow.findUrl(intent.getCharSequenceExtra(Intent.EXTRA_TEXT));
+                if (sharedUrl == null) sharedUrl = SocialMediaDownloadFlow.findUrl(intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT));
+                if (SocialMediaDownloadFlow.isSupportedPage(sharedUrl)) {
+                    SocialMediaDownloadFlow.start(this, sharedUrl);
+                    return;
+                }
+                if (sharedUrl != null) {
+                    showDirectDownloadForUrl(sharedUrl);
+                    return;
+                }
+            }
         } else {
             ClipData clip = intent.getClipData();
             if (clip != null) {
