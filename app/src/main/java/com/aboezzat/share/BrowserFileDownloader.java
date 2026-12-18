@@ -192,6 +192,87 @@ final class BrowserFileDownloader {
     }
 
 
+    /** Downloads an HLS/DASH master or rendition and remuxes it into a playable MP4. */
+    static void startAdaptiveVideo(Activity activity, String sourceUrl, String referer, String title) {
+        if (activity == null || !isHttpUrl(sourceUrl)) {
+            if (activity != null) Toast.makeText(activity, "رابط الفيديو غير صالح", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final Context app = activity.getApplicationContext();
+        final String source = sourceUrl.trim();
+        final String pageReferer = referer == null ? "" : referer;
+        final String safeTitle = title == null || title.trim().isEmpty() ? "فيديو" : title.trim();
+        final long id = System.currentTimeMillis();
+        final String fileName = safeFileBase(safeTitle) + "_" + id + ".mp4";
+        JSONObject record = new JSONObject();
+        try {
+            record.put("id", id); record.put("title", safeTitle); record.put("file", fileName);
+            record.put("type", "video"); record.put("mime", "video/mp4"); record.put("url", source);
+            record.put("status", "downloading"); record.put("bytes", 0L); record.put("total", -1L);
+            record.put("progress", -1); record.put("created", System.currentTimeMillis());
+            record.put("operation", "adaptive-video"); saveItem(activity, record);
+        } catch (Exception ignored) { }
+        Toast.makeText(activity, "بدأ تنزيل الفيديو المتكيف ودمج الصوت والصورة", Toast.LENGTH_SHORT).show();
+        final String ua = WebSettings.getDefaultUserAgent(activity);
+        AsyncTask.execute(() -> {
+            File output = null;
+            Uri destination = null;
+            boolean published = false;
+            try {
+                File work = new File(app.getCacheDir(), "media_downloads");
+                if (!work.exists() && !work.mkdirs()) throw new java.io.IOException("تعذر إنشاء مجلد العمل");
+                output = File.createTempFile("adaptive_video_", ".mp4", work);
+                String cookie = CookieManager.getInstance().getCookie(source);
+                StringBuilder headers = new StringBuilder();
+                if (isHttpUrl(pageReferer)) headers.append("Referer: ").append(pageReferer).append("\\r\\n");
+                if (cookie != null && !cookie.isEmpty()) headers.append("Cookie: ").append(cookie).append("\\r\\n");
+                String headerArg = headers.length() == 0 ? "" : " -headers " + ffmpegQuote(headers.toString());
+                updateProgressStage(app, id, 0L, "قراءة جودة الفيديو ودمج المسارات");
+                String command = "-y -user_agent " + ffmpegQuote(ua) + headerArg
+                        + " -i " + ffmpegQuote(source)
+                        + " -map 0:v:0? -map 0:a:0? -c copy -movflags +faststart "
+                        + ffmpegQuote(output.getAbsolutePath());
+                com.arthenica.ffmpegkit.FFmpegSession session = FFmpegKit.execute(command);
+                if (!ReturnCode.isSuccess(session.getReturnCode()) || !output.isFile() || output.length() <= 0) {
+                    String details = session.getFailStackTrace();
+                    throw new java.io.IOException("تعذر دمج فيديو HLS/DASH: "
+                            + (details == null || details.trim().isEmpty()
+                            ? String.valueOf(session.getReturnCode()) : details));
+                }
+                long bytes = output.length();
+                updateProgressStage(app, id, bytes, "حفظ الفيديو في مجلد التنزيلات");
+                destination = createDestination(app, fileName, "video/mp4");
+                if (destination == null) throw new java.io.IOException("تعذر إنشاء ملف الفيديو النهائي");
+                try (InputStream in = new FileInputStream(output);
+                     OutputStream out = openDestination(app, destination)) {
+                    if (out == null) throw new java.io.IOException("تعذر فتح ملف الفيديو النهائي");
+                    byte[] buffer = new byte[64 * 1024]; int count;
+                    while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                    out.flush();
+                }
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues ready = new ContentValues();
+                    ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                    app.getContentResolver().update(destination, ready, null, null);
+                }
+                published = true;
+                updateComplete(app, id, destination, bytes);
+                activity.runOnUiThread(() -> Toast.makeText(activity,
+                        "اكتمل تنزيل الفيديو ✓ (" + formatBytes(bytes) + ")", Toast.LENGTH_LONG).show());
+            } catch (Exception error) {
+                if (destination != null && !published) {
+                    try { app.getContentResolver().delete(destination, null, null); } catch (Exception ignored) { }
+                }
+                String message = error.getMessage() == null ? "فشل تنزيل الفيديو" : error.getMessage();
+                updateFailed(app, id, message);
+                activity.runOnUiThread(() -> Toast.makeText(activity, "تعذر تنزيل الفيديو: " + message,
+                        Toast.LENGTH_LONG).show());
+            } finally {
+                if (output != null) output.delete();
+            }
+        });
+    }
+
     /** Extracts audio from either a muxed video file or a standalone audio rendition and saves MP3. */
     static void startMp3(Activity activity, String sourceUrl, String referer, String title) {
         if (activity == null || !isHttpUrl(sourceUrl)) {
