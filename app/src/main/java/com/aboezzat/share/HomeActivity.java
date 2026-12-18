@@ -699,7 +699,8 @@ public final class HomeActivity extends Activity {
             for (int i = 0; i < clip.getItemCount(); i++) addSelectedUri(clip.getItemAt(i).getUri(), data);
         } else if (data.getData() != null) addSelectedUri(data.getData(), data);
         if (selectedUris.isEmpty()) return;
-        showInviteEntry();
+        if (activeInvite != null && !activeInvite.isEmpty()) beginSend(activeInvite);
+        else showInviteEntry();
     }
 
     private void addSelectedUri(Uri uri, Intent result) {
