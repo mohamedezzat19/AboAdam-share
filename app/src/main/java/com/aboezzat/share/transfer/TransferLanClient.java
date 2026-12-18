@@ -289,6 +289,23 @@ public final class TransferLanClient {
             this.secret = secret;
         }
 
+        private static boolean isPrivateIpv4(String host) {
+            if (host == null) return false;
+            String[] parts = host.split("\\.", -1);
+            if (parts.length != 4) return false;
+            int[] octets = new int[4];
+            try {
+                for (int i = 0; i < 4; i++) {
+                    if (parts[i].isEmpty() || !parts[i].matches("[0-9]{1,3}")) return false;
+                    octets[i] = Integer.parseInt(parts[i]);
+                    if (octets[i] < 0 || octets[i] > 255) return false;
+                }
+            } catch (NumberFormatException invalid) { return false; }
+            return octets[0] == 10
+                    || (octets[0] == 192 && octets[1] == 168)
+                    || (octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31);
+        }
+
         static Invite parse(String value) throws Exception {
             Uri uri = Uri.parse(value == null ? "" : value.trim());
             if (!"aboadamshare".equals(uri.getScheme()) || !"pair".equals(uri.getHost())) {
@@ -297,13 +314,9 @@ public final class TransferLanClient {
             String host = uri.getQueryParameter("host");
             String portText = uri.getQueryParameter("port");
             String secretHex = uri.getQueryParameter("secret");
-            if (host == null || !host.matches("(?:10|192\\.168|172\\.(?:1[6-9]|2[0-9]|3[01]))\\.(?:[0-9]{1,3})\\.(?:[0-9]{1,3})")) {
-                throw new IllegalArgumentException("عنوان الجهاز يجب أن يكون IPv4 خاصًا بالشبكة المحلية");
-            }
-            String[] octets = host.split("\\.");
-            for (String octet : octets) {
-                int number = Integer.parseInt(octet);
-                if (number < 0 || number > 255) throw new IllegalArgumentException("Invalid IPv4 address");
+            if (!isPrivateIpv4(host)) {
+                throw new IllegalArgumentException("عنوان الجهاز المرسل في الرمز ليس IPv4 صالحًا للشبكة المحلية: "
+                        + (host == null ? "غير موجود" : host));
             }
             int port = Integer.parseInt(portText);
             if (port < 1 || port > 65535 || secretHex == null
