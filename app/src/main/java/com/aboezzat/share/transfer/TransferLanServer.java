@@ -134,15 +134,39 @@ public final class TransferLanServer implements AutoCloseable {
                     if (invite == null || !invite.startsWith("aboadamshare://pair?")) {
                         respondHtml(output, 400, "<h2>رمز الاقتران غير صالح</h2>");
                     } else {
+                        Uri inviteUri = Uri.parse(invite);
+                        String secret = inviteUri.getQueryParameter("secret");
+                        if (secret == null || !secret.matches("(?i)^[0-9a-f]{64}$")) {
+                            respondHtml(output, 400, "<h2>رمز الاقتران غير صالح</h2>");
+                            return;
+                        }
                         String safeInvite = escapeHtml(invite);
+                        String safeKey = escapeHtml(secret);
                         String html = "<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'>"
-                                + "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-                                + "<title>AboAdam Share</title><style>body{font:18px system-ui;background:#101d35;color:white;"
-                                + "padding:28px;text-align:center}a{display:inline-block;background:#2878f0;color:white;"
-                                + "padding:16px 24px;border-radius:14px;text-decoration:none}</style>"
-                                + "<h2>AboAdam Share</h2><p>تم التعرف على جهاز الاستقبال.</p>"
-                                + "<p>إذا كان التطبيق مثبتًا، افتحه لإرسال الملفات مباشرة.</p>"
-                                + "<a href='" + safeInvite + "'>فتح AboAdam Share</a></html>";
+                                + "<meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1'>"
+                                + "<title>AboAdam Share</title><style>"
+                                + "body{margin:0;padding:22px;background:#101d35;color:#fff;font:17px system-ui}"
+                                + "main{max-width:560px;margin:auto}h1{font-size:25px}p{color:#b7c6dc;line-height:1.7}"
+                                + ".card{background:#19263f;border:1px solid #344c70;border-radius:18px;padding:18px;margin:14px 0}"
+                                + "button,.pick{display:block;width:100%;box-sizing:border-box;background:#2878f0;color:#fff;"
+                                + "border:0;border-radius:13px;padding:15px;margin-top:12px;font:inherit;text-align:center}"
+                                + "input{width:100%;margin:14px 0;color:#fff}#status{white-space:pre-wrap;color:#2dd4eb}"
+                                + "</style><main><h1>AboAdam Share</h1>"
+                                + "<p>يمكنك إرسال الملفات من المتصفح مباشرة، دون تثبيت التطبيق. تأكد أن الهاتفين على نفس الشبكة.</p>"
+                                + "<section class='card'><h3>إرسال ملفات إلى هذا الجهاز</h3>"
+                                + "<input id='files' type='file' multiple><button id='send'>إرسال الملفات</button>"
+                                + "<p id='status'>اختر الملفات ثم اضغط إرسال.</p></section>"
+                                + "<section class='card'><h3>لديك التطبيق؟</h3><p>يمكنك فتح التطبيق لإرسال الملفات بسرعة أكبر.</p>"
+                                + "<a class='pick' href='" + safeInvite + "'>فتح AboAdam Share</a></section></main>"
+                                + "<script>const key='" + safeKey + "';const btn=document.getElementById('send');"
+                                + "btn.onclick=async()=>{const fs=[...document.getElementById('files').files];"
+                                + "if(!fs.length){alert('اختر ملفًا واحدًا على الأقل');return;}btn.disabled=true;"
+                                + "const st=document.getElementById('status');try{for(let i=0;i<fs.length;i++){"
+                                + "const f=fs[i];st.textContent='جارٍ إرسال '+f.name+' ('+(i+1)+'/'+fs.length+')';"
+                                + "const u='/browser-upload?key='+encodeURIComponent(key)+'&name='+encodeURIComponent(f.name);"
+                                + "const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:f});"
+                                + "if(!r.ok)throw new Error('فشل إرسال '+f.name);}st.textContent='تم إرسال جميع الملفات بنجاح.';"
+                                + "}catch(e){st.textContent=e.message;}finally{btn.disabled=false;}};</script></html>";
                         respondHtml(output, 200, html);
                     }
                 } else respond(output, 404, "{\"error\":\"not_found\"}");
@@ -170,6 +194,47 @@ public final class TransferLanServer implements AutoCloseable {
             }
             URI uri = new URI(request[1]);
             String path = uri.getPath();
+            if ("/browser-upload".equals(path)) {
+                Map<String, String> query = parseQuery(uri.getRawQuery());
+                String suppliedKey = query.get("key");
+                if (pairingSecret == null || suppliedKey == null
+                        || !constantTimeEquals(suppliedKey, toHex(pairingSecret))) {
+                    respond(output, 403, "{\\"error\\":\\"invalid_pairing_key\\"}");
+                    return;
+                }
+                if (length <= 0 || length > 1024 * 1024 * 1024) {
+                    respond(output, 413, "{\\"error\\":\\"file_too_large\\"}");
+                    return;
+                }
+                String name = query.get("name");
+                if (name == null || name.trim().isEmpty()) name = "browser-file";
+                name = new File(name).getName().replaceAll("[\\\\r\\\\n\\\\x00-\\\\x1F]", "_");
+                File destinationDir = new File(context.getFilesDir(), "received-transfers/browser");
+                if (!destinationDir.exists() && !destinationDir.mkdirs()) {
+                    respond(output, 500, "{\\"error\\":\\"storage_unavailable\\"}");
+                    return;
+                }
+                File destination = new File(destinationDir, System.currentTimeMillis() + "_" + name);
+                try (java.io.FileOutputStream fileOut = new java.io.FileOutputStream(destination)) {
+                    byte[] buffer = new byte[64 * 1024];
+                    int remaining = length;
+                    while (remaining > 0) {
+                        int count = input.read(buffer, 0, Math.min(buffer.length, remaining));
+                        if (count < 0) throw new IOException("Incomplete browser upload");
+                        fileOut.write(buffer, 0, count);
+                        remaining -= count;
+                    }
+                    fileOut.getFD().sync();
+                } catch (Exception failure) {
+                    // Remove partial data; never publish an incomplete upload.
+                    //noinspection ResultOfMethodCallIgnored
+                    destination.delete();
+                    throw failure;
+                }
+                if (listener != null) listener.onProgress(name, length, length, true);
+                respond(output, 200, "{\\"ok\\":true}");
+                return;
+            }
             int limit = path != null && path.startsWith("/v1/manifest/")
                     ? MAX_MANIFEST_BYTES : MAX_ENCRYPTED_CHUNK_BYTES;
             if (length <= 0 || length > limit) {
@@ -395,6 +460,12 @@ public final class TransferLanServer implements AutoCloseable {
                 .getBytes(StandardCharsets.US_ASCII));
         output.write(body);
         output.flush();
+    }
+
+    private static boolean constantTimeEquals(String a, String b) {
+        if (a == null || b == null) return false;
+        return java.security.MessageDigest.isEqual(
+                a.getBytes(StandardCharsets.US_ASCII), b.getBytes(StandardCharsets.US_ASCII));
     }
 
     private static boolean isUuid(String value) {
