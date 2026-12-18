@@ -200,8 +200,10 @@ public final class AppUpdater {
                 if (downloadedCode <= installedVersionCode() || downloadedCode < version) {
                     throw new IllegalStateException("Downloaded APK is not a newer expected build");
                 }
+                final long completedBytes = done;
+                final long completedTotal = total;
                 MAIN.post(() -> {
-                    updateDownloadProgress(done, total, started);
+                    updateDownloadProgress(completedBytes, completedTotal, started);
                     if (progressTitle != null) progressTitle.setText("تم تنزيل التحديث والتحقق منه");
                     new Handler(Looper.getMainLooper()).postDelayed(() -> {
                         closeProgress();
