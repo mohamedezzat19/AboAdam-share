@@ -366,6 +366,11 @@ public final class TransferLanServer implements AutoCloseable {
         return result;
     }
 
+    private static String escapeHtml(String value) {
+        return value.replace("&", "&amp;").replace("<", "&lt;")
+                .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;");
+    }
+
     private static void respondHtml(BufferedOutputStream output, int status, String html) throws IOException {
         byte[] body = html.getBytes(StandardCharsets.UTF_8);
         String label = status == 200 ? "OK" : "Bad Request";
