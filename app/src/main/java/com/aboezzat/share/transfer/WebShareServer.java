@@ -188,7 +188,7 @@ public final class WebShareServer implements AutoCloseable {
     }
 
     private long querySize(Uri uri) {
-        try (Cursor c = resolver.query(uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {            if (c != null && c.moveToFirst()) {
+        try (Cursor c = resolver.query(uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {\n            if (c != null && c.moveToFirst()) {
                 int i = c.getColumnIndex(OpenableColumns.SIZE);
                 if (i >= 0 && !c.isNull(i)) return c.getLong(i);
             }
