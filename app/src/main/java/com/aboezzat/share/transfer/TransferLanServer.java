@@ -6,6 +6,7 @@ import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.Uri;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -121,8 +122,33 @@ public final class TransferLanServer implements AutoCloseable {
             String requestLine = readLine(input, 8192);
             if (requestLine == null) return;
             String[] request = requestLine.split(" ");
-            if (request.length != 3 || !"POST".equals(request[0])
-                    || !request[2].startsWith("HTTP/1.")) {
+            if (request.length != 3 || !request[2].startsWith("HTTP/1.")) {
+                respond(output, 405, "{\"error\":\"method_not_allowed\"}");
+                return;
+            }
+            if ("GET".equals(request[0])) {
+                URI browserUri = new URI(request[1]);
+                if ("/pair".equals(browserUri.getPath())) {
+                    Map<String, String> query = parseQuery(browserUri.getRawQuery());
+                    String invite = query.get("invite");
+                    if (invite == null || !invite.startsWith("aboadamshare://pair?")) {
+                        respondHtml(output, 400, "<h2>رمز الاقتران غير صالح</h2>");
+                    } else {
+                        String safeInvite = escapeHtml(invite);
+                        String html = "<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'>"
+                                + "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+                                + "<title>AboAdam Share</title><style>body{font:18px system-ui;background:#101d35;color:white;"
+                                + "padding:28px;text-align:center}a{display:inline-block;background:#2878f0;color:white;"
+                                + "padding:16px 24px;border-radius:14px;text-decoration:none}</style>"
+                                + "<h2>AboAdam Share</h2><p>تم التعرف على جهاز الاستقبال.</p>"
+                                + "<p>إذا كان التطبيق مثبتًا، افتحه لإرسال الملفات مباشرة.</p>"
+                                + "<a href='" + safeInvite + "'>فتح AboAdam Share</a></html>";
+                        respondHtml(output, 200, html);
+                    }
+                } else respond(output, 404, "{\"error\":\"not_found\"}");
+                return;
+            }
+            if (!"POST".equals(request[0])) {
                 respond(output, 405, "{\"error\":\"method_not_allowed\"}");
                 return;
             }
@@ -338,6 +364,17 @@ public final class TransferLanServer implements AutoCloseable {
             offset += count;
         }
         return result;
+    }
+
+    private static void respondHtml(BufferedOutputStream output, int status, String html) throws IOException {
+        byte[] body = html.getBytes(StandardCharsets.UTF_8);
+        String label = status == 200 ? "OK" : "Bad Request";
+        output.write(("HTTP/1.1 " + status + " " + label + "\r\n"
+                + "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n"
+                + "Connection: close\r\nContent-Length: " + body.length + "\r\n\r\n")
+                .getBytes(StandardCharsets.US_ASCII));
+        output.write(body);
+        output.flush();
     }
 
     private static void respond(BufferedOutputStream output, int status, String json) throws IOException {
