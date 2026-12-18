@@ -451,13 +451,12 @@ public final class HomeActivity extends Activity {
 
     private void showMoreMenu() {
         new AlertDialog.Builder(this).setTitle("المزيد من الأدوات")
-                .setItems(new String[]{"التطبيقات المثبتة", "إرسال مجلد", "مشاركة ويب بدون تثبيت",
+                .setItems(new String[]{"التطبيقات المثبتة", "إرسال مجلد",
                         "الملفات المستلمة", "سجل النقل", "الإعدادات ومعلومات التطبيق"}, (dialog, which) -> {
                     if (which == 0) showInstalledApps();
                     else if (which == 1) openFolderPicker();
-                    else if (which == 2) openWebSharePicker();
-                    else if (which == 3) showReceivedFolder();
-                    else if (which == 4) showHistoryInfo();
+                    else if (which == 2) showReceivedFolder();
+                    else if (which == 3) showHistoryInfo();
                     else showSettingsMenu();
                 }).show();
     }
@@ -526,12 +525,14 @@ public final class HomeActivity extends Activity {
         TextView title = text("امسح رمز الاقتران", 21, TEXT, true);
         title.setGravity(Gravity.CENTER);
         content.addView(title);
-        TextView sub = text("افتح AboAdam Share على الجهاز الآخر وامسح الرمز للاتصال.", 12, MUTED, false);
+        TextView sub = text("امسح نفس الرمز بكاميرا الهاتف لفتح صفحة الاقتران، أو بتطبيق AboAdam Share لإرسال الملفات.", 12, MUTED, false);
         sub.setGravity(Gravity.CENTER);
         sub.setPadding(0, dp(8), 0, dp(14));
         content.addView(sub);
         ImageView qr = new ImageView(this);
-        qr.setImageBitmap(makeQr(invite));
+        String browserPairUrl = "http://" + host + ":" + port + "/pair?invite="
+                + android.net.Uri.encode(invite);
+        qr.setImageBitmap(makeQr(browserPairUrl));
         qr.setBackground(round(Color.WHITE, 18, Color.WHITE));
         qr.setPadding(dp(10), dp(10), dp(10), dp(10));
         LinearLayout.LayoutParams qrLp = new LinearLayout.LayoutParams(dp(236), dp(236));
@@ -541,9 +542,16 @@ public final class HomeActivity extends Activity {
         address.setGravity(Gravity.CENTER);
         address.setPadding(0, dp(12), 0, dp(3));
         content.addView(address);
-        TextView hint = text("افتح الكاميرا في الجهاز الآخر وامسح الرمز للاتصال.", 11, MUTED, false);
+        TextView hint = text("الكاميرا العادية تفتح صفحة الاقتران؛ تطبيق AboAdam Share يقرأ الرمز لإرسال الملفات.", 11, MUTED, false);
         hint.setGravity(Gravity.CENTER);
         content.addView(hint);
+        Button webShare = new Button(this);
+        webShare.setText("مشاركة ملفات عبر المتصفح");
+        webShare.setOnClickListener(v -> {
+            activeInvite = invite;
+            openWebSharePicker();
+        });
+        content.addView(webShare, params(-1, -2, 0, 12, 0, 0));
         AlertDialog dialog = new AlertDialog.Builder(this).setView(content)
                 .setNegativeButton("إيقاف الاستقبال", (d, w) -> TransferForegroundService.stop(this))
                 .setPositiveButton("تم", null).create();
@@ -1154,14 +1162,20 @@ public final class HomeActivity extends Activity {
     }
 
     private void handlePairIntent(Intent intent) {
-        if (intent == null || intent.getData() == null
-                || !"aboadamshare".equals(intent.getData().getScheme())) return;
-        String invite = intent.getData().toString();
+        if (intent == null || intent.getData() == null) return;
+        Uri data = intent.getData();
+        String invite = data.toString();
+        if ("http".equalsIgnoreCase(data.getScheme()) && "/pair".equals(data.getPath())) {
+            String encoded = data.getQueryParameter("invite");
+            if (encoded == null || !encoded.startsWith("aboadamshare://pair?")) return;
+            invite = encoded;
+        } else if (!"aboadamshare".equals(data.getScheme())) return;
+        final String pairingInvite = invite;
         new AlertDialog.Builder(this).setTitle("تم استلام رمز اقتران")
                 .setMessage("هل تريد اختيار ملفات لإرسالها إلى الجهاز الذي شارك هذا الرمز؟")
                 .setNegativeButton("لاحقًا", (d, w) -> { })
                 .setPositiveButton("اختيار الملفات", (d, w) -> {
-                    activeInvite = invite;
+                    activeInvite = pairingInvite;
                     openFilePicker();
                 }).show();
     }
