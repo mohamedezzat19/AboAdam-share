@@ -208,11 +208,11 @@ public final class TransferLanServer implements AutoCloseable {
                 String suppliedKey = query.get("key");
                 if (pairingSecret == null || suppliedKey == null
                         || !constantTimeEquals(suppliedKey, toHex(pairingSecret))) {
-                    respond(output, 403, "{\\"error\\":\\"invalid_pairing_key\\"}");
+                    respond(output, 403, "{\"error\":\"invalid_pairing_key\"}");
                     return;
                 }
                 if (length <= 0 || length > 1024 * 1024 * 1024) {
-                    respond(output, 413, "{\\"error\\":\\"file_too_large\\"}");
+                    respond(output, 413, "{\"error\":\"file_too_large\"}");
                     return;
                 }
                 String name = query.get("name");
@@ -220,7 +220,7 @@ public final class TransferLanServer implements AutoCloseable {
                 name = new File(name).getName().replace("/", "_").replace("\\\\", "_").replace("\\r", "_").replace("\\n", "_");
                 File destinationDir = new File(context.getFilesDir(), "received-transfers/browser");
                 if (!destinationDir.exists() && !destinationDir.mkdirs()) {
-                    respond(output, 500, "{\\"error\\":\\"storage_unavailable\\"}");
+                    respond(output, 500, "{\"error\":\"storage_unavailable\"}");
                     return;
                 }
                 File destination = new File(destinationDir, System.currentTimeMillis() + "_" + name);
@@ -241,13 +241,13 @@ public final class TransferLanServer implements AutoCloseable {
                     throw failure;
                 }
                 if (listener != null) listener.onProgress(name, length, length, true);
-                respond(output, 200, "{\\"ok\\":true}");
+                respond(output, 200, "{\"ok\":true}");
                 return;
             }
             int limit = path != null && path.startsWith("/v1/manifest/")
                     ? MAX_MANIFEST_BYTES : MAX_ENCRYPTED_CHUNK_BYTES;
             if (length <= 0 || length > limit) {
-                respond(output, 413, "{\"error\":\"body_too_large\"}");
+                    respond(output, 413, "{\"error\":\"file_too_large\"}");
                 return;
             }
             byte[] body = readExact(input, length);
