@@ -69,7 +69,7 @@ public final class YoutubeDirectExtractor {
 
     private YoutubeDirectExtractor() {}
 
-    private static synchronized void initialize() {
+    public static synchronized void initialize() {
         if (initialized) return;
         NewPipe.init(new Downloader() {
             @Override
@@ -235,6 +235,42 @@ public final class YoutubeDirectExtractor {
      * The existing extract() API remains unchanged for callers that want one
      * stable default rendition.
      */
+    /** Return the real audio-only renditions for the selected YouTube page. */
+    public static void extractAvailableAudioQualities(String pageUrl, QualityCallback callback) {
+        if (callback == null) return;
+        WORKER.execute(() -> {
+            try {
+                String canonicalPageUrl = normalizeYouTubePageUrl(pageUrl);
+                if (canonicalPageUrl == null) throw new IOException("رابط YouTube غير صالح");
+                initialize();
+                StreamInfo info = StreamInfo.getInfo(canonicalPageUrl);
+                List<AudioStream> streams = new ArrayList<>(info.getAudioStreams());
+                streams.removeIf(stream -> stream == null || !stream.isUrl()
+                        || !isHttp(stream.getContent()));
+                streams.sort(Comparator.comparingInt(AudioStream::getAverageBitrate).reversed());
+                List<QualityOption> options = new ArrayList<>();
+                for (AudioStream stream : streams) {
+                    String label = stream.getAverageBitrate() > 0
+                            ? Math.round(stream.getAverageBitrate() / 1000f) + " kbps" : "جودة صوت متاحة";
+                    String language = stream.getAudioLocale() == null ? "" :
+                            " • " + stream.getAudioLocale().toLanguageTag();
+                    options.add(new QualityOption(stream.getContent(), null, info.getName(),
+                            label + language));
+                }
+                if (options.isEmpty()) throw new IOException("لم يوفر المصدر مسار صوت قابلًا للتنزيل");
+                List<QualityOption> result = options;
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(
+                        () -> callback.onSuccess(result));
+            } catch (Throwable error) {
+                String reason = error.getMessage();
+                if (reason == null || reason.trim().isEmpty()) reason = "تعذر استخراج جودات الصوت";
+                final String message = reason;
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(
+                        () -> callback.onError(message));
+            }
+        });
+    }
+
     public static void extractAvailableQualities(String pageUrl, QualityCallback callback) {
         if (callback == null) return;
         WORKER.execute(() -> {
