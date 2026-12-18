@@ -44,6 +44,7 @@ import android.widget.Toast;
 
 import com.aboezzat.share.transfer.TransferForegroundService;
 import com.aboezzat.share.transfer.TransferLanClient;
+import com.aboezzat.share.transfer.WebShareServer;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
 import com.google.zxing.MultiFormatWriter;
@@ -61,8 +62,9 @@ import java.util.List;
 public final class HomeActivity extends Activity {
     private static final int PICK_FILES = 7101;
     private static final int PICK_FOLDER = 7103;
+    private static final int PICK_WEB_FILES = 7104;
     private static final int REQUEST_NOTIFICATIONS = 7102;
-    private static final int BG = Color.rgb(9, 14, 28);
+    private static final int BG = Color.rgb(16, 29, 53);
     private static final int SURFACE = Color.rgb(19, 28, 48);
     private static final int SURFACE_2 = Color.rgb(25, 38, 63);
     private static final int TEXT = Color.WHITE;
@@ -82,6 +84,7 @@ public final class HomeActivity extends Activity {
     private final ArrayList<String> selectedNames = new ArrayList<>();
     private String activeInvite = "";
     private TransferLanClient sender;
+    private WebShareServer webShareServer;
     private boolean receiverRegistered;
     private long transferStartedAt;
 
@@ -142,6 +145,7 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onDestroy() {
         if (sender != null) sender.cancel();
+        if (webShareServer != null) webShareServer.close();
         super.onDestroy();
     }
 
@@ -160,113 +164,115 @@ public final class HomeActivity extends Activity {
     }
 
     private void buildHome() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(BG);
         page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(20), dp(18), dp(20), dp(30));
+        page.setPadding(dp(18), dp(16), dp(18), dp(28));
         page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         scroll.addView(page);
-        setContentView(scroll);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(buildBottomNavigation(scroll), params(-1, 66, 0, 0, 0, 0));
+        setContentView(root);
 
+        // Header — matching the approved AboAdam Share home concept.
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setOrientation(LinearLayout.HORIZONTAL);
-        TextView logo = text("A", 27, Color.WHITE, true);
-        logo.setGravity(Gravity.CENTER);
-        logo.setBackground(roundGradient(new int[]{CYAN, BLUE}, 18));
-        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(54), dp(54));
-        top.addView(logo, logoLp);
+
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.ic_share_send);
+        logo.setPadding(dp(10), dp(10), dp(10), dp(10));
+        logo.setBackground(roundGradient(new int[]{Color.rgb(40, 120, 240), Color.rgb(31, 93, 210)}, 14));
+        top.addView(logo, new LinearLayout.LayoutParams(dp(42), dp(42)));
+
         LinearLayout brand = new LinearLayout(this);
         brand.setOrientation(LinearLayout.VERTICAL);
-        brand.setPadding(dp(12), 0, 0, 0);
-        brand.addView(text("AboAdam Share", 21, TEXT, true));
-        brand.addView(text("مشاركة أسرع. أبسط. وأكثر أمانًا.", 12, MUTED, false));
+        brand.setPadding(dp(10), 0, 0, 0);
+        brand.addView(text("AboAdam Share", 19, TEXT, true));
         top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView history = text("سجل النقل  ↗", 12, CYAN, true);
-        history.setPadding(dp(12), dp(10), dp(12), dp(10));
-        history.setBackground(round(SURFACE_2, 18, Color.rgb(47, 72, 105)));
-        history.setFocusable(true);
-        history.setOnClickListener(v -> showHistoryInfo());
-        top.addView(history);
-        page.addView(top, params(-1, -2, 0, 0, 0, 22));
 
-        LinearLayout hero = new LinearLayout(this);
-        hero.setOrientation(LinearLayout.VERTICAL);
-        hero.setPadding(dp(20), dp(20), dp(20), dp(20));
-        hero.setBackground(roundGradient(new int[]{Color.rgb(25, 65, 111), Color.rgb(31, 43, 89)}, 26));
-        TextView eyebrow = text("مشاركة محلية مشفّرة", 12, Color.rgb(174, 229, 255), true);
-        hero.addView(eyebrow);
-        TextView headline = text("انقل ملفاتك\nفي ثوانٍ.", 29, TEXT, true);
-        headline.setPadding(0, dp(10), 0, dp(8));
-        hero.addView(headline);
-        hero.addView(text("من هاتف لهاتف، أو إلى شاشة التلفزيون — بدون إنترنت.", 13,
-                Color.rgb(211, 226, 248), false));
-        LinearLayout status = new LinearLayout(this);
-        status.setGravity(Gravity.CENTER_VERTICAL);
-        status.setPadding(dp(12), dp(9), dp(12), dp(9));
-        status.setBackground(round(Color.rgb(16, 43, 78), 14, Color.rgb(70, 113, 165)));
-        TextView dot = text("●", 12, GREEN, true);
-        status.addView(dot);
-        connectionText = text("  الاستقبال متوقف", 12, TEXT, true);
-        status.addView(connectionText);
-        hero.addView(status, params(-2, -2, 0, 18, 0, 0));
-        page.addView(hero, params(-1, -2, 0, 0, 0, 18));
+        ImageView settings = new ImageView(this);
+        settings.setImageResource(R.drawable.ic_share_settings);
+        settings.setPadding(dp(10), dp(10), dp(10), dp(10));
+        settings.setBackground(round(SURFACE_2, 14, Color.rgb(48, 67, 96)));
+        settings.setFocusable(true);
+        settings.setContentDescription("الإعدادات");
+        settings.setOnClickListener(v -> showSettingsMenu());
+        top.addView(settings, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        page.addView(top, params(-1, -2, 0, 0, 0, 25));
 
-        page.addView(sectionTitle("ابدأ المشاركة", "اختر ما تريد فعله"));
+        TextView headline = text("انقل ملفاتك بسهولة", 27, TEXT, true);
+        page.addView(headline, params(-1, -2, 0, 0, 0, 5));
+        page.addView(text("سريع • آمن • بدون إنترنت محليًا", 13, MUTED, false),
+                params(-1, -2, 0, 0, 0, 18));
+
+        // Primary actions — blue Send and green Receive cards.
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.CENTER_VERTICAL);
-        actions.addView(actionCard("إرسال", "صور، فيديوهات، ملفات وتطبيقات", "↑",
-                new int[]{Color.rgb(26, 157, 202), Color.rgb(45, 105, 230)}, this::openFilePicker),
-                new LinearLayout.LayoutParams(0, dp(176), 1));
-        View gap = new View(this);
-        actions.addView(gap, new LinearLayout.LayoutParams(dp(12), 1));
-        actions.addView(actionCard("استقبال", "استقبل من جهاز قريب بأمان", "↓",
-                new int[]{Color.rgb(25, 159, 125), Color.rgb(24, 117, 115)}, this::startReceiver),
-                new LinearLayout.LayoutParams(0, dp(176), 1));
-        page.addView(actions, params(-1, -2, 0, 0, 0, 20));
+        actions.addView(actionCard("إرسال", "صور وفيديو وملفات وتطبيقات", R.drawable.ic_share_send,
+                new int[]{Color.rgb(39, 119, 235), Color.rgb(29, 91, 201)}, this::openFilePicker),
+                new LinearLayout.LayoutParams(0, dp(158), 1));        actions.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
+        actions.addView(actionCard("استقبال", "استقبل من الأجهزة القريبة", R.drawable.ic_share_download,
+                new int[]{Color.rgb(24, 151, 119), Color.rgb(17, 113, 91)}, this::startReceiver),
+                new LinearLayout.LayoutParams(0, dp(158), 1));
+        page.addView(actions, params(-1, -2, 0, 0, 0, 16));
 
-        page.addView(sectionTitle("كل أدواتك في مكان واحد", "مصمّم للهاتف والتلفزيون"));
-        LinearLayout tools = new LinearLayout(this);
-        tools.setOrientation(LinearLayout.HORIZONTAL);
-        tools.addView(toolCard("الفيديو والصوت", "تنزيل وإدارة الوسائط", "▶", () ->
-                toast("قسم تنزيل الفيديو والصوت قيد إعادة البناء ضمن التطبيق الجديد.")),
-                new LinearLayout.LayoutParams(0, dp(112), 1));
-        tools.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
-        tools.addView(toolCard("التطبيقات", "مشاركة التطبيقات المثبتة كـ APK", "▣", this::showInstalledApps),
-                new LinearLayout.LayoutParams(0, dp(112), 1));
-        page.addView(tools);
+        // Three compact shortcuts matching the reference layout.
+        LinearLayout shortcuts = new LinearLayout(this);
+        shortcuts.setOrientation(LinearLayout.HORIZONTAL);
+        shortcuts.addView(shortcutCard("اتصال بجهاز", R.drawable.ic_share_phone, this::showInviteEntry),
+                new LinearLayout.LayoutParams(0, dp(88), 1));
+        shortcuts.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
+        shortcuts.addView(shortcutCard("مشاركة ويب", R.drawable.ic_share_globe, this::openWebSharePicker),
+                new LinearLayout.LayoutParams(0, dp(88), 1));
+        shortcuts.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
+        shortcuts.addView(shortcutCard("السجل", R.drawable.ic_share_history, this::showHistoryInfo),
+                new LinearLayout.LayoutParams(0, dp(88), 1));
+        page.addView(shortcuts, params(-1, -2, 0, 0, 0, 18));
 
-        LinearLayout tools2 = new LinearLayout(this);
-        tools2.setOrientation(LinearLayout.HORIZONTAL);
-        tools2.setPadding(0, dp(10), 0, 0);
-        tools2.addView(toolCard("الملفات المستلمة", "عرض ما وصل إلى جهازك", "▤", this::showReceivedFolder),
-                new LinearLayout.LayoutParams(0, dp(112), 1));
-        tools2.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
-        tools2.addView(toolCard("الاتصال بجهاز", "أدخل رمز الاقتران", "⌁", this::showInviteEntry),
-                new LinearLayout.LayoutParams(0, dp(112), 1));
-        page.addView(tools2);
+        LinearLayout status = new LinearLayout(this);
+        status.setGravity(Gravity.CENTER_VERTICAL);
+        status.setPadding(dp(13), dp(12), dp(13), dp(12));
+        status.setBackground(round(SURFACE_2, 16, Color.rgb(43, 62, 91)));
+        TextView dot = text("●", 11, GREEN, true);
+        status.addView(dot);
+        connectionText = text("  الأجهزة القريبة • الاستقبال متوقف", 12, MUTED, true);
+        status.addView(connectionText);
+        page.addView(status, params(-1, -2, 0, 0, 0, 20));
 
-        LinearLayout tools3 = new LinearLayout(this);
-        tools3.setOrientation(LinearLayout.HORIZONTAL);
-        tools3.setPadding(0, dp(10), 0, 0);
-        tools3.addView(toolCard("إرسال مجلد كامل", "مع كل الملفات والمجلدات الفرعية", "▣", this::openFolderPicker),
-                new LinearLayout.LayoutParams(0, dp(104), 1));
-        tools3.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
-        tools3.addView(toolCard("سجل النقل", "آخر عمليات الإرسال والاستقبال", "◷", this::showHistoryInfo),
-                new LinearLayout.LayoutParams(0, dp(104), 1));
-        page.addView(tools3);
+        page.addView(sectionTitle("أدوات إضافية", "كل وظائف المشاركة في مكان واحد"));
+        LinearLayout rowOne = new LinearLayout(this);
+        rowOne.setOrientation(LinearLayout.HORIZONTAL);
+        rowOne.addView(toolCard("التطبيقات", "مشاركة APK", "▣", this::showInstalledApps),
+                new LinearLayout.LayoutParams(0, dp(100), 1));
+        rowOne.addView(space(9), new LinearLayout.LayoutParams(dp(9), 1));
+        rowOne.addView(toolCard("إرسال مجلد", "المجلدات الفرعية أيضًا", "▤", this::openFolderPicker),
+                new LinearLayout.LayoutParams(0, dp(100), 1));
+        page.addView(rowOne, params(-1, -2, 0, 0, 0, 9));
+
+        LinearLayout rowTwo = new LinearLayout(this);
+        rowTwo.setOrientation(LinearLayout.HORIZONTAL);
+        rowTwo.addView(toolCard("الملفات المستلمة", "فتح مجلد الاستقبال", "▧", this::showReceivedFolder),
+                new LinearLayout.LayoutParams(0, dp(100), 1));
+        rowTwo.addView(space(9), new LinearLayout.LayoutParams(dp(9), 1));
+        rowTwo.addView(toolCard("اتصال يدوي", "استخدم رمز الاقتران", "⌁", this::showInviteEntry),
+                new LinearLayout.LayoutParams(0, dp(100), 1));
+        page.addView(rowTwo, params(-1, -2, 0, 0, 0, 14));
 
         LinearLayout footer = new LinearLayout(this);
         footer.setGravity(Gravity.CENTER);
-        footer.setPadding(0, dp(22), 0, 0);
-        footer.addView(text("AboAdam Share  •  نقل مباشر عبر الشبكة المحلية", 11, MUTED, false));
+        footer.setPadding(0, dp(18), 0, 0);
+        footer.addView(text("AboAdam Share  •  مشاركة سهلة وآمنة", 11, MUTED, false));
         page.addView(footer);
     }
 
-    private View actionCard(String title, String subtitle, String glyph, int[] colors, Runnable action) {
+    private View actionCard(String title, String subtitle, int iconRes, int[] colors, Runnable action) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(15), dp(15), dp(15), dp(14));
@@ -274,18 +280,40 @@ public final class HomeActivity extends Activity {
         card.setBackground(roundGradient(colors, 23));
         card.setFocusable(true);
         card.setClickable(true);
-        TextView icon = text(glyph, 27, Color.WHITE, true);
-        icon.setGravity(Gravity.CENTER);
-        icon.setBackground(round(Color.argb(48, 255, 255, 255), 16, Color.argb(65, 255, 255, 255)));
-        card.addView(icon, params(dp(48), dp(48), 0, 0, 0, 13));
-        card.addView(text(title, 22, Color.WHITE, true));
-        TextView detail = text(subtitle, 11, Color.rgb(235, 244, 255), false);
-        detail.setPadding(0, dp(5), 0, dp(9));
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(iconRes);
+        icon.setPadding(dp(11), dp(11), dp(11), dp(11));
+        icon.setBackground(round(Color.argb(42, 255, 255, 255), 15, Color.argb(60, 255, 255, 255)));
+        card.addView(icon, params(dp(46), dp(46), 0, 0, 0, 11));
+        card.addView(text(title, 21, Color.WHITE, true));
+        TextView detail = text(subtitle, 10, Color.rgb(235, 244, 255), false);
+        detail.setPadding(0, dp(4), 0, dp(7));
         card.addView(detail);
-        TextView go = text("ابدأ الآن  ←", 12, Color.WHITE, true);
-        card.addView(go);
+        card.addView(text("ابدأ الآن  ←", 11, Color.WHITE, true));
         card.setOnClickListener(v -> action.run());
         card.setOnFocusChangeListener((v, focused) -> v.setAlpha(focused ? 0.88f : 1f));
+        return card;
+    }
+
+    private View shortcutCard(String title, int iconRes, Runnable action) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER);
+        card.setPadding(dp(6), dp(9), dp(6), dp(8));
+        card.setBackground(round(SURFACE_2, 16, Color.rgb(43, 62, 91)));
+        card.setFocusable(true);
+        card.setClickable(true);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(iconRes);
+        icon.setPadding(dp(4), dp(4), dp(4), dp(4));
+        card.addView(icon, new LinearLayout.LayoutParams(dp(29), dp(29)));
+        TextView label = text(title, 11, TEXT, true);
+        label.setGravity(Gravity.CENTER);
+        label.setPadding(0, dp(5), 0, 0);
+        card.addView(label);
+        card.setOnClickListener(v -> action.run());
+        card.setOnFocusChangeListener((v, focused) -> v.setBackground(round(
+                focused ? SURFACE : SURFACE_2, 16, focused ? CYAN : Color.rgb(43, 62, 91))));
         return card;
     }
 
@@ -321,6 +349,83 @@ public final class HomeActivity extends Activity {
         return box;
     }
 
+    private View buildBottomNavigation(ScrollView scroll) {
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setGravity(Gravity.CENTER);
+        nav.setPadding(dp(8), dp(7), dp(8), dp(7));
+        nav.setBackground(round(SURFACE, 0, Color.rgb(42, 57, 83)));
+        nav.addView(navItem("الرئيسية", R.drawable.ic_share_nav_home, () -> scroll.smoothScrollTo(0, 0)), new LinearLayout.LayoutParams(0, -1, 1));
+        nav.addView(navItem("الملفات", R.drawable.ic_share_nav_files, this::showFileCategories), new LinearLayout.LayoutParams(0, -1, 1));
+        nav.addView(navItem("الأجهزة", R.drawable.ic_share_nav_devices, this::showDevicesMenu), new LinearLayout.LayoutParams(0, -1, 1));
+        nav.addView(navItem("المزيد", R.drawable.ic_share_nav_more, this::showMoreMenu), new LinearLayout.LayoutParams(0, -1, 1));
+        return nav;
+    }
+
+    private View navItem(String label, int iconRes, Runnable action) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER);
+        item.setFocusable(true);
+        item.setClickable(true);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(iconRes);
+        icon.setColorFilter(CYAN);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        item.addView(icon, new LinearLayout.LayoutParams(dp(23), dp(23)));
+        TextView title = text(label, 10, MUTED, true);
+        title.setGravity(Gravity.CENTER);
+        item.addView(title);
+        item.setContentDescription(label);
+        item.setOnClickListener(v -> action.run());
+        item.setOnFocusChangeListener((v, focused) -> {
+            v.setAlpha(focused ? 0.78f : 1f);
+            title.setTextColor(focused ? TEXT : MUTED);
+        });
+        return item;
+    }
+
+    private void showFileCategories() {
+        String[] labels = {"كل الملفات", "الصور", "الفيديو", "الموسيقى والصوت", "المستندات", "ملفات التطبيقات APK"};
+        String[] types = {"*/*", "image/*", "video/*", "audio/*",
+                "application/*", "application/vnd.android.package-archive"};
+        new AlertDialog.Builder(this).setTitle("اختر نوع الملفات")
+                .setItems(labels, (dialog, which) -> openFilePickerForType(types[which])).show();
+    }
+
+    private void showDevicesMenu() {
+        new AlertDialog.Builder(this).setTitle("الأجهزة القريبة")
+                .setItems(new String[]{"استقبال من جهاز آخر", "الاتصال برمز اقتران"}, (dialog, which) -> {
+                    if (which == 0) startReceiver();
+                    else showInviteEntry();
+                }).show();
+    }
+
+    private void showMoreMenu() {
+        new AlertDialog.Builder(this).setTitle("المزيد من الأدوات")
+                .setItems(new String[]{"التطبيقات المثبتة", "إرسال مجلد", "مشاركة ويب بدون تثبيت",
+                        "الملفات المستلمة", "سجل النقل", "الإعدادات ومعلومات التطبيق"}, (dialog, which) -> {
+                    if (which == 0) showInstalledApps();
+                    else if (which == 1) openFolderPicker();
+                    else if (which == 2) openWebSharePicker();
+                    else if (which == 3) showReceivedFolder();
+                    else if (which == 4) showHistoryInfo();
+                    else showSettingsMenu();
+                }).show();
+    }
+
+    private void showSettingsMenu() {
+        new AlertDialog.Builder(this).setTitle("الإعدادات")
+                .setItems(new String[]{"سجل النقل", "الملفات المستلمة", "معلومات التطبيق"}, (dialog, which) -> {
+                    if (which == 0) showHistoryInfo();
+                    else if (which == 1) showReceivedFolder();
+                    else new AlertDialog.Builder(this)
+                            .setTitle("AboAdam Share")
+                            .setMessage("مشاركة الملفات بسرعة وأمان عبر الشبكة المحلية.")
+                            .setPositiveButton("حسنًا", null).show();
+                }).show();
+    }
+
     private void startReceiver() {
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -337,8 +442,7 @@ public final class HomeActivity extends Activity {
             // Android permits foreground-service startup even if notification display is declined.
             setConnection("جارٍ تجهيز الاستقبال…", true);
             TransferForegroundService.start(this);
-        }
-    }
+        }    }
 
     private void refreshReceiverState() {
         SharedPreferences prefs = getSharedPreferences("transfer_service_state", MODE_PRIVATE);
@@ -376,17 +480,12 @@ public final class HomeActivity extends Activity {
         address.setGravity(Gravity.CENTER);
         address.setPadding(0, dp(12), 0, dp(3));
         content.addView(address);
-        TextView hint = text("يمكنك نسخ رمز الاقتران وإرساله للجهاز الآخر.", 11, MUTED, false);
+        TextView hint = text("افتح الكاميرا في الجهاز الآخر وامسح الرمز للاتصال.", 11, MUTED, false);
         hint.setGravity(Gravity.CENTER);
         content.addView(hint);
         AlertDialog dialog = new AlertDialog.Builder(this).setView(content)
                 .setNegativeButton("إيقاف الاستقبال", (d, w) -> TransferForegroundService.stop(this))
-                .setPositiveButton("نسخ الرمز", (d, w) -> {
-                    android.content.ClipboardManager clipboard =
-                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                    clipboard.setPrimaryClip(ClipData.newPlainText("AboAdam Share invite", invite));
-                    toast("تم نسخ رمز الاقتران");
-                }).create();
+                .setPositiveButton("تم", null).create();
         dialog.show();
         dialog.getWindow().setBackgroundDrawable(round(SURFACE, 22, SURFACE));
     }
@@ -484,10 +583,75 @@ public final class HomeActivity extends Activity {
         }, "AboAdamApkExporter").start();
     }
 
-    private void openFilePicker() {
+    private void openWebSharePicker() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try { startActivityForResult(intent, PICK_WEB_FILES); }
+        catch (Exception error) { toast("تعذّر فتح مدير الملفات"); }
+    }
+
+    private void startWebShare() {
+        if (selectedUris.isEmpty()) { toast("اختر ملفات للمشاركة أولاً"); return; }
+        if (webShareServer != null) webShareServer.close();
+        ArrayList<WebShareServer.SharedFile> files = new ArrayList<>();
+        for (int i = 0; i < selectedUris.size(); i++) {
+            files.add(new WebShareServer.SharedFile(selectedUris.get(i), selectedNames.get(i)));
+        }
+        webShareServer = new WebShareServer(this, files, new WebShareServer.Listener() {
+            @Override public void onStarted(String url) {
+                runOnUiThread(() -> showWebShareDialog(url));
+            }
+            @Override public void onError(String message) {
+                runOnUiThread(() -> toast(message));
+            }
+        });
+        try { webShareServer.start(); }
+        catch (Exception error) {
+            toast(error.getMessage() == null ? "تعذّر تشغيل مشاركة الويب" : error.getMessage());
+            webShareServer.close();
+            webShareServer = null;
+        }
+    }
+
+    private void showWebShareDialog(String url) {
+        if (isFinishing()) return;
+        LinearLayout box = dialogContent();
+        TextView title = text("مشاركة بدون تثبيت التطبيق", 20, TEXT, true);
+        title.setGravity(Gravity.CENTER);
+        box.addView(title);
+        TextView hint = text("امسح الرمز بكاميرا الهاتف الآخر. يجب أن يكون الجهازان على نفس Wi-Fi أو نقطة الاتصال.", 12, MUTED, false);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(0, dp(8), 0, dp(14));
+        box.addView(hint);
+        ImageView qr = new ImageView(this);
+        qr.setImageBitmap(makeQr(url));
+        qr.setBackground(round(Color.WHITE, 18, Color.WHITE));
+        qr.setPadding(dp(10), dp(10), dp(10), dp(10));
+        LinearLayout.LayoutParams qrLp = new LinearLayout.LayoutParams(dp(236), dp(236));
+        qrLp.gravity = Gravity.CENTER;
+        box.addView(qr, qrLp);
+        TextView address = text(url, 12, CYAN, true);
+        address.setGravity(Gravity.CENTER);
+        address.setPadding(0, dp(12), 0, dp(4));
+        box.addView(address);
+        AlertDialog dialog = new AlertDialog.Builder(this).setView(box)
+                .setPositiveButton("إخفاء", null)
+                .setNegativeButton("إيقاف المشاركة", (d, w) -> {
+                    if (webShareServer != null) { webShareServer.close(); webShareServer = null; }
+                    toast("تم إيقاف مشاركة الويب");
+                }).setCancelable(false).create();
+        dialog.show();
+    }
+
+    private void openFilePicker() { openFilePickerForType("*/*"); }
+
+    private void openFilePickerForType(String mimeType) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(mimeType == null ? "*/*" : mimeType);
         intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         try { startActivityForResult(intent, PICK_FILES); }
@@ -512,11 +676,20 @@ public final class HomeActivity extends Activity {
             }
             return;
         }
+        if (requestCode == PICK_WEB_FILES) {
+            selectedUris.clear();
+            selectedNames.clear();
+            if (data.getClipData() != null) {
+                ClipData clip = data.getClipData();
+                for (int i = 0; i < clip.getItemCount(); i++) addSelectedUri(clip.getItemAt(i).getUri(), data);
+            } else if (data.getData() != null) addSelectedUri(data.getData(), data);
+            if (!selectedUris.isEmpty()) startWebShare();
+            return;
+        }
         if (requestCode != PICK_FILES) return;
         selectedUris.clear();
         selectedNames.clear();
-        if (data.getClipData() != null) {
-            ClipData clip = data.getClipData();
+        if (data.getClipData() != null) {            ClipData clip = data.getClipData();
             for (int i = 0; i < clip.getItemCount(); i++) addSelectedUri(clip.getItemAt(i).getUri(), data);
         } else if (data.getData() != null) addSelectedUri(data.getData(), data);
         if (selectedUris.isEmpty()) return;
