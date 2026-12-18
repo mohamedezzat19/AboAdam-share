@@ -70,6 +70,8 @@ public final class HomeActivity extends Activity {
     private static final int PICK_FOLDER = 7103;
     private static final int PICK_WEB_FILES = 7104;
     private static final int REQUEST_NOTIFICATIONS = 7102;
+    private static final int REQUEST_MEDIA_PERMISSIONS = 7105;
+    private String pendingMediaKind = "";
     private static final int BG = Color.rgb(16, 29, 53);
     private static final int SURFACE = Color.rgb(19, 28, 48);
     private static final int SURFACE_2 = Color.rgb(25, 38, 63);
@@ -502,7 +504,13 @@ public final class HomeActivity extends Activity {
             // Android permits foreground-service startup even if notification display is declined.
             setConnection("جارٍ تجهيز الاستقبال…", true);
             TransferForegroundService.start(this);
-        }    }
+        } else if (requestCode == REQUEST_MEDIA_PERMISSIONS) {
+            String kind = pendingMediaKind;
+            pendingMediaKind = "";
+            if (kind != null && !kind.isEmpty()) showMediaLibrary(kind);
+            else toast("لم يتم منح صلاحية عرض الملفات");
+        }
+    }
 
     private void refreshReceiverState() {
         SharedPreferences prefs = getSharedPreferences("transfer_service_state", MODE_PRIVATE);
@@ -725,6 +733,24 @@ public final class HomeActivity extends Activity {
     }
 
     private void showMediaLibrary(String kind) {
+        pendingMediaKind = kind;
+        if (Build.VERSION.SDK_INT >= 33) {
+            String permission = "image".equals(kind) ? Manifest.permission.READ_MEDIA_IMAGES
+                    : "video".equals(kind) ? Manifest.permission.READ_MEDIA_VIDEO
+                    : "audio".equals(kind) ? Manifest.permission.READ_MEDIA_AUDIO : null;
+            if (permission != null && checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
+                    && (Build.VERSION.SDK_INT < 34
+                    || checkSelfPermission("android.permission.READ_MEDIA_VISUAL_USER_SELECTED") != PackageManager.PERMISSION_GRANTED)) {
+                ArrayList<String> requested = new ArrayList<>();
+                requested.add(permission);
+                if (Build.VERSION.SDK_INT >= 34) requested.add("android.permission.READ_MEDIA_VISUAL_USER_SELECTED");
+                requestPermissions(requested.toArray(new String[0]), REQUEST_MEDIA_PERMISSIONS);
+                return;
+            }
+        } else if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE}, REQUEST_MEDIA_PERMISSIONS);
+            return;
+        }
         Uri collection;
         String selection = null;
         String[] selectionArgs = null;
