@@ -410,51 +410,6 @@ public final class HomeActivity extends Activity {
         return tile;
     }
 
-    private View shortcutCard(String title, int iconRes, Runnable action) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setGravity(Gravity.CENTER);
-        card.setPadding(dp(6), dp(9), dp(6), dp(8));
-        card.setBackground(round(SURFACE_2, 16, Color.rgb(43, 62, 91)));
-        card.setFocusable(true);
-        card.setClickable(true);
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(iconRes);
-        icon.setPadding(dp(4), dp(4), dp(4), dp(4));
-        card.addView(icon, new LinearLayout.LayoutParams(dp(29), dp(29)));
-        TextView label = text(title, 11, TEXT, true);
-        label.setGravity(Gravity.CENTER);
-        label.setPadding(0, dp(5), 0, 0);
-        card.addView(label);
-        card.setOnClickListener(v -> action.run());
-        card.setOnFocusChangeListener((v, focused) -> v.setBackground(round(
-                focused ? SURFACE : SURFACE_2, 16, focused ? CYAN : Color.rgb(43, 62, 91))));
-        return card;
-    }
-
-    private View toolCard(String title, String subtitle, String glyph, Runnable action) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(13), dp(12), dp(13), dp(10));
-        card.setBackground(round(SURFACE, 18, Color.rgb(42, 57, 83)));
-        card.setFocusable(true);
-        card.setClickable(true);
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        TextView icon = text(glyph, 21, CYAN, true);
-        row.addView(icon, new LinearLayout.LayoutParams(dp(34), dp(32)));
-        row.addView(text(title, 13, TEXT, true));
-        card.addView(row);
-        TextView sub = text(subtitle, 10, MUTED, false);
-        sub.setPadding(0, dp(8), 0, 0);
-        card.addView(sub);
-        card.setOnClickListener(v -> action.run());
-        card.setOnFocusChangeListener((v, focused) ->
-                v.setBackground(round(focused ? SURFACE_2 : SURFACE, 18,
-                        focused ? CYAN : Color.rgb(42, 57, 83))));
-        return card;
-    }
-
     private View sectionTitle(String title, String subtitle) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -462,17 +417,6 @@ public final class HomeActivity extends Activity {
         box.addView(text(title, 17, TEXT, true));
         box.addView(text(subtitle, 11, MUTED, false));
         return box;
-    }
-
-    private View buildBottomNavigation() {
-        LinearLayout nav = new LinearLayout(this);
-        nav.setOrientation(LinearLayout.HORIZONTAL);
-        nav.setGravity(Gravity.CENTER);
-        nav.setPadding(dp(8), dp(7), dp(8), dp(7));
-        nav.setBackground(round(SURFACE, 0, Color.rgb(42, 57, 83)));
-        nav.addView(navItem("إرسال", R.drawable.ic_share_send, this::openFilePicker), new LinearLayout.LayoutParams(0, -1, 1));
-        nav.addView(navItem("تنزيل", R.drawable.ic_share_download, this::showDownloadCenter), new LinearLayout.LayoutParams(0, -1, 1));
-        return nav;
     }
 
     private View navItem(String label, int iconRes, Runnable action) {
@@ -571,41 +515,6 @@ public final class HomeActivity extends Activity {
             arrow.setText(opening ? "⌃" : "⌄");
         });
         return section;
-    }
-
-    private void showFileCategories() {
-        String[] labels = {"كل الملفات", "الصور", "الفيديو", "الموسيقى والصوت", "المستندات", "التطبيقات", "المجلدات"};
-        Runnable[] actions = {
-                this::openFilePicker,
-                () -> showMediaLibrary("image"),
-                () -> showMediaLibrary("video"),
-                () -> showMediaLibrary("audio"),
-                () -> showMediaLibrary("document"),
-                this::showInstalledApps,
-                this::openFolderPicker
-        };
-        new AlertDialog.Builder(this).setTitle("اختر نوع الملفات")
-                .setItems(labels, (dialog, which) -> actions[which].run()).show();
-    }
-
-    private void showDevicesMenu() {
-        new AlertDialog.Builder(this).setTitle("الأجهزة القريبة")
-                .setItems(new String[]{"استقبال من جهاز آخر", "الاتصال برمز اقتران"}, (dialog, which) -> {
-                    if (which == 0) startReceiver();
-                    else showInviteEntry();
-                }).show();
-    }
-
-    private void showMoreMenu() {
-        new AlertDialog.Builder(this).setTitle("المزيد من الأدوات")
-                .setItems(new String[]{"التطبيقات المثبتة", "إرسال مجلد",
-                        "الملفات المستلمة", "سجل النقل", "الإعدادات ومعلومات التطبيق"}, (dialog, which) -> {
-                    if (which == 0) showInstalledApps();
-                    else if (which == 1) openFolderPicker();
-                    else if (which == 2) showReceivedFolder();
-                    else if (which == 3) showHistoryInfo();
-                    else showSettingsMenu();
-                }).show();
     }
 
     private void showSettingsMenu() {
