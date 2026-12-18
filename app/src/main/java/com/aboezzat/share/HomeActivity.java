@@ -169,16 +169,12 @@ public final class HomeActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setBackgroundColor(BG);
         page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(18), dp(16), dp(18), dp(28));
         page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        scroll.addView(page);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        root.addView(buildBottomNavigation(scroll), params(-1, 66, 0, 0, 0, 0));
+        root.addView(page, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(buildBottomNavigation(), params(-1, 58, 0, 0, 0, 0));
         setContentView(root);
 
         // Header — matching the approved AboAdam Share home concept.
@@ -270,11 +266,7 @@ public final class HomeActivity extends Activity {
         note.setPadding(dp(12), dp(8), dp(12), dp(8));
         page.addView(note, params(-1, -2, 0, 0, 0, 10));
 
-        LinearLayout footer = new LinearLayout(this);
-        footer.setGravity(Gravity.CENTER);
-        footer.setPadding(0, dp(18), 0, 0);
-        footer.addView(text("AboAdam Share  •  مشاركة سهلة وآمنة", 11, MUTED, false));
-        page.addView(footer);
+
     }
 
     private View actionCard(String title, String subtitle, int iconRes, int[] colors, Runnable action) {
@@ -395,17 +387,14 @@ public final class HomeActivity extends Activity {
         return box;
     }
 
-    private View buildBottomNavigation(ScrollView scroll) {
+    private View buildBottomNavigation() {
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
         nav.setGravity(Gravity.CENTER);
         nav.setPadding(dp(8), dp(7), dp(8), dp(7));
         nav.setBackground(round(SURFACE, 0, Color.rgb(42, 57, 83)));
-        nav.addView(navItem("الرئيسية", R.drawable.ic_share_nav_home, () -> scroll.smoothScrollTo(0, 0)), new LinearLayout.LayoutParams(0, -1, 1));
         nav.addView(navItem("إرسال", R.drawable.ic_share_send, this::openFilePicker), new LinearLayout.LayoutParams(0, -1, 1));
-        nav.addView(navItem("استقبال", R.drawable.ic_share_download, this::startReceiver), new LinearLayout.LayoutParams(0, -1, 1));
-        nav.addView(navItem("الملفات", R.drawable.ic_share_nav_files, this::showFileCategories), new LinearLayout.LayoutParams(0, -1, 1));
-        nav.addView(navItem("المزيد", R.drawable.ic_share_nav_more, this::showMoreMenu), new LinearLayout.LayoutParams(0, -1, 1));
+        nav.addView(navItem("تنزيل", R.drawable.ic_share_download, this::showDownloadCenter), new LinearLayout.LayoutParams(0, -1, 1));
         return nav;
     }
 
@@ -433,11 +422,18 @@ public final class HomeActivity extends Activity {
     }
 
     private void showFileCategories() {
-        String[] labels = {"كل الملفات", "الصور", "الفيديو", "الموسيقى والصوت", "المستندات", "ملفات التطبيقات APK"};
-        String[] types = {"*/*", "image/*", "video/*", "audio/*",
-                "application/*", "application/vnd.android.package-archive"};
+        String[] labels = {"كل الملفات", "الصور", "الفيديو", "الموسيقى والصوت", "المستندات", "التطبيقات", "المجلدات"};
+        Runnable[] actions = {
+                this::openFilePicker,
+                () -> showMediaLibrary("image"),
+                () -> showMediaLibrary("video"),
+                () -> showMediaLibrary("audio"),
+                () -> showMediaLibrary("document"),
+                this::showInstalledApps,
+                this::openFolderPicker
+        };
         new AlertDialog.Builder(this).setTitle("اختر نوع الملفات")
-                .setItems(labels, (dialog, which) -> openFilePickerForType(types[which])).show();
+                .setItems(labels, (dialog, which) -> actions[which].run()).show();
     }
 
     private void showDevicesMenu() {
@@ -475,6 +471,19 @@ public final class HomeActivity extends Activity {
     }
 
     private void startReceiver() {
+        SharedPreferences prefs = getSharedPreferences("transfer_service_state", MODE_PRIVATE);
+        if (prefs.getBoolean("running", false)) {
+            String host = prefs.getString("host", "");
+            int port = prefs.getInt("port", 0);
+            activeInvite = prefs.getString("invite", "");
+            if (!activeInvite.isEmpty() && port > 0) {
+                showReceiveDialog(host, port, activeInvite);
+            } else {
+                TransferForegroundService.stop(this);
+                setConnection("جارٍ إيقاف الاستقبال…", false);
+            }
+            return;
+        }
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQUEST_NOTIFICATIONS);
