@@ -772,46 +772,22 @@ public final class HomeActivity extends Activity {
 
     private void showDownloadCenter() {
         LinearLayout box = dialogContent();
-        TextView intro = text("تنزيل فيديو أو صوت من رابط مباشر", 14, TEXT, true);
+        TextView intro = text("تنزيل فيديو أو صوت من الإنترنت", 17, TEXT, true);
         box.addView(intro);
-        TextView hint = text("الصق رابط ملف وسائط مباشر (MP4 أو MP3 أو أي صيغة يدعمها الجهاز). روابط صفحات المنصات تحتاج محرك استخراج منفصل.", 11, MUTED, false);
-        hint.setPadding(0, dp(8), 0, dp(12));
+        TextView hint = text("يدعم حاليًا روابط ملفات الوسائط المباشرة. تنزيل الروابط من صفحات المنصات يتطلب محرك استخراج خاص بكل منصة، ولن نعرضه كأنه مدعوم قبل اكتماله.", 12, MUTED, false);
+        hint.setPadding(0, dp(8), 0, dp(14));
         box.addView(hint);
         EditText url = new EditText(this);
         url.setSingleLine(true);
-        url.setHint("https://example.com/video.mp4");
+        url.setHint("رابط ملف MP4 أو MP3 أو غيره");
         url.setTextColor(TEXT);
         url.setHintTextColor(MUTED);
         url.setInputType(android.text.InputType.TYPE_TEXT_VARIATION_URI);
         box.addView(url, params(-1, 48, 0, 0, 0, 12));
-        new AlertDialog.Builder(this).setTitle("تنزيل الفيديو والصوت").setView(box)
-                .setNegativeButton("إغلاق", null)
-                .setPositiveButton("بدء التنزيل", (d, w) -> enqueueDirectDownload(url.getText().toString().trim()))
+        new AlertDialog.Builder(this).setTitle("قسم التنزيل")
+                .setView(box).setNegativeButton("إغلاق", null)
+                .setPositiveButton("تنزيل", (d, w) -> enqueueDirectDownload(url.getText().toString().trim()))
                 .show();
-    }
-
-    private void enqueueDirectDownload(String value) {
-        try {
-            Uri uri = Uri.parse(value);
-            String scheme = uri.getScheme();
-            if (scheme == null || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))
-                    || uri.getHost() == null) throw new IllegalArgumentException();
-            DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-            if (manager == null) throw new IllegalStateException("مدير التنزيلات غير متاح");
-            String name = uri.getLastPathSegment();
-            if (name == null || name.trim().isEmpty()) name = "AboAdam-" + System.currentTimeMillis();
-            DownloadManager.Request request = new DownloadManager.Request(uri);
-            request.setTitle(name);
-            request.setDescription("AboAdam Share • تنزيل مباشر");
-            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            request.setAllowedOverMetered(true);
-            request.setAllowedOverRoaming(true);
-            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
-            manager.enqueue(request);
-            toast("بدأ التنزيل • " + name);
-        } catch (Exception error) {
-            toast("الرابط غير صالح أو ليس رابط ملف مباشر");
-        }
     }
 
     private static final class MediaEntry {
@@ -991,7 +967,7 @@ public final class HomeActivity extends Activity {
                 try {
                     Bitmap bitmap = getContentResolver().loadThumbnail(entry.uri, new android.util.Size(dp(112), dp(112)), null);
                     main.post(() -> {
-                        if (thumb.getTag() == entry.uri && bitmap != null) thumb.setImageBitmap(bitmap);
+                        if (entry.uri.equals(thumb.getTag()) && bitmap != null) thumb.setImageBitmap(bitmap);
                     });
                 } catch (Exception ignored) { }
             });
