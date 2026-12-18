@@ -141,6 +141,12 @@ public final class TransferLanServer implements AutoCloseable {
                             return;
                         }
                         String safeInvite = escapeHtml(invite);
+                        String latestApkUrl = "https://github.com/mohamedezzat19/AboAdam-share/releases/latest/download/app-release.apk";
+                        String appIntent = "intent://pair" + inviteUri.getEncodedQuery()
+                                + "#Intent;scheme=aboadamshare;package=com.aboezzat.share;S.browser_fallback_url="
+                                + Uri.encode(latestApkUrl) + ";end";
+                        String safeAppIntent = escapeHtml(appIntent);
+                        String safeLatestApk = escapeHtml(latestApkUrl);
                         String safeKey = escapeHtml(secret);
                         String html = "<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'>"
                                 + "<meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1'>"
@@ -156,8 +162,11 @@ public final class TransferLanServer implements AutoCloseable {
                                 + "<section class='card'><h3>إرسال ملفات إلى هذا الجهاز</h3>"
                                 + "<input id='files' type='file' multiple><button id='send'>إرسال الملفات</button>"
                                 + "<p id='status'>اختر الملفات ثم اضغط إرسال.</p></section>"
-                                + "<section class='card'><h3>لديك التطبيق؟</h3><p>يمكنك فتح التطبيق لإرسال الملفات بسرعة أكبر.</p>"
-                                + "<a class='pick' href='" + safeInvite + "'>فتح AboAdam Share</a></section></main>"
+                                + "<section class='card'><h3>تطبيق AboAdam Share</h3>"
+                                + "<p>اضغط لفتح التطبيق إذا كان مثبتًا. إذا لم يكن موجودًا، سيُفتح تنزيل أحدث إصدار متاح تلقائيًا.</p>"
+                                + "<a class='pick' href='" + safeAppIntent + "'>فتح التطبيق / تحميل أحدث نسخة</a>"
+                                + "<p><a style='color:#55d8e8' href='" + safeLatestApk + "'>تحميل التطبيق مباشرةً</a></p>"
+                                + "</section></main>"
                                 + "<script>const key='" + safeKey + "';const btn=document.getElementById('send');"
                                 + "btn.onclick=async()=>{const fs=[...document.getElementById('files').files];"
                                 + "if(!fs.length){alert('اختر ملفًا واحدًا على الأقل');return;}btn.disabled=true;"
