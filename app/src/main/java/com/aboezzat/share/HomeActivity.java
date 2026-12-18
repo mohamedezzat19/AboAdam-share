@@ -209,7 +209,7 @@ public final class HomeActivity extends Activity {
         bottomNav.setGravity(Gravity.CENTER);
         bottomNav.setPadding(dp(8), dp(7), dp(8), dp(7));
         bottomNav.setBackground(round(SURFACE, 0, Color.rgb(42, 57, 83)));
-        bottomNav.addView(navItem("مشاركة", R.drawable.ic_share_send,
+        bottomNav.addView(navItem("مشاركة", R.drawable.ic_share_nav_home,
                 () -> switchHomeMode(false)), new LinearLayout.LayoutParams(0, -1, 1));
         bottomNav.addView(navItem("AboAdam Downloader", R.drawable.ic_share_download,
                 () -> switchHomeMode(true)), new LinearLayout.LayoutParams(0, -1, 1));
@@ -221,7 +221,7 @@ public final class HomeActivity extends Activity {
         top.setOrientation(LinearLayout.HORIZONTAL);
 
         ImageView logo = new ImageView(this);
-        logo.setImageResource(R.drawable.ic_share_send);
+        logo.setImageResource(R.drawable.ic_share_phone);
         logo.setPadding(dp(10), dp(10), dp(10), dp(10));
         logo.setBackground(roundGradient(new int[]{Color.rgb(40, 120, 240), Color.rgb(31, 93, 210)}, 14));
         top.addView(logo, new LinearLayout.LayoutParams(dp(44), dp(44)));
@@ -254,11 +254,11 @@ public final class HomeActivity extends Activity {
         primary.addView(featureTile("إرسال ملفات", R.drawable.ic_share_send, this::openFilePicker),
                 new LinearLayout.LayoutParams(0, dp(96), 1));
         primary.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
-        primary.addView(featureTile("استقبال", R.drawable.ic_share_download, this::startReceiver),
+        primary.addView(featureTile("استقبال", R.drawable.ic_share_nav_devices, this::startReceiver),
                 new LinearLayout.LayoutParams(0, dp(96), 1));
         page.addView(primary, params(-1, -2, 0, 0, 0, 14));
 
-        page.addView(treeSection("تصفح واختيار الملفات",
+        page.addView(treeSection("تصفح واختيار الملفات", R.drawable.ic_share_nav_files,
                 "افتح القسم المطلوب بدل عرض كل التصنيفات على الصفحة",
                 new String[]{"الصور", "الفيديو", "الموسيقى والصوت", "المستندات", "التطبيقات", "المجلدات"},
                 new int[]{R.drawable.ic_share_photos, R.drawable.ic_share_video, R.drawable.ic_share_music,
@@ -268,7 +268,7 @@ public final class HomeActivity extends Activity {
                         this::showInstalledApps, this::openFolderPicker}),
                 params(-1, -2, 0, 0, 0, 9));
 
-        page.addView(treeSection("الملفات والسجل",
+        page.addView(treeSection("الملفات والسجل", R.drawable.ic_share_history,
                 "الوصول للملفات المستلمة وسجل عمليات النقل",
                 new String[]{"الملفات المستلمة", "سجل النقل"},
                 new int[]{R.drawable.ic_share_folders, R.drawable.ic_share_history},
@@ -290,7 +290,7 @@ public final class HomeActivity extends Activity {
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setOrientation(LinearLayout.HORIZONTAL);
         ImageView logo = new ImageView(this);
-        logo.setImageResource(R.drawable.ic_share_download);
+        logo.setImageResource(R.drawable.ic_share_globe);
         logo.setPadding(dp(10), dp(10), dp(10), dp(10));
         logo.setBackground(roundGradient(new int[]{Color.rgb(40, 120, 240), Color.rgb(31, 93, 210)}, 14));
         top.addView(logo, new LinearLayout.LayoutParams(dp(46), dp(46)));
@@ -339,7 +339,7 @@ public final class HomeActivity extends Activity {
         page.addView(sectionTitle("التنزيلات", "تابع الملفات التي يجري تنزيلها أو اكتملت"),
                 params(-1, -2, 0, 0, 0, 8));
         page.addView(actionCard("سجل التنزيلات", "التقدم والملفات المكتملة وإدارة التنزيل", 
-                R.drawable.ic_share_download, new int[]{Color.rgb(34, 105, 160), Color.rgb(25, 66, 118)},
+                R.drawable.ic_share_history, new int[]{Color.rgb(34, 105, 160), Color.rgb(25, 66, 118)},
                 () -> DownloadManagerDialog.show(this, "all", "")),
                 new LinearLayout.LayoutParams(-1, dp(118)));
         page.addView(text("للتنزيل من منصات التواصل: افتح الفيديو ثم مشاركة ← AboAdam Share. ستظهر خيارات الفيديو والصوت والجودات التي يوفرها المصدر.",
@@ -498,7 +498,7 @@ public final class HomeActivity extends Activity {
         return item;
     }
 
-    private View treeSection(String title, String subtitle, String[] labels,
+    private View treeSection(String title, int iconRes, String subtitle, String[] labels,
                               int[] icons, Runnable[] actions) {
         LinearLayout section = new LinearLayout(this);
         section.setOrientation(LinearLayout.VERTICAL);
@@ -510,7 +510,7 @@ public final class HomeActivity extends Activity {
         header.setPadding(dp(13), dp(11), dp(13), dp(11));
 
         ImageView leading = new ImageView(this);
-        leading.setImageResource(R.drawable.ic_share_nav_files);
+        leading.setImageResource(iconRes);
         leading.setColorFilter(CYAN);
         header.addView(leading, new LinearLayout.LayoutParams(dp(25), dp(25)));
 
