@@ -260,13 +260,12 @@ public final class HomeActivity extends Activity {
 
         page.addView(treeSection("تصفح واختيار الملفات",
                 "افتح القسم المطلوب بدل عرض كل التصنيفات على الصفحة",
-                new String[]{"كل الملفات", "الصور", "الفيديو", "الموسيقى والصوت", "المستندات", "التطبيقات", "المجلدات"},
-                new int[]{R.drawable.ic_share_local, R.drawable.ic_share_photos, R.drawable.ic_share_video,
-                        R.drawable.ic_share_music, R.drawable.ic_share_documents, R.drawable.ic_share_apps,
-                        R.drawable.ic_share_folders},
-                new Runnable[]{this::openFilePicker, () -> showMediaLibrary("image"),
-                        () -> showMediaLibrary("video"), () -> showMediaLibrary("audio"),
-                        () -> showMediaLibrary("document"), this::showInstalledApps, this::openFolderPicker}),
+                new String[]{"الصور", "الفيديو", "الموسيقى والصوت", "المستندات", "التطبيقات", "المجلدات"},
+                new int[]{R.drawable.ic_share_photos, R.drawable.ic_share_video, R.drawable.ic_share_music,
+                        R.drawable.ic_share_documents, R.drawable.ic_share_apps, R.drawable.ic_share_folders},
+                new Runnable[]{() -> showMediaLibrary("image"), () -> showMediaLibrary("video"),
+                        () -> showMediaLibrary("audio"), () -> showMediaLibrary("document"),
+                        this::showInstalledApps, this::openFolderPicker}),
                 params(-1, -2, 0, 0, 0, 9));
 
         page.addView(treeSection("الملفات والسجل",
@@ -558,12 +557,18 @@ public final class HomeActivity extends Activity {
                     item.setBackground(round(focused ? SURFACE_2 : SURFACE, 11,
                             focused ? CYAN : Color.rgb(54, 73, 101))));
         }
-        section.addView(children);
+        ScrollView childScroll = new ScrollView(this);
+        childScroll.setFillViewport(false);
+        childScroll.setVerticalScrollBarEnabled(true);
+        childScroll.addView(children, new ScrollView.LayoutParams(-1, -2));
+        int childHeight = Math.min(count * dp(49), dp(176));
+        section.addView(childScroll, new LinearLayout.LayoutParams(-1, childHeight));
+        childScroll.setVisibility(View.GONE);
         header.setFocusable(true);
         header.setClickable(true);
         header.setOnClickListener(v -> {
             boolean opening = children.getVisibility() != View.VISIBLE;
-            children.setVisibility(opening ? View.VISIBLE : View.GONE);
+            childScroll.setVisibility(opening ? View.VISIBLE : View.GONE);
             arrow.setText(opening ? "⌃" : "⌄");
         });
         return section;
