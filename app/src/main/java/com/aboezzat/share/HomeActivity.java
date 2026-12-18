@@ -132,7 +132,8 @@ public final class HomeActivity extends Activity {
             } else if ("error".equals(type)) {
                 String message = intent.getStringExtra("detail");
                 setConnection(message == null ? "تعذّر تشغيل الاستقبال" : message, false);
-                toast(message == null ? "تعذّر تشغيل الاستقبال" : message);
+                showTransferErrorReport("تشغيل الاستقبال", new java.io.IOException(
+                        message == null ? "تعذّر تشغيل الاستقبال" : message), activeInvite);
             } else if ("stopped".equals(type)) {
                 setConnection("الاستقبال متوقف", false);
             }
@@ -1449,6 +1450,8 @@ public final class HomeActivity extends Activity {
                             && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)).append('\n');
         }
         final String fullReport = report.toString();
+        getSharedPreferences("transfer_diagnostics", MODE_PRIVATE).edit()
+                .putString("last_report", fullReport).putLong("last_time", System.currentTimeMillis()).apply();
         new AlertDialog.Builder(this).setTitle("فشل النقل — تقرير التشخيص")
                 .setMessage(fullReport)
                 .setPositiveButton("نسخ التقرير", (d, w) -> {
