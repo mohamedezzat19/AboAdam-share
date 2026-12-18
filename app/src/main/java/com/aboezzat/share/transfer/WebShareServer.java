@@ -145,16 +145,27 @@ public final class WebShareServer implements AutoCloseable {
             .append("border:1px solid #344c70;border-radius:15px;margin:12px 0}")
             .append("small{display:block;color:#b7c6dc;margin-top:5px}</style><main>")
             .append("<h1>AboAdam Share</h1><p>الملفات جاهزة للتنزيل من جهازك القريب.</p>");
+        html.append("<p>").append(files.size()).append(" ملف جاهز للتنزيل</p>");
         for (int i = 0; i < files.size(); i++) {
             SharedFile f = files.get(i);
+            long size = querySize(f.uri);
             html.append("<a href=\"").append(prefix()).append("file/").append(i).append("\" download>")
-                .append(escapeHtml(f.name)).append("<small>اضغط لتنزيل الملف</small></a>");
+                .append(escapeHtml(f.name))
+                .append("<small>").append(size >= 0 ? formatSize(size) : "الحجم غير متاح")
+                .append(" • اضغط لتنزيل الملف</small></a>");
         }
         html.append("<p>المشاركة محلية ومؤقتة. أوقفها من التطبيق بعد الانتهاء.</p></main></html>");
         return html.toString();
     }
 
     private String prefix() { return "/" + token + "/"; }
+
+    private static String formatSize(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024L * 1024) return String.format(Locale.US, "%.1f KB", bytes / 1024.0);
+        if (bytes < 1024L * 1024 * 1024) return String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024));
+        return String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024 * 1024));
+    }
 
     private void streamFile(BufferedOutputStream out, SharedFile file) throws IOException {
         String name = file.name.replace("\r", "_").replace("\n", "_").replace("\"", "_");
@@ -177,8 +188,7 @@ public final class WebShareServer implements AutoCloseable {
     }
 
     private long querySize(Uri uri) {
-        try (Cursor c = resolver.query(uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {
-            if (c != null && c.moveToFirst()) {
+        try (Cursor c = resolver.query(uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {            if (c != null && c.moveToFirst()) {
                 int i = c.getColumnIndex(OpenableColumns.SIZE);
                 if (i >= 0 && !c.isNull(i)) return c.getLong(i);
             }
@@ -223,20 +233,44 @@ public final class WebShareServer implements AutoCloseable {
     private static String findPrivateWifiIpv4() {
         try {
             Enumeration<NetworkInterface> all = NetworkInterface.getNetworkInterfaces();
-            while (all != null && all.hasMoreElements()) {
-                NetworkInterface n = all.nextElement();
-                if (!n.isUp() || n.isLoopback() || n.isVirtual()) continue;
+            ArrayList<NetworkInterface> interfaces = new ArrayList<>();
+            while (all != null && all.hasMoreElements()) interfaces.add(all.nextElement());
+
+            // Prefer common Wi-Fi and hotspot interfaces to avoid selecting a VPN address.
+            for (NetworkInterface n : interfaces) {
+                if (!usableInterface(n)) continue;
                 String name = n.getName() == null ? "" : n.getName().toLowerCase(Locale.ROOT);
                 if (!(name.contains("wlan") || name.contains("wifi") || name.contains("swlan")
-                        || name.equals("ap0"))) continue;
-                Enumeration<InetAddress> addresses = n.getInetAddresses();
-                while (addresses.hasMoreElements()) {
-                    InetAddress a = addresses.nextElement();
-                    if (!(a instanceof Inet4Address) || a.isLoopbackAddress() || a.isLinkLocalAddress()) continue;
-                    String ip = a.getHostAddress();
-                    if (ip != null && (ip.startsWith("10.") || ip.startsWith("192.168.")
-                            || ip.matches("172\\.(1[6-9]|2[0-9]|3[01])\\..*"))) return ip;
-                }
+                        || name.equals("ap0") || name.contains("softap"))) continue;
+                String ip = privateIpv4(n);
+                if (ip != null) return ip;
+            }
+
+            // Android vendors use different hotspot interface names. Fall back to any
+            // active private IPv4 interface when no conventional Wi-Fi name is present.
+            for (NetworkInterface n : interfaces) {
+                if (!usableInterface(n)) continue;
+                String ip = privateIpv4(n);
+                if (ip != null) return ip;
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    private static boolean usableInterface(NetworkInterface n) {
+        try { return n != null && n.isUp() && !n.isLoopback() && !n.isVirtual(); }
+        catch (Exception ignored) { return false; }
+    }
+
+    private static String privateIpv4(NetworkInterface n) {
+        try {
+            Enumeration<InetAddress> addresses = n.getInetAddresses();
+            while (addresses.hasMoreElements()) {
+                InetAddress a = addresses.nextElement();
+                if (!(a instanceof Inet4Address) || a.isLoopbackAddress() || a.isLinkLocalAddress()) continue;
+                String ip = a.getHostAddress();
+                if (ip != null && (ip.startsWith("10.") || ip.startsWith("192.168.")
+                        || ip.matches("172\\.(1[6-9]|2[0-9]|3[01])\\..*"))) return ip;
             }
         } catch (Exception ignored) { }
         return null;
