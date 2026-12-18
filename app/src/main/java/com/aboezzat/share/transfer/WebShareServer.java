@@ -4,6 +4,11 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.provider.OpenableColumns;
 
 import java.io.BufferedInputStream;
@@ -231,31 +236,54 @@ public final class WebShareServer implements AutoCloseable {
         return b.toString();
     }
 
-    private static String findPrivateWifiIpv4() {
+    private String findPrivateWifiIpv4() {
+        try {
+            ConnectivityManager manager = (ConnectivityManager)
+                    context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (manager != null) {
+                Network[] networks = manager.getAllNetworks();
+                for (int pass = 0; pass < 2; pass++) {
+                    for (Network network : networks) {
+                        NetworkCapabilities caps = manager.getNetworkCapabilities(network);
+                        if (caps == null || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue;
+                        boolean preferred = pass == 0
+                                ? caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                                : caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
+                        if (!preferred) continue;
+                        LinkProperties links = manager.getLinkProperties(network);
+                        if (links == null) continue;
+                        for (LinkAddress link : links.getLinkAddresses()) {
+                            InetAddress address = link.getAddress();
+                            if (address instanceof Inet4Address && isPrivateIpv4(address)) {
+                                return address.getHostAddress();
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) { }
         try {
             Enumeration<NetworkInterface> all = NetworkInterface.getNetworkInterfaces();
-            ArrayList<NetworkInterface> interfaces = new ArrayList<>();
-            while (all != null && all.hasMoreElements()) interfaces.add(all.nextElement());
-
-            // Prefer common Wi-Fi and hotspot interfaces to avoid selecting a VPN address.
-            for (NetworkInterface n : interfaces) {
+            while (all != null && all.hasMoreElements()) {
+                NetworkInterface n = all.nextElement();
                 if (!usableInterface(n)) continue;
                 String name = n.getName() == null ? "" : n.getName().toLowerCase(Locale.ROOT);
-                if (!(name.contains("wlan") || name.contains("wifi") || name.contains("swlan")
-                        || name.equals("ap0") || name.contains("softap"))) continue;
-                String ip = privateIpv4(n);
-                if (ip != null) return ip;
-            }
-
-            // Android vendors use different hotspot interface names. Fall back to any
-            // active private IPv4 interface when no conventional Wi-Fi name is present.
-            for (NetworkInterface n : interfaces) {
-                if (!usableInterface(n)) continue;
+                if (name.contains("tun") || name.contains("vpn") || name.contains("ppp")
+                        || name.contains("wg") || name.contains("rmnet") || name.contains("ccmni")) continue;
                 String ip = privateIpv4(n);
                 if (ip != null) return ip;
             }
         } catch (Exception ignored) { }
         return null;
+    }
+
+    private static boolean isPrivateIpv4(InetAddress address) {
+        byte[] b = address.getAddress();
+        int first = b[0] & 255, second = b[1] & 255;
+        return !address.isAnyLocalAddress() && !address.isLoopbackAddress()
+                && !address.isLinkLocalAddress()
+                && (first == 10 || (first == 192 && second == 168)
+                || (first == 172 && second >= 16 && second <= 31));
     }
 
     private static boolean usableInterface(NetworkInterface n) {
