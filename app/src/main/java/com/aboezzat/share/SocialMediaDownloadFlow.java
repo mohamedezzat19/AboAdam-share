@@ -156,8 +156,27 @@ final class SocialMediaDownloadFlow {
                 .setTitle(platform + " • اختر صيغة التنزيل")
                 .setItems(labels, (d, which) -> downloadVideo(activity, referer, options.get(which)))
                 .setNeutralButton("تنزيل صوت MP3", (d, w) -> {
-                    String audio = first.audio == null || first.audio.trim().isEmpty() ? first.video : first.audio;
-                    BrowserFileDownloader.startMp3(activity, audio, referer, first.title);
+                    if ("YouTube".equals(platform)) {
+                        YoutubeDirectExtractor.extractAvailableAudioQualities(referer,
+                                new YoutubeDirectExtractor.QualityCallback() {
+                            @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> audioOptions) {
+                                String[] audioLabels = new String[audioOptions.size()];
+                                for (int i = 0; i < audioOptions.size(); i++)
+                                    audioLabels[i] = "MP3 • " + audioOptions.get(i).quality;
+                                new AlertDialog.Builder(activity).setTitle("اختر جودة الصوت")
+                                        .setItems(audioLabels, (ad, index) -> BrowserFileDownloader.startMp3(
+                                                activity, audioOptions.get(index).videoUrl, referer,
+                                                audioOptions.get(index).title))
+                                        .setNegativeButton("إغلاق", null).show();
+                            }
+                            @Override public void onError(String reason) {
+                                Toast.makeText(activity, reason, Toast.LENGTH_LONG).show();
+                            }
+                        });
+                    } else {
+                        String audio = first.audio == null || first.audio.trim().isEmpty() ? first.video : first.audio;
+                        BrowserFileDownloader.startMp3(activity, audio, referer, first.title);
+                    }
                 })
                 .setPositiveButton("إدارة التنزيلات", (d, w) -> DownloadManagerDialog.show(activity, "all", referer))
                 .setNegativeButton("إغلاق", null).create();
