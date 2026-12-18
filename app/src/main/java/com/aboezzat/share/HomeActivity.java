@@ -18,6 +18,7 @@ import java.io.FileOutputStream;
 import java.util.Collections;
 import java.util.Comparator;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.util.LruCache;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -54,6 +55,10 @@ import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
 import com.google.zxing.MultiFormatWriter;
 import com.google.zxing.common.BitMatrix;
+import com.google.zxing.BinaryBitmap;
+import com.google.zxing.MultiFormatReader;
+import com.google.zxing.RGBLuminanceSource;
+import com.google.zxing.common.HybridBinarizer;
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 import com.google.zxing.integration.android.IntentIntegrator;
 import com.google.zxing.integration.android.IntentResult;
@@ -76,6 +81,7 @@ public final class HomeActivity extends Activity {
     private static final int PICK_FILES = 7101;
     private static final int PICK_FOLDER = 7103;
     private static final int PICK_WEB_FILES = 7104;
+    private static final int PICK_QR_IMAGE = 7106;
     private static final int REQUEST_NOTIFICATIONS = 7102;
     private static final int REQUEST_MEDIA_PERMISSIONS = 7105;
     private String pendingMediaKind = "";
@@ -1160,6 +1166,11 @@ public final class HomeActivity extends Activity {
             if (scan.getContents() != null) handleScannedPairCode(scan.getContents());
             return;
         }
+        if (requestCode == PICK_QR_IMAGE) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null)
+                decodeQrImage(data.getData());
+            return;
+        }
         if (resultCode != RESULT_OK || data == null) return;
         if (requestCode == PICK_FOLDER) {
             Uri tree = data.getData();
@@ -1260,8 +1271,48 @@ public final class HomeActivity extends Activity {
         box.addView(hint);
         new AlertDialog.Builder(this).setView(box)
                 .setNegativeButton("إلغاء", null)
-                .setPositiveButton("مسح رمز الجهاز", (d, w) -> scanPairQr())
+                .setNeutralButton("اختيار صورة QR", (d, w) -> pickQrImage())
+                .setPositiveButton("مسح بالكاميرا", (d, w) -> scanPairQr())
                 .show();
+    }
+
+    private void pickQrImage() {
+        Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+        pick.setType("image/*");
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        try { startActivityForResult(Intent.createChooser(pick, "اختيار صورة رمز QR"), PICK_QR_IMAGE); }
+        catch (Exception error) { toast("تعذّر فتح معرض الصور"); }
+    }
+
+    private void decodeQrImage(Uri imageUri) {
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            try (java.io.InputStream stream = getContentResolver().openInputStream(imageUri)) {
+                BitmapFactory.decodeStream(stream, null, bounds);
+            }
+            int sample = 1;
+            while (bounds.outWidth / sample > 1800 || bounds.outHeight / sample > 1800) sample *= 2;
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = sample;
+            options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            Bitmap bitmap;
+            try (java.io.InputStream stream = getContentResolver().openInputStream(imageUri)) {
+                bitmap = BitmapFactory.decodeStream(stream, null, options);
+            }
+            if (bitmap == null) throw new IllegalArgumentException("تعذّر قراءة الصورة");
+            int width = bitmap.getWidth(), height = bitmap.getHeight();
+            int[] pixels = new int[width * height];
+            bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
+            bitmap.recycle();
+            BinaryBitmap binary = new BinaryBitmap(new HybridBinarizer(
+                    new RGBLuminanceSource(width, height, pixels)));
+            com.google.zxing.Result result = new MultiFormatReader().decode(binary);
+            if (result == null || result.getText() == null) throw new IllegalArgumentException("لم يتم العثور على رمز QR في الصورة");
+            handleScannedPairCode(result.getText());
+        } catch (Exception error) {
+            showTransferErrorReport("قراءة صورة QR", error, null);
+        }
     }
 
     private void scanPairQr() {
