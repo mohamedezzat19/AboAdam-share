@@ -233,19 +233,19 @@ public final class HomeActivity extends Activity {
                 params(-1, -2, 0, 0, 0, 4));
         LinearLayout categories1 = new LinearLayout(this);
         categories1.setOrientation(LinearLayout.HORIZONTAL);
-        categories1.addView(featureTile("الصور", R.drawable.ic_share_photos, () -> openFilePickerForType("image/*")),
+        categories1.addView(featureTile("الصور", R.drawable.ic_share_photos, () -> showMediaLibrary("image")),
                 new LinearLayout.LayoutParams(0, dp(86), 1));
         categories1.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        categories1.addView(featureTile("الفيديو", R.drawable.ic_share_video, () -> openFilePickerForType("video/*")),
+        categories1.addView(featureTile("الفيديو", R.drawable.ic_share_video, () -> showMediaLibrary("video")),
                 new LinearLayout.LayoutParams(0, dp(86), 1));
         categories1.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        categories1.addView(featureTile("الموسيقى", R.drawable.ic_share_music, () -> openFilePickerForType("audio/*")),
+        categories1.addView(featureTile("الموسيقى", R.drawable.ic_share_music, () -> showMediaLibrary("audio")),
                 new LinearLayout.LayoutParams(0, dp(86), 1));
         page.addView(categories1, params(-1, -2, 0, 0, 0, 8));
 
         LinearLayout categories2 = new LinearLayout(this);
         categories2.setOrientation(LinearLayout.HORIZONTAL);
-        categories2.addView(featureTile("المستندات", R.drawable.ic_share_documents, () -> openFilePickerForType("application/*")),
+        categories2.addView(featureTile("المستندات", R.drawable.ic_share_documents, () -> showMediaLibrary("document")),
                 new LinearLayout.LayoutParams(0, dp(86), 1));
         categories2.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
         categories2.addView(featureTile("التطبيقات", R.drawable.ic_share_apps, this::showInstalledApps),
