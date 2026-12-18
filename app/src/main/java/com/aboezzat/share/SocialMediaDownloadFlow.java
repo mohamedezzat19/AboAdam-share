@@ -99,6 +99,29 @@ final class SocialMediaDownloadFlow {
             return;
         }
 
+        // Initialize the same NewPipe registry used by Receiver, then expose
+        // every real rendition for services it supports (other than YouTube).
+        YoutubeDirectExtractor.initialize();
+        if (NewPipeDirectExtractor.supportsUrl(pageUrl)) {
+            NewPipeDirectExtractor.extractAvailableQualities(pageUrl, false,
+                    new YoutubeDirectExtractor.QualityCallback() {
+                @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> qualities) {
+                    if (activity.isFinishing()) return;
+                    loading.dismiss();
+                    ArrayList<Option> options = new ArrayList<>();
+                    for (YoutubeDirectExtractor.QualityOption q : qualities)
+                        options.add(new Option(q.quality, q.videoUrl, q.audioUrl, q.title));
+                    showChooser(activity, pageUrl, options, "NewPipe");
+                }
+                @Override public void onError(String reason) {
+                    if (activity.isFinishing()) return;
+                    loading.dismiss();
+                    showFailure(activity, pageUrl, reason);
+                }
+            });
+            return;
+        }
+
         FastMediaExtractor.extractDirectMedia(pageUrl, new FastMediaExtractor.ExtractorCallback() {
             @Override public void onSuccess(String videoUrl, String audioUrl, String platform) {
                 if (videoUrl == null || videoUrl.trim().isEmpty()) {
@@ -158,6 +181,23 @@ final class SocialMediaDownloadFlow {
                 .setNeutralButton("تنزيل صوت MP3", (d, w) -> {
                     if ("YouTube".equals(platform)) {
                         YoutubeDirectExtractor.extractAvailableAudioQualities(referer,
+                                new YoutubeDirectExtractor.QualityCallback() {
+                            @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> audioOptions) {
+                                String[] audioLabels = new String[audioOptions.size()];
+                                for (int i = 0; i < audioOptions.size(); i++)
+                                    audioLabels[i] = "MP3 • " + audioOptions.get(i).quality;
+                                new AlertDialog.Builder(activity).setTitle("اختر جودة الصوت")
+                                        .setItems(audioLabels, (ad, index) -> BrowserFileDownloader.startMp3(
+                                                activity, audioOptions.get(index).videoUrl, referer,
+                                                audioOptions.get(index).title))
+                                        .setNegativeButton("إغلاق", null).show();
+                            }
+                            @Override public void onError(String reason) {
+                                Toast.makeText(activity, reason, Toast.LENGTH_LONG).show();
+                            }
+                        });
+                    } else if (NewPipeDirectExtractor.supportsUrl(referer)) {
+                        NewPipeDirectExtractor.extractAvailableQualities(referer, true,
                                 new YoutubeDirectExtractor.QualityCallback() {
                             @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> audioOptions) {
                                 String[] audioLabels = new String[audioOptions.size()];
