@@ -527,7 +527,6 @@ public final class HomeActivity extends Activity {
 
         LinearLayout children = new LinearLayout(this);
         children.setOrientation(LinearLayout.VERTICAL);
-        children.setVisibility(View.GONE);
         children.setPadding(dp(10), 0, dp(10), dp(8));
         int count = Math.min(labels.length, Math.min(icons.length, actions.length));
         for (int i = 0; i < count; i++) {
@@ -567,7 +566,7 @@ public final class HomeActivity extends Activity {
         header.setFocusable(true);
         header.setClickable(true);
         header.setOnClickListener(v -> {
-            boolean opening = children.getVisibility() != View.VISIBLE;
+            boolean opening = childScroll.getVisibility() != View.VISIBLE;
             childScroll.setVisibility(opening ? View.VISIBLE : View.GONE);
             arrow.setText(opening ? "⌃" : "⌄");
         });
