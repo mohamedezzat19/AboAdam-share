@@ -4,6 +4,12 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkInfo;
+import java.net.InetAddress;
+import java.net.SocketException;
 import android.provider.OpenableColumns;
 
 import okhttp3.MediaType;
@@ -62,6 +68,7 @@ public final class TransferLanClient {
 
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private volatile okhttp3.Call activeCall;
+    private volatile OkHttpClient transferHttp = HTTP;
 
     public void cancel() {
         cancelled.set(true);
@@ -92,6 +99,7 @@ public final class TransferLanClient {
     private void sendBlocking(Context context, String invite, List<SourceFile> files,
                               String senderName, Listener listener) throws Exception {
         Invite target = Invite.parse(invite);
+        transferHttp = createLanBoundClient(context, target.host);
         ContentResolver resolver = context.getContentResolver();
         ArrayList<TransferManifest.Entry> entries = new ArrayList<>();
         ArrayList<Long> sizes = new ArrayList<>();
@@ -201,7 +209,7 @@ public final class TransferLanClient {
                 .header("Content-Type", "application/octet-stream")
                 .header("Cache-Control", "no-store")
                 .build();
-        okhttp3.Call call = HTTP.newCall(request);
+        okhttp3.Call call = transferHttp.newCall(request);
         activeCall = call;
         try (Response response = call.execute()) {
             String text = response.body() == null ? "{}" : response.body().string();
@@ -211,6 +219,43 @@ public final class TransferLanClient {
         } finally {
             activeCall = null;
         }
+    }
+
+    /**
+     * Force transfer sockets through the active Wi-Fi LAN network. Without this,
+     * Android may route private RFC1918 traffic into an enabled VPN and fail with
+     * ECONNREFUSED/timeout even though both phones share the same hotspot.
+     */
+    private static OkHttpClient createLanBoundClient(Context context, String host) throws IOException {
+        ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null) return HTTP;
+        Network selected = null;
+        Network active = cm.getActiveNetwork();
+        Network[] networks = cm.getAllNetworks();
+        if (active != null) {
+            NetworkCapabilities caps = cm.getNetworkCapabilities(active);
+            if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
+                selected = active;
+        }
+        if (selected == null) {
+            for (Network network : networks) {
+                NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+                if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                        && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                    selected = network;
+                    break;
+                }
+            }
+        }
+        if (selected == null) return HTTP;
+        final Network lan = selected;
+        return HTTP.newBuilder()
+                .socketFactory(lan.getSocketFactory())
+                .dns(hostname -> {
+                    try { return java.util.Arrays.asList(lan.getAllByName(hostname)); }
+                    catch (Exception error) { throw new java.net.UnknownHostException(hostname); }
+                })
+                .build();
     }
 
     private static long querySize(ContentResolver resolver, Uri uri) {
