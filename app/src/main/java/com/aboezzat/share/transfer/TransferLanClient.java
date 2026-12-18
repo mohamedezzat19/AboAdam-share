@@ -240,8 +240,7 @@ public final class TransferLanClient {
         if (selected == null) {
             for (Network network : networks) {
                 NetworkCapabilities caps = cm.getNetworkCapabilities(network);
-                if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-                        && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
                     selected = network;
                     break;
                 }
