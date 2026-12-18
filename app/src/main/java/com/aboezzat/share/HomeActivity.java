@@ -224,47 +224,21 @@ public final class HomeActivity extends Activity {
                 new LinearLayout.LayoutParams(0, dp(158), 1));
         page.addView(actions, params(-1, -2, 0, 0, 0, 16));
 
-        // Three compact shortcuts matching the reference layout.
-        LinearLayout shortcuts = new LinearLayout(this);
-        shortcuts.setOrientation(LinearLayout.HORIZONTAL);
-        shortcuts.addView(shortcutCard("اتصال بجهاز", R.drawable.ic_share_phone, this::showInviteEntry),
-                new LinearLayout.LayoutParams(0, dp(88), 1));
-        shortcuts.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        shortcuts.addView(shortcutCard("مشاركة ويب", R.drawable.ic_share_globe, this::openWebSharePicker),
-                new LinearLayout.LayoutParams(0, dp(88), 1));
-        shortcuts.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        shortcuts.addView(shortcutCard("السجل", R.drawable.ic_share_history, this::showHistoryInfo),
-                new LinearLayout.LayoutParams(0, dp(88), 1));
-        page.addView(shortcuts, params(-1, -2, 0, 0, 0, 18));
-
+        // Keep the home screen focused: only primary actions and one clear status panel.
         LinearLayout status = new LinearLayout(this);
         status.setGravity(Gravity.CENTER_VERTICAL);
-        status.setPadding(dp(13), dp(12), dp(13), dp(12));
-        status.setBackground(round(SURFACE_2, 16, Color.rgb(43, 62, 91)));
-        TextView dot = text("●", 11, GREEN, true);
+        status.setPadding(dp(16), dp(15), dp(16), dp(15));
+        status.setBackground(round(SURFACE_2, 18, Color.rgb(43, 62, 91)));
+        TextView dot = text("●", 12, GREEN, true);
         status.addView(dot);
-        connectionText = text("  الأجهزة القريبة • الاستقبال متوقف", 12, MUTED, true);
+        connectionText = text("  الأجهزة القريبة • الاستقبال متوقف", 13, MUTED, true);
         status.addView(connectionText);
-        page.addView(status, params(-1, -2, 0, 0, 0, 20));
+        page.addView(status, params(-1, -2, 0, 0, 0, 22));
 
-        page.addView(sectionTitle("أدوات إضافية", "كل وظائف المشاركة في مكان واحد"));
-        LinearLayout rowOne = new LinearLayout(this);
-        rowOne.setOrientation(LinearLayout.HORIZONTAL);
-        rowOne.addView(toolCard("التطبيقات", "مشاركة APK", "▣", this::showInstalledApps),
-                new LinearLayout.LayoutParams(0, dp(100), 1));
-        rowOne.addView(space(9), new LinearLayout.LayoutParams(dp(9), 1));
-        rowOne.addView(toolCard("إرسال مجلد", "المجلدات الفرعية أيضًا", "▤", this::openFolderPicker),
-                new LinearLayout.LayoutParams(0, dp(100), 1));
-        page.addView(rowOne, params(-1, -2, 0, 0, 0, 9));
-
-        LinearLayout rowTwo = new LinearLayout(this);
-        rowTwo.setOrientation(LinearLayout.HORIZONTAL);
-        rowTwo.addView(toolCard("الملفات المستلمة", "فتح مجلد الاستقبال", "▧", this::showReceivedFolder),
-                new LinearLayout.LayoutParams(0, dp(100), 1));
-        rowTwo.addView(space(9), new LinearLayout.LayoutParams(dp(9), 1));
-        rowTwo.addView(toolCard("اتصال يدوي", "استخدم رمز الاقتران", "⌁", this::showInviteEntry),
-                new LinearLayout.LayoutParams(0, dp(100), 1));
-        page.addView(rowTwo, params(-1, -2, 0, 0, 0, 14));
+        TextView note = text("اختر إرسال لتحديد الملفات، أو استقبال لبدء استقبالها على هذا الجهاز. بقية الأدوات موجودة في شريط التنقل بالأسفل.", 12, MUTED, false);
+        note.setGravity(Gravity.CENTER);
+        note.setPadding(dp(12), dp(8), dp(12), dp(8));
+        page.addView(note, params(-1, -2, 0, 0, 0, 10));
 
         LinearLayout footer = new LinearLayout(this);
         footer.setGravity(Gravity.CENTER);
