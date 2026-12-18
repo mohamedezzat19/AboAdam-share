@@ -1032,13 +1032,24 @@ public final class HomeActivity extends Activity {
     }
 
     private void handleScannedPairCode(String value) {
-        if (value == null || !value.startsWith("aboadamshare://pair?")) {
+        if (value == null) {
             toast("رمز الاقتران غير صالح");
             return;
         }
-        activeInvite = value;
+        String invite = value;
+        try {
+            Uri scanned = Uri.parse(value);
+            if ("http".equalsIgnoreCase(scanned.getScheme()) && "/pair".equals(scanned.getPath())) {
+                invite = scanned.getQueryParameter("invite");
+            }
+        } catch (Exception ignored) { }
+        if (invite == null || !invite.startsWith("aboadamshare://pair?")) {
+            toast("رمز الاقتران غير صالح");
+            return;
+        }
+        activeInvite = invite;
         if (selectedUris.isEmpty()) openFilePicker();
-        else beginSend(value);
+        else beginSend(invite);
     }
 
     private void beginSend(String invite) {
