@@ -2,12 +2,21 @@ package com.aboezzat.share;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.widget.Toast;
 import androidx.core.content.FileProvider;
@@ -26,6 +35,9 @@ public final class AppUpdater {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final String RELEASES_API = "https://api.github.com/repos/mohamedezzat19/AboAdam-share/releases/latest";
     private final Activity activity;
+    private AlertDialog progressDialog;
+    private ProgressBar downloadProgress;
+    private TextView progressTitle, progressDetail, progressSpeed;
     public AppUpdater(Activity activity) { this.activity = activity; }
 
     public void checkForUpdate(boolean showResult) {
@@ -45,12 +57,14 @@ public final class AppUpdater {
                 long latest = m.find() ? Long.parseLong(m.group(1)) : 0;
                 long installed = installedVersionCode();
                 String apkUrl = null;
+                long assetSize = 0;
                 JSONArray assets = release.optJSONArray("assets");
                 if (assets != null) for (int i = 0; i < assets.length(); i++) {
                     JSONObject a = assets.optJSONObject(i);
-                    if (a != null && "app-release.apk".equals(a.optString("name"))) { apkUrl = a.optString("browser_download_url", null); break; }
+                    if (a != null && "app-release.apk".equals(a.optString("name"))) { apkUrl = a.optString("browser_download_url", null); assetSize = a.optLong("size", 0); break; }
                 }
                 final String downloadUrl = apkUrl;
+                final long downloadSize = assetSize;
                 if (downloadUrl == null || downloadUrl.isEmpty()) {
                     if (showResult) MAIN.post(() -> Toast.makeText(activity, "لم يتم العثور على ملف تحديث رسمي موقّع على GitHub.", Toast.LENGTH_LONG).show());
                     return;
@@ -67,7 +81,7 @@ public final class AppUpdater {
                 MAIN.post(() -> new AlertDialog.Builder(activity).setTitle("تحديث جديد متاح")
                     .setMessage("يوجد إصدار أحدث رقم " + latest + ". هل تريد تنزيله وتثبيته؟")
                     .setNegativeButton("لاحقًا", null)
-                    .setPositiveButton("تحديث", (d, w) -> download(downloadUrl, latest)).show());
+                    .setPositiveButton("تحديث الآن", (d, w) -> download(downloadUrl, latest, downloadSize)).show());
             } catch (Exception e) {
                 if (showResult) MAIN.post(() -> Toast.makeText(activity, "تعذر التحقق من التحديث. تحقق من الإنترنت وحاول مرة أخرى.", Toast.LENGTH_LONG).show());
             }
@@ -79,7 +93,131 @@ public final class AppUpdater {
         catch (Exception e) { return 1; }
     }
 
-    private void download(String url, long version) {
+    private void showDownloadProgress(long total) {
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(48, 34, 48, 28);
+        box.setBackgroundColor(Color.rgb(18, 30, 51));
+        TextView icon = new TextView(activity);
+        icon.setText("↓");
+        icon.setTextSize(30);
+        icon.setTextColor(Color.rgb(70, 150, 255));
+        icon.setGravity(Gravity.CENTER);
+        box.addView(icon, new LinearLayout.LayoutParams(-1, 76));
+        progressTitle = new TextView(activity);
+        progressTitle.setText("جارٍ تنزيل التحديث");
+        progressTitle.setTextColor(Color.WHITE);
+        progressTitle.setTextSize(20);
+        progressTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        progressTitle.setGravity(Gravity.CENTER);
+        box.addView(progressTitle);
+        progressDetail = new TextView(activity);
+        progressDetail.setText("تهيئة التنزيل…");
+        progressDetail.setTextColor(Color.LTGRAY);
+        progressDetail.setTextSize(13);
+        progressDetail.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(-1, -2);
+        detailLp.topMargin = 14;
+        box.addView(progressDetail, detailLp);
+        downloadProgress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
+        downloadProgress.setMax(1000);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, 12);
+        barLp.topMargin = 22;
+        box.addView(downloadProgress, barLp);
+        progressSpeed = new TextView(activity);
+        progressSpeed.setText("0%  •  0 KB/s");
+        progressSpeed.setTextColor(Color.rgb(82, 190, 255));
+        progressSpeed.setTextSize(13);
+        progressSpeed.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams speedLp = new LinearLayout.LayoutParams(-1, -2);
+        speedLp.topMargin = 13;
+        box.addView(progressSpeed, speedLp);
+        progressDialog = new AlertDialog.Builder(activity).setView(box).setCancelable(false).create();
+        progressDialog.show();
+        if (progressDialog.getWindow() != null) {
+            progressDialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        }
+    }
+
+    private static String formatBytes(long value) {
+        if (value < 1024) return value + " B";
+        double n = value;
+        String[] units = {"KB", "MB", "GB"};
+        int i = -1;
+        do { n /= 1024.0; i++; } while (n >= 1024 && i < units.length - 1);
+        return String.format(java.util.Locale.US, "%.1f %s", n, units[i]);
+    }
+
+    private void updateDownloadProgress(long done, long total, long started) {
+        if (progressDialog == null || !progressDialog.isShowing()) return;
+        long elapsed = Math.max(1, SystemClock.elapsedRealtime() - started);
+        long speed = done * 1000L / elapsed;
+        int percent = total > 0 ? (int)Math.min(1000, done * 1000L / total) : 0;
+        downloadProgress.setProgress(percent);
+        progressTitle.setText(total > 0 && done >= total ? "اكتمل التنزيل" : "جارٍ تنزيل التحديث");
+        progressDetail.setText(formatBytes(done) + (total > 0 ? " من " + formatBytes(total) : " تم تنزيلها"));
+        progressSpeed.setText((total > 0 ? (percent / 10) + "%" : formatBytes(done)) + "  •  " + formatBytes(speed) + "/ث");
+    }
+
+    private void closeProgress() {
+        MAIN.post(() -> {
+            if (progressDialog != null && progressDialog.isShowing()) progressDialog.dismiss();
+            progressDialog = null;
+        });
+    }
+
+    private void download(String url, long version, long expectedSize) {
+        MAIN.post(() -> showDownloadProgress(expectedSize));
+        IO.execute(() -> {
+            File apk = new File(activity.getExternalFilesDir(null), "aboadam-update-" + version + ".apk");
+            long started = android.os.SystemClock.elapsedRealtime();
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                c.setConnectTimeout(15000); c.setReadTimeout(30000);
+                c.setInstanceFollowRedirects(true);
+                c.setRequestProperty("User-Agent", "AboAdam-Android-Updater");
+                if (c.getResponseCode() != HttpURLConnection.HTTP_OK) throw new IllegalStateException("HTTP " + c.getResponseCode());
+                long total = c.getContentLengthLong() > 0 ? c.getContentLengthLong() : expectedSize;
+                long done = 0;
+                try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(apk)) {
+                    byte[] b = new byte[32 * 1024]; int n;
+                    while ((n = in.read(b)) != -1) {
+                        out.write(b, 0, n);
+                        done += n;
+                        final long current = done, size = total;
+                        MAIN.post(() -> updateDownloadProgress(current, size, started));
+                    }
+                    out.getFD().sync();
+                } finally { c.disconnect(); }
+                if (expectedSize > 0 && done != expectedSize) throw new IllegalStateException("Downloaded size mismatch");
+                PackageInfo archive = activity.getPackageManager().getPackageArchiveInfo(
+                        apk.getAbsolutePath(), android.content.pm.PackageManager.GET_META_DATA);
+                if (archive == null || !activity.getPackageName().equals(archive.packageName)) {
+                    throw new IllegalStateException("Downloaded APK is not the Share package");
+                }
+                long downloadedCode = Build.VERSION.SDK_INT >= 28
+                        ? archive.getLongVersionCode() : archive.versionCode;
+                if (downloadedCode <= installedVersionCode() || downloadedCode < version) {
+                    throw new IllegalStateException("Downloaded APK is not a newer expected build");
+                }
+                MAIN.post(() -> {
+                    updateDownloadProgress(done, total, started);
+                    if (progressTitle != null) progressTitle.setText("تم تنزيل التحديث والتحقق منه");
+                    new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                        closeProgress();
+                        install(apk);
+                    }, 700);
+                });
+            } catch (Exception e) {
+                if (apk.exists()) apk.delete();
+                android.util.Log.e("AboAdamUpdater", "Update download/validation failed", e);
+                closeProgress();
+                MAIN.post(() -> Toast.makeText(activity, "فشل تنزيل التحديث أو التحقق من ملفه. لم يتم تثبيت شيء.", Toast.LENGTH_LONG).show());
+            }
+        });
+    }
+
+
         IO.execute(() -> {
             File apk = new File(activity.getExternalFilesDir(null), "aboezzat-update-" + version + ".apk");
             try {
