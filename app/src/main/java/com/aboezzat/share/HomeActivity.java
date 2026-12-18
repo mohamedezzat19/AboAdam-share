@@ -192,7 +192,11 @@ public final class HomeActivity extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(18), dp(16), dp(18), dp(18));
         page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        root.addView(page, new LinearLayout.LayoutParams(-1, 0, 1));
+        ScrollView pageScroll = new ScrollView(this);
+        pageScroll.setFillViewport(false);
+        pageScroll.setClipToPadding(false);
+        pageScroll.addView(page, new ScrollView.LayoutParams(-1, -2));
+        root.addView(pageScroll, new LinearLayout.LayoutParams(-1, 0, 1));
         bottomNav = new LinearLayout(this);
         root.addView(bottomNav, params(-1, 62, 0, 0, 0, 0));
         setContentView(root);
@@ -209,7 +213,7 @@ public final class HomeActivity extends Activity {
         bottomNav.setGravity(Gravity.CENTER);
         bottomNav.setPadding(dp(8), dp(7), dp(8), dp(7));
         bottomNav.setBackground(round(SURFACE, 0, Color.rgb(42, 57, 83)));
-        bottomNav.addView(navItem("مشاركة", R.drawable.ic_share_nav_home,
+        bottomNav.addView(navItem("AboAdam Share", R.drawable.ic_share_send,
                 () -> switchHomeMode(false)), new LinearLayout.LayoutParams(0, -1, 1));
         bottomNav.addView(navItem("AboAdam Downloader", R.drawable.ic_share_download,
                 () -> switchHomeMode(true)), new LinearLayout.LayoutParams(0, -1, 1));
@@ -251,15 +255,14 @@ public final class HomeActivity extends Activity {
         LinearLayout primary = new LinearLayout(this);
         primary.setOrientation(LinearLayout.HORIZONTAL);
         primary.setGravity(Gravity.CENTER_VERTICAL);
-        primary.addView(featureTile("إرسال ملفات", R.drawable.ic_share_send, this::openFilePicker),
+        primary.addView(featureTile("إرسال", R.drawable.ic_share_send, this::openFilePicker),
                 new LinearLayout.LayoutParams(0, dp(96), 1));
         primary.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
-        primary.addView(featureTile("استقبال", R.drawable.ic_share_nav_devices, this::startReceiver),
+        primary.addView(featureTile("استلام الملفات", R.drawable.ic_share_receive, this::startReceiver),
                 new LinearLayout.LayoutParams(0, dp(96), 1));
         page.addView(primary, params(-1, -2, 0, 0, 0, 14));
 
-        page.addView(treeSection("تصفح واختيار الملفات", R.drawable.ic_share_nav_files,
-                "افتح القسم المطلوب بدل عرض كل التصنيفات على الصفحة",
+        page.addView(actionGridSection("تصفح واختيار الملفات",
                 new String[]{"الصور", "الفيديو", "الموسيقى والصوت", "المستندات", "التطبيقات", "المجلدات"},
                 new int[]{R.drawable.ic_share_photos, R.drawable.ic_share_video, R.drawable.ic_share_music,
                         R.drawable.ic_share_documents, R.drawable.ic_share_apps, R.drawable.ic_share_folders},
@@ -268,8 +271,7 @@ public final class HomeActivity extends Activity {
                         this::showInstalledApps, this::openFolderPicker}),
                 params(-1, -2, 0, 0, 0, 9));
 
-        page.addView(treeSection("الملفات والسجل", R.drawable.ic_share_history,
-                "الوصول للملفات المستلمة وسجل عمليات النقل",
+        page.addView(actionGridSection("الملفات والسجل",
                 new String[]{"الملفات المستلمة", "سجل النقل"},
                 new int[]{R.drawable.ic_share_folders, R.drawable.ic_share_history},
                 new Runnable[]{this::showReceivedFolder, this::showHistoryInfo}),
@@ -440,6 +442,55 @@ public final class HomeActivity extends Activity {
             title.setTextColor(focused ? TEXT : MUTED);
         });
         return item;
+    }
+
+    private View actionGridSection(String title, String[] labels, int[] icons, Runnable[] actions) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(11), dp(10), dp(11), dp(10));
+        card.setBackground(round(SURFACE_2, 16, Color.rgb(48, 67, 96)));
+        TextView heading = text(title, 15, TEXT, true);
+        heading.setPadding(dp(3), 0, dp(3), dp(8));
+        card.addView(heading);
+        int count = Math.min(labels.length, Math.min(icons.length, actions.length));
+        for (int i = 0; i < count; i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            for (int col = i; col < Math.min(i + 2, count); col++) {
+                final Runnable action = actions[col];
+                LinearLayout tile = new LinearLayout(this);
+                tile.setOrientation(LinearLayout.HORIZONTAL);
+                tile.setGravity(Gravity.CENTER_VERTICAL);
+                tile.setPadding(dp(11), dp(9), dp(9), dp(9));
+                tile.setBackground(round(SURFACE, 12, Color.rgb(54, 73, 101)));
+                ImageView icon = new ImageView(this);
+                icon.setImageResource(icons[col]);
+                icon.setColorFilter(CYAN);
+                tile.addView(icon, new LinearLayout.LayoutParams(dp(23), dp(23)));
+                TextView label = text(labels[col], 12, TEXT, true);
+                label.setSingleLine(true);
+                label.setPadding(dp(9), 0, 0, 0);
+                tile.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+                tile.setFocusable(true);
+                tile.setClickable(true);
+                tile.setContentDescription(labels[col]);
+                tile.setOnClickListener(v -> action.run());
+                tile.setOnFocusChangeListener((v, focused) ->
+                        tile.setBackground(round(focused ? SURFACE_2 : SURFACE, 12,
+                                focused ? CYAN : Color.rgb(54, 73, 101))));
+                LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(0, dp(54), 1);
+                if (col > i) tileLp.leftMargin = dp(7);
+                row.addView(tile, tileLp);
+            }
+            if ((count % 2) != 0 && i + 1 >= count) {
+                row.addView(new View(this), new LinearLayout.LayoutParams(0, dp(54), 1));
+            }
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
+            if (i > 0) rowLp.topMargin = dp(7);
+            card.addView(row, rowLp);
+        }
+        return card;
     }
 
     private View treeSection(String title, int iconRes, String subtitle, String[] labels,
