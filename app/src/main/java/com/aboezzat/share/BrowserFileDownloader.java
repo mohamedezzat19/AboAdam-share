@@ -184,6 +184,7 @@ final class BrowserFileDownloader {
                     try { app.getContentResolver().delete(destination, null, null); } catch (Exception ignored) {}
                 }
                 updateFailed(app, recordId, error.getMessage() == null ? "فشل التنزيل" : error.getMessage());
+                if (activity != null) activity.runOnUiThread(() -> DownloadDiagnostics.showLatest(activity));
                 String message = error.getMessage() == null ? "فشل التنزيل" : error.getMessage();
                 if (activity != null) activity.runOnUiThread(() ->
                         Toast.makeText(activity, "لم يكتمل التنزيل: " + message, Toast.LENGTH_LONG).show());
@@ -265,6 +266,7 @@ final class BrowserFileDownloader {
                 }
                 String message = error.getMessage() == null ? "فشل تنزيل الفيديو" : error.getMessage();
                 updateFailed(app, id, message);
+                if (activity != null) activity.runOnUiThread(() -> DownloadDiagnostics.showLatest(activity));
                 activity.runOnUiThread(() -> Toast.makeText(activity, "تعذر تنزيل الفيديو: " + message,
                         Toast.LENGTH_LONG).show());
             } finally {
@@ -360,6 +362,7 @@ final class BrowserFileDownloader {
                 }
                 String message = error.getMessage() == null ? "فشل تحويل الصوت إلى MP3" : error.getMessage();
                 updateFailed(app, id, message);
+                if (activity != null) activity.runOnUiThread(() -> DownloadDiagnostics.showLatest(activity));
                 activity.runOnUiThread(() -> Toast.makeText(activity, "تعذر إنشاء MP3: " + message, Toast.LENGTH_LONG).show());
             } finally {
                 if (input != null) input.delete();
@@ -484,6 +487,7 @@ final class BrowserFileDownloader {
                 }
                 String message = error.getMessage() == null ? "فشل تنزيل أو دمج المسارات" : error.getMessage();
                 updateFailed(app, recordId, message);
+                if (activity != null) activity.runOnUiThread(() -> DownloadDiagnostics.showLatest(activity));
                 if (activity != null) activity.runOnUiThread(() ->
                         Toast.makeText(activity, "تعذر إنشاء فيديو بصوت وصورة: " + message, Toast.LENGTH_LONG).show());
             } finally {
