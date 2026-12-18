@@ -587,30 +587,67 @@ public final class HomeActivity extends Activity {
             catch (PackageManager.NameNotFoundException ignored) { }
         }
         ArrayList<ApplicationInfo> choices = new ArrayList<>(apps.values());
-        Collections.sort(choices, (a, b) -> pm.getApplicationLabel(a).toString()
-                .compareToIgnoreCase(pm.getApplicationLabel(b).toString()));
+        Collections.sort(choices, (a, b) -> Long.compare(
+                new File(b.sourceDir).lastModified(), new File(a.sourceDir).lastModified()));
         if (choices.isEmpty()) {
             toast("لم يتم العثور على تطبيقات قابلة للمشاركة");
             return;
         }
-        String[] labels = new String[choices.size()];
         boolean[] checked = new boolean[choices.size()];
+        LinearLayout content = dialogContent();
+        TextView count = text("حدد التطبيقات التي تريد إرسالها", 12, MUTED, true);
+        content.addView(count);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(rows);
+        content.addView(scroll, new LinearLayout.LayoutParams(-1, dp(420)));
         for (int i = 0; i < choices.size(); i++) {
+            final int index = i;
             ApplicationInfo app = choices.get(i);
-            labels[i] = pm.getApplicationLabel(app) + "  •  " + app.packageName;
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(8), dp(7), dp(8), dp(7));
+            row.setBackground(round(SURFACE_2, 12, Color.rgb(45, 64, 94)));
+            ImageView icon = new ImageView(this);
+            try { icon.setImageDrawable(pm.getApplicationIcon(app)); }
+            catch (Exception ignored) { icon.setImageResource(R.drawable.ic_share_apps); }
+            row.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(42)));
+            LinearLayout details = new LinearLayout(this);
+            details.setOrientation(LinearLayout.VERTICAL);
+            details.setPadding(dp(10), 0, dp(8), 0);
+            TextView label = text(pm.getApplicationLabel(app).toString(), 13, TEXT, true);
+            label.setMaxLines(1);
+            details.addView(label);
+            long apkBytes = new File(app.sourceDir).length();
+            details.addView(text(app.packageName + " • APK " + human(apkBytes), 10, MUTED, false));
+            row.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView check = text("□", 23, CYAN, true);
+            row.addView(check);
+            row.setOnClickListener(v -> {
+                checked[index] = !checked[index];
+                check.setText(checked[index] ? "✓" : "□");
+                row.setBackground(round(checked[index] ? Color.rgb(30, 65, 86) : SURFACE_2,
+                        12, checked[index] ? CYAN : Color.rgb(45, 64, 94)));
+                int selected = 0;
+                for (boolean value : checked) if (value) selected++;
+                count.setText(selected + " تطبيق محدد • الأحدث أولًا");
+            });
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
+            rowLp.setMargins(0, dp(4), 0, dp(4));
+            rows.addView(row, rowLp);
         }
-        new AlertDialog.Builder(this).setTitle("اختر التطبيقات للمشاركة")
-                .setMultiChoiceItems(labels, checked, (dialog, which, selected) -> checked[which] = selected)
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("تصدير وإرسال", (dialog, which) -> {
-                    ArrayList<ApplicationInfo> selected = new ArrayList<>();
-                    for (int i = 0; i < choices.size(); i++) if (checked[i]) selected.add(choices.get(i));
-                    if (selected.isEmpty()) {
-                        toast("اختر تطبيقًا واحدًا على الأقل");
-                        return;
-                    }
-                    exportSelectedApps(selected);
-                }).show();
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("التطبيقات المثبتة")
+                .setView(content).setNegativeButton("إلغاء", null)
+                .setPositiveButton("تصدير وإرسال", null).create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            ArrayList<ApplicationInfo> selected = new ArrayList<>();
+            for (int i = 0; i < choices.size(); i++) if (checked[i]) selected.add(choices.get(i));
+            if (selected.isEmpty()) { toast("اختر تطبيقًا واحدًا على الأقل"); return; }
+            dialog.dismiss();
+            exportSelectedApps(selected);
+        }));
+        dialog.show();
     }
 
     private void exportSelectedApps(ArrayList<ApplicationInfo> apps) {
