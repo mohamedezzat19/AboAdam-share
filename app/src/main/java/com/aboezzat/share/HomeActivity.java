@@ -18,6 +18,7 @@ import java.io.FileOutputStream;
 import java.util.Collections;
 import java.util.Comparator;
 import android.graphics.Bitmap;
+import android.util.LruCache;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -62,6 +63,8 @@ import java.util.Hashtable;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import android.app.DownloadManager;
 import android.os.Environment;
 
@@ -88,6 +91,11 @@ public final class HomeActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService mediaExecutor = Executors.newFixedThreadPool(2);
     private LinearLayout page;
+    private LinearLayout root;
+    private LinearLayout bottomNav;
+    private boolean downloaderMode;
+    private final LruCache<String, Bitmap> thumbnailCache = new LruCache<>(32);
+    private final Set<String> thumbnailLoading = ConcurrentHashMap.newKeySet();
     private TextView connectionText;
     private TextView transferText;
     private ProgressBar transferProgress;
@@ -177,17 +185,37 @@ public final class HomeActivity extends Activity {
     }
 
     private void buildHome() {
-        LinearLayout root = new LinearLayout(this);
+        root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
         page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(18), dp(16), dp(18), dp(28));
+        page.setPadding(dp(18), dp(16), dp(18), dp(18));
         page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         root.addView(page, new LinearLayout.LayoutParams(-1, 0, 1));
-        root.addView(buildBottomNavigation(), params(-1, 58, 0, 0, 0, 0));
+        bottomNav = new LinearLayout(this);
+        root.addView(bottomNav, params(-1, 62, 0, 0, 0, 0));
         setContentView(root);
+        switchHomeMode(false);
+    }
 
+    private void switchHomeMode(boolean downloader) {
+        downloaderMode = downloader;
+        page.removeAllViews();
+        if (downloader) buildDownloaderHome();
+        else buildShareHome();
+        bottomNav.removeAllViews();
+        bottomNav.setOrientation(LinearLayout.HORIZONTAL);
+        bottomNav.setGravity(Gravity.CENTER);
+        bottomNav.setPadding(dp(8), dp(7), dp(8), dp(7));
+        bottomNav.setBackground(round(SURFACE, 0, Color.rgb(42, 57, 83)));
+        bottomNav.addView(navItem("مشاركة", R.drawable.ic_share_send,
+                () -> switchHomeMode(false)), new LinearLayout.LayoutParams(0, -1, 1));
+        bottomNav.addView(navItem("AboAdam Downloader", R.drawable.ic_share_download,
+                () -> switchHomeMode(true)), new LinearLayout.LayoutParams(0, -1, 1));
+    }
+
+    private void buildShareHome() {
         // Header — matching the approved AboAdam Share home concept.
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
@@ -278,6 +306,71 @@ public final class HomeActivity extends Activity {
         page.addView(note, params(-1, -2, 0, 0, 0, 10));
 
 
+    }
+
+    private void buildDownloaderHome() {
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.ic_share_download);
+        logo.setPadding(dp(10), dp(10), dp(10), dp(10));
+        logo.setBackground(roundGradient(new int[]{Color.rgb(40, 120, 240), Color.rgb(31, 93, 210)}, 14));
+        top.addView(logo, new LinearLayout.LayoutParams(dp(46), dp(46)));
+        LinearLayout brand = new LinearLayout(this);
+        brand.setOrientation(LinearLayout.VERTICAL);
+        brand.setPadding(dp(10), 0, 0, 0);
+        brand.addView(text("AboAdam Downloader", 19, TEXT, true));
+        brand.addView(text("تنزيل الفيديو والصوت من الإنترنت", 11, MUTED, false));
+        top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+        ImageView settings = new ImageView(this);
+        settings.setImageResource(R.drawable.ic_share_settings);
+        settings.setPadding(dp(10), dp(10), dp(10), dp(10));
+        settings.setBackground(round(SURFACE_2, 14, Color.rgb(48, 67, 96)));
+        settings.setOnClickListener(v -> showSettingsMenu());
+        top.addView(settings, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        page.addView(top, params(-1, -2, 0, 0, 0, 26));
+
+        page.addView(text("نزّل بالطريقة اللي تناسبك", 24, TEXT, true),
+                params(-1, -2, 0, 0, 0, 8));
+        page.addView(text("شارك رابط الفيديو من أي تطبيق لفتحه هنا مباشرة، أو أدخل الرابط يدويًا لاستخراج الصيغ والجودات المتاحة.",
+                13, MUTED, false), params(-1, -2, 0, 0, 0, 18));
+
+        LinearLayout inputCard = new LinearLayout(this);
+        inputCard.setOrientation(LinearLayout.VERTICAL);
+        inputCard.setPadding(dp(14), dp(14), dp(14), dp(14));
+        inputCard.setBackground(round(SURFACE_2, 18, Color.rgb(48, 68, 98)));
+        inputCard.addView(text("رابط الفيديو أو صفحة المنصة", 14, TEXT, true));
+        EditText url = new EditText(this);
+        url.setSingleLine(true);
+        url.setTextColor(TEXT);
+        url.setHintTextColor(MUTED);
+        url.setHint("الصق رابط YouTube أو Facebook أو غيره");
+        url.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        inputCard.addView(url, params(-1, 52, 0, 8, 0, 10));
+        Button analyze = new Button(this);
+        analyze.setText("تحليل الرابط واختيار الجودة");
+        analyze.setOnClickListener(v -> {
+            String value = SocialMediaDownloadFlow.findUrl(url.getText());
+            if (value == null) { toast("اكتب رابطًا صحيحًا أولًا"); return; }
+            if (SocialMediaDownloadFlow.isSupportedPage(value)) SocialMediaDownloadFlow.start(this, value);
+            else BrowserFileDownloader.start(this, value, "video", "video/mp4", value);
+        });
+        inputCard.addView(analyze, params(-1, 50, 0, 0, 0, 0));
+        page.addView(inputCard, params(-1, -2, 0, 0, 0, 18));
+
+        page.addView(sectionTitle("التنزيلات", "تابع الملفات التي يجري تنزيلها أو اكتملت"),
+                params(-1, -2, 0, 0, 0, 8));
+        page.addView(actionCard("سجل التنزيلات", "التقدم والملفات المكتملة وإدارة التنزيل", 
+                R.drawable.ic_share_download, new int[]{Color.rgb(34, 105, 160), Color.rgb(25, 66, 118)},
+                () -> DownloadManagerDialog.show(this, "all", "")),
+                new LinearLayout.LayoutParams(-1, dp(118)));
+        page.addView(actionCard("تنزيل ملف مباشر", "تنزيل رابط MP4 أو MP3 أو أي ملف مباشر",
+                R.drawable.ic_share_video, new int[]{Color.rgb(30, 128, 113), Color.rgb(24, 82, 88)},
+                () -> showDownloadCenter()),
+                new LinearLayout.LayoutParams(-1, dp(118)));
+        page.addView(text("للتنزيل من منصات التواصل: افتح الفيديو ثم مشاركة ← AboAdam Share. ستظهر خيارات الفيديو والصوت والجودات التي يوفرها المصدر.",
+                12, MUTED, false), params(-1, -2, 0, 0, 0, 18));
     }
 
     private View actionCard(String title, String subtitle, int iconRes, int[] colors, Runnable action) {
@@ -906,25 +999,29 @@ public final class HomeActivity extends Activity {
         toolbar.addView(layoutToggle);
         content.addView(toolbar);
         ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
+        scroll.setFillViewport(false);
+        scroll.setVerticalScrollBarEnabled(true);
         LinearLayout holder = new LinearLayout(this);
         holder.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(holder);
-        content.addView(scroll, new LinearLayout.LayoutParams(-1, dp(430)));
+        content.addView(scroll, new LinearLayout.LayoutParams(-1, dp(420)));
         final boolean[] grid = {true};
+        final int[] visibleCount = {Math.min(72, all.size())};
+        Button more = new Button(this);
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle(titleForMediaKind(kind))
                 .setView(content).setNegativeButton("إغلاق", null)
                 .setPositiveButton("إرسال المحدد", null).create();
         Runnable render = () -> {
             holder.removeAllViews();
+            int countToShow = Math.min(visibleCount[0], all.size());
             if (grid[0]) {
                 int widthDp = (int) (getResources().getDisplayMetrics().widthPixels
                         / getResources().getDisplayMetrics().density);
-                int columns = Math.max(2, Math.min(4, (widthDp - 48) / 108));
+                int columns = Math.max(2, Math.min(5, (widthDp - 40) / 92));
                 GridLayout cells = new GridLayout(this);
                 cells.setColumnCount(columns);
                 cells.setUseDefaultMargins(false);
-                for (int i = 0; i < all.size(); i++) {
+                for (int i = 0; i < countToShow; i++) {
                     int row = i / columns, col = i % columns;
                     GridLayout.LayoutParams cellLp = new GridLayout.LayoutParams(
                             GridLayout.spec(row), GridLayout.spec(col, 1f));
@@ -936,10 +1033,17 @@ public final class HomeActivity extends Activity {
                 holder.addView(cells, new LinearLayout.LayoutParams(-1, -2));
                 layoutToggle.setText("عرض قائمة");
             } else {
-                for (MediaEntry entry : all) holder.addView(mediaEntryView(entry, chosen, count, true));
+                for (int i = 0; i < countToShow; i++)
+                    holder.addView(mediaEntryView(all.get(i), chosen, count, true));
                 layoutToggle.setText("عرض شبكي");
             }
+            if (countToShow < all.size()) {
+                more.setText("عرض المزيد (" + countToShow + " من " + all.size() + ")");
+                holder.addView(more, new LinearLayout.LayoutParams(-1, -2));
+                more.setVisibility(View.VISIBLE);
+            } else more.setVisibility(View.GONE);
         };
+        more.setOnClickListener(v -> { visibleCount[0] = Math.min(all.size(), visibleCount[0] + 72); render.run(); });
         layoutToggle.setOnClickListener(v -> { grid[0] = !grid[0]; render.run(); });
         render.run();
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
@@ -978,14 +1082,25 @@ public final class HomeActivity extends Activity {
         else thumbLp.gravity = Gravity.CENTER_HORIZONTAL;
         item.addView(thumb, thumbLp);
         if (Build.VERSION.SDK_INT >= 29 && (entry.mime.startsWith("image/") || entry.mime.startsWith("video/"))) {
-            mediaExecutor.execute(() -> {
-                try {
-                    Bitmap bitmap = getContentResolver().loadThumbnail(entry.uri, new android.util.Size(dp(112), dp(112)), null);
+            String thumbKey = entry.uri.toString();
+            Bitmap cached = thumbnailCache.get(thumbKey);
+            if (cached != null) {
+                thumb.setImageBitmap(cached);
+            } else if (thumbnailLoading.add(thumbKey)) {
+                mediaExecutor.execute(() -> {
+                    Bitmap bitmap = null;
+                    try { bitmap = getContentResolver().loadThumbnail(entry.uri,
+                            new android.util.Size(dp(88), dp(88)), null); }
+                    catch (Exception ignored) { }
+                    final Bitmap loaded = bitmap;
+                    thumbnailLoading.remove(thumbKey);
+                    if (loaded != null) thumbnailCache.put(thumbKey, loaded);
                     main.post(() -> {
-                        if (entry.uri.equals(thumb.getTag()) && bitmap != null) thumb.setImageBitmap(bitmap);
+                        if (!isFinishing() && entry.uri.equals(thumb.getTag()) && loaded != null)
+                            thumb.setImageBitmap(loaded);
                     });
-                } catch (Exception ignored) { }
-            });
+                });
+            }
         }
         LinearLayout details = new LinearLayout(this);
         details.setOrientation(LinearLayout.VERTICAL);
