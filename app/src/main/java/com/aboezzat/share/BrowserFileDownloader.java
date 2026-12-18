@@ -49,7 +49,7 @@ final class BrowserFileDownloader {
             .followSslRedirects(true)
             .build();
 
-    private BrowserFileDownloader() {}
+    private BrowserFileDownloader() {}\n\n    private static void reportImmediateFailure(Activity activity, String url, String reason) {\n        if (activity == null) return;\n        DownloadDiagnostics.recordExtraction(activity, url, reason);\n        activity.runOnUiThread(() -> DownloadDiagnostics.showLatest(activity));\n    }
 
     static void start(Activity activity, String url, String type, String hintedMime, String referer) {
         start(activity, url, type, hintedMime, referer, null, null);
@@ -57,17 +57,17 @@ final class BrowserFileDownloader {
 
     static void start(Activity activity, String url, String type, String hintedMime, String referer, String contentTitle, String posterUrl) {
         if (activity == null || url == null || url.trim().isEmpty()) {
-            if (activity != null) Toast.makeText(activity, "رابط التنزيل غير صالح", Toast.LENGTH_LONG).show();
+            reportImmediateFailure(activity, url, "رابط التنزيل غير صالح أو فارغ");
             return;
         }
         final String target = url.trim();
         if (!(target.startsWith("http://") || target.startsWith("https://"))) {
-            Toast.makeText(activity, "المتصفح لا يستطيع تنزيل هذا النوع من الروابط مباشرة", Toast.LENGTH_LONG).show();
+            reportImmediateFailure(activity, target, "نوع الرابط غير مدعوم للتنزيل المباشر");
             return;
         }
         String lower = target.toLowerCase(Locale.ROOT);
         if (lower.contains(".m3u8") || lower.contains(".mpd") || lower.contains(".flv") || lower.contains("pull-")) {
-            Toast.makeText(activity, "هذا بث مباشر/متكيف؛ يحتاج تنزيل المقاطع ودمجها، وليس ملفاً عادياً", Toast.LENGTH_LONG).show();
+            reportImmediateFailure(activity, target, "مصدر HLS/DASH أو بث مباشر تم تمريره إلى مسار التنزيل العادي بدلاً من مسار الدمج");
             return;
         }
 
@@ -196,7 +196,7 @@ final class BrowserFileDownloader {
     /** Downloads an HLS/DASH master or rendition and remuxes it into a playable MP4. */
     static void startAdaptiveVideo(Activity activity, String sourceUrl, String referer, String title) {
         if (activity == null || !isHttpUrl(sourceUrl)) {
-            if (activity != null) Toast.makeText(activity, "رابط الفيديو غير صالح", Toast.LENGTH_LONG).show();
+            reportImmediateFailure(activity, sourceUrl, "رابط الفيديو المتكيف غير صالح");
             return;
         }
         final Context app = activity.getApplicationContext();
@@ -278,7 +278,7 @@ final class BrowserFileDownloader {
     /** Extracts audio from either a muxed video file or a standalone audio rendition and saves MP3. */
     static void startMp3(Activity activity, String sourceUrl, String referer, String title) {
         if (activity == null || !isHttpUrl(sourceUrl)) {
-            if (activity != null) Toast.makeText(activity, "رابط مصدر الصوت غير صالح", Toast.LENGTH_LONG).show();
+            reportImmediateFailure(activity, sourceUrl, "رابط مصدر الصوت غير صالح");
             return;
         }
         final String source = sourceUrl.trim();
