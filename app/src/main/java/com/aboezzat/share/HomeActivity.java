@@ -611,14 +611,15 @@ public final class HomeActivity extends Activity {
 
     private void showSettingsMenu() {
         new AlertDialog.Builder(this).setTitle("الإعدادات")
-                .setItems(new String[]{"التحقق من التحديثات", "سجل النقل", "الملفات المستلمة", "معلومات التطبيق"}, (dialog, which) -> {
-                    if (which == 0) new AppUpdater(this).checkForUpdate(true);
-                    else if (which == 1) showHistoryInfo();
-                    else if (which == 2) showReceivedFolder();
-                    else new AlertDialog.Builder(this)
-                            .setTitle("AboAdam Share")
-                            .setMessage("مشاركة الملفات بسرعة وأمان عبر الشبكة المحلية.")
-                            .setPositiveButton("حسنًا", null).show();
+                .setItems(new String[]{"التحقق من التحديثات", "معلومات التطبيق"}, (dialog, which) -> {
+                    if (which == 0) {
+                        new AppUpdater(this).checkForUpdate(true);
+                    } else {
+                        new AlertDialog.Builder(this)
+                                .setTitle("AboAdam Share")
+                                .setMessage("مشاركة الملفات بسرعة وأمان عبر الشبكة المحلية.")
+                                .setPositiveButton("حسنًا", null).show();
+                    }
                 }).show();
     }
 
