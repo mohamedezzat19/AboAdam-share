@@ -309,7 +309,7 @@ final class SocialMediaDownloadFlow {
         if (finalOptions.isEmpty()) {
             ArrayList<YoutubeDirectExtractor.QualityOption> audioOnly = PENDING_CAPTURED_AUDIO.get(pageUrl);
             if (audioOnly != null && !audioOnly.isEmpty()) {
-                showAudioQualityChooser(activity, pageUrl, audioOnly, PENDING_AUDIO_HEADERS.get(pageUrl));
+                startAudioExtraction(activity, pageUrl, java.util.Collections.emptyList());
             } else {
                 showFailure(activity, pageUrl, "فشلت طرق الاستخراج الثلاث؛ تم حفظ تفاصيل المحاولات في تقرير التشخيص.");
             }
