@@ -19,6 +19,9 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONTokener;
+
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -174,6 +177,7 @@ final class InstagramBrowserCapture {
                 // Instagram often inserts its player after the initial page-finished event.
                 // Re-run muted autoplay and bring the player into the viewport on every poll.
                 webView.evaluateJavascript("(function(){try{var vs=document.querySelectorAll('video');vs.forEach(function(v){v.muted=true;v.playsInline=true;v.scrollIntoView({block:'center',inline:'nearest'});var p=v.play();if(p&&p.catch)p.catch(function(){});});}catch(e){}})();", null);
+                collectPageCandidates(webView, candidates, lock, fallbackAgent, resolvedPageUrl.get());
                 validate.run();
                 MAIN.postDelayed(this, 1800L);
             }
@@ -225,6 +229,10 @@ final class InstagramBrowserCapture {
                         "فشل تحقق TLS/SSL أثناء فتح Instagram داخل WebView.");
             }
 
+            @Override public void onLoadResource(WebView view, String url) {
+                captureCandidate(url, candidates, lock, fallbackAgent, resolvedPageUrl.get(), null);
+            }
+
             @Override public android.webkit.WebResourceResponse shouldInterceptRequest(
                     WebView view, WebResourceRequest request) {
                 if (request == null || request.getUrl() == null) return super.shouldInterceptRequest(view, request);
@@ -253,11 +261,7 @@ final class InstagramBrowserCapture {
                     if (header(headers, "origin") == null) headers.put("Origin", "https://www.instagram.com");
                     String cookie = CookieManager.getInstance().getCookie(candidate);
                     if (cookie != null && !cookie.isEmpty()) headers.put("Cookie", cookie);
-                    synchronized (lock) {
-                        if (candidates.size() < 48 && !candidates.containsKey(candidate)) {
-                            candidates.put(candidate, headers);
-                        }
-                    }
+                    captureCandidate(candidate, candidates, lock, fallbackAgent, resolvedPageUrl.get(), headers);
                 }
                 return super.shouldInterceptRequest(view, request);
             }
@@ -292,6 +296,55 @@ final class InstagramBrowserCapture {
         return cleaned;
     }
 
+    private static void collectPageCandidates(WebView webView,
+                                               LinkedHashMap<String, Map<String, String>> candidates,
+                                               Object lock, String userAgent, String referer) {
+        if (webView == null) return;
+        String script = "(function(){try{var out=[],seen={};"
+                + "function add(u){if(!u)return;u=String(u).replace(/\\\\\\//g,'/').replace(/&amp;/g,'&');"
+                + "if(/^https?:\\/\\//i.test(u)&&!seen[u]){seen[u]=1;out.push(u);}}"
+                + "document.querySelectorAll('video,video source,source').forEach(function(v){add(v.currentSrc||v.src||v.getAttribute('src'));});"
+                + "performance.getEntriesByType('resource').forEach(function(e){add(e.name);});"
+                + "return JSON.stringify(out.slice(-120));}catch(e){return '[]';}})()";
+        webView.evaluateJavascript(script, value -> {
+            try {
+                Object decoded = new JSONTokener(value == null ? "\"\"" : value).nextValue();
+                if (!(decoded instanceof String)) return;
+                JSONArray array = new JSONArray((String) decoded);
+                for (int i = 0; i < array.length(); i++) {
+                    String url = array.optString(i, "");
+                    if (isVideoCandidate(url)) {
+                        captureCandidate(url, candidates, lock, userAgent, referer, null);
+                    }
+                }
+            } catch (Exception ignored) { }
+        });
+    }
+
+    private static void captureCandidate(String value,
+                                         LinkedHashMap<String, Map<String, String>> candidates,
+                                         Object lock, String userAgent, String referer,
+                                         Map<String, String> suppliedHeaders) {
+        if (!isVideoCandidate(value) || candidates == null || lock == null) return;
+        String candidate = stripByteRangeParameters(value);
+        if (candidate == null || candidate.isEmpty()) return;
+        LinkedHashMap<String, String> headers = new LinkedHashMap<>();
+        if (suppliedHeaders != null) headers.putAll(suppliedHeaders);
+        if (header(headers, "user-agent") == null) headers.put("User-Agent", userAgent);
+        if (header(headers, "referer") == null) headers.put("Referer", referer);
+        if (header(headers, "origin") == null) headers.put("Origin", "https://www.instagram.com");
+        String cookie = CookieManager.getInstance().getCookie(candidate);
+        if ((cookie == null || cookie.isEmpty()) && isInstagramDomain(candidate)) {
+            cookie = CookieManager.getInstance().getCookie("https://www.instagram.com/");
+        }
+        if (cookie != null && !cookie.isEmpty()) headers.put("Cookie", cookie);
+        synchronized (lock) {
+            if (candidates.size() < 64 && !candidates.containsKey(candidate)) {
+                candidates.put(candidate, headers);
+            }
+        }
+    }
+
     private static boolean isVideoCandidate(String value) {
         try {
             Uri uri = Uri.parse(value);
@@ -303,7 +356,12 @@ final class InstagramBrowserCapture {
                     || host.equals("instagram.com") || host.endsWith(".instagram.com");
             boolean mediaPath = path.contains("/video/") || path.contains("/v/")
                     || path.endsWith(".mp4") || path.endsWith(".m3u8")
-                    || lower.contains("mime_type=video_mp4");
+                    || lower.contains("mime_type=video_mp4")
+                    // Current Instagram CDN URLs commonly use opaque paths such as
+                    // /o1/v/t16/f1/m82/... without a .mp4 suffix.
+                    || path.contains("/o1/v/") || path.contains("/t16/f1/")
+                    || path.contains("/t50.2886-16/") || path.contains("/t39.2545-6/")
+                    || path.contains("/v/t16/") || path.contains("/v/t50.2886-16/");
             return mediaHost && mediaPath;
         } catch (Exception ignored) { return false; }
     }
