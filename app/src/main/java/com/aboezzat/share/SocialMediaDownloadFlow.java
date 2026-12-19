@@ -368,12 +368,7 @@ final class SocialMediaDownloadFlow {
                 if (activity.isFinishing()) return;
                 DownloadDiagnostics.recordExtraction(activity, pageUrl,
                         "فشلت الطريقة 1 (المتصفح المخفي): " + hiddenError);
-                MAIN.post(() -> {
-                    if (!activity.isFinishing() && loading.isShowing()) {
-                        // Silent fallback: keep the same progress surface, no browser launch or error toast.
-                        Toast.makeText(activity, "جارٍ تجربة طريقة الاستخراج التالية", Toast.LENGTH_SHORT).show();
-                    }
-                });
+                // Keep the same progress surface; intermediate failures are diagnostics only.
                 tryTikTokNewPipeFallback(activity, pageUrl, loading);
             }
         });
@@ -385,18 +380,33 @@ final class SocialMediaDownloadFlow {
             tryTikTokFastFallback(activity, pageUrl, loading);
             return;
         }
+        final java.util.concurrent.atomic.AtomicBoolean newPipeDone = new java.util.concurrent.atomic.AtomicBoolean(false);
+        final Runnable newPipeTimeout = () -> {
+            if (!newPipeDone.compareAndSet(false, true) || activity.isFinishing()) return;
+            DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                    "انتهت مهلة الطريقة 2 (NewPipe) دون رد؛ الانتقال للطريقة 3.");
+            tryTikTokFastFallback(activity, pageUrl, loading);
+        };
+        MAIN.postDelayed(newPipeTimeout, 25000L);
         NewPipeDirectExtractor.extractAvailableQualities(pageUrl, false,
                 new YoutubeDirectExtractor.QualityCallback() {
             @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> qualities) {
+                if (!newPipeDone.compareAndSet(false, true)) return;
+                MAIN.removeCallbacks(newPipeTimeout);
                 if (activity.isFinishing() || !loading.isShowing()) return;
                 ArrayList<Option> options = new ArrayList<>();
                 for (YoutubeDirectExtractor.QualityOption q : qualities)
                     options.add(new Option(q.quality, q.videoUrl, q.audioUrl, q.title));
-                loading.dismiss();
-                if (options.isEmpty()) tryTikTokFastFallback(activity, pageUrl, loading);
-                else showChooser(activity, pageUrl, options, "TikTok • NewPipe");
+                if (options.isEmpty()) {
+                    tryTikTokFastFallback(activity, pageUrl, loading);
+                } else {
+                    loading.dismiss();
+                    showChooser(activity, pageUrl, options, "TikTok • NewPipe");
+                }
             }
             @Override public void onError(String reason) {
+                if (!newPipeDone.compareAndSet(false, true)) return;
+                MAIN.removeCallbacks(newPipeTimeout);
                 DownloadDiagnostics.recordExtraction(activity, pageUrl,
                         "فشلت الطريقة 2 (NewPipe): " + reason);
                 tryTikTokFastFallback(activity, pageUrl, loading);
