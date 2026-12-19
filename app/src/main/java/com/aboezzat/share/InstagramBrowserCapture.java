@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.HashSet;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * WebView-session media capture modeled on Receiver's working browser fallback.
@@ -41,6 +42,7 @@ final class InstagramBrowserCapture {
         void onProgress(int attempt, int total, String label);
         void onCaptured(List<String> videoUrls, List<Map<String, String>> headersList);
         void onFailed(String reason);
+        default void onResolvedUrl(String resolvedUrl) { }
     }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -58,6 +60,7 @@ final class InstagramBrowserCapture {
         final Object lock = new Object();
         final AtomicBoolean validating = new AtomicBoolean(false);
         final AtomicBoolean finished = new AtomicBoolean(false);
+        final AtomicReference<String> resolvedPageUrl = new AtomicReference<>(pageUrl);
         // Instagram's mobile Reels player is more reliable with Android's native WebView identity.
         final String fallbackAgent = WebSettings.getDefaultUserAgent(activity);
         final WebView webView = new WebView(activity);
@@ -86,8 +89,8 @@ final class InstagramBrowserCapture {
             if (finished.compareAndSet(false, true)) {
                 MAIN.removeCallbacks(poll[0]);
                 cleanupHiddenWebView(decor, webView);
-                DownloadDiagnostics.recordExtraction(activity, pageUrl,
-                        "فشلت المحاولة الأولى: الالتقاط المخفي لم يعثر على مسار فيديو صالح خلال المهلة.");
+                DownloadDiagnostics.recordExtraction(activity, resolvedPageUrl.get(),
+                        "انتهت مهلة الالتقاط المخفي دون العثور على مسار فيديو صالح من جلسة Instagram.");
                 callback.onFailed("انتهت مهلة الالتقاط المخفي دون العثور على مسار فيديو صالح من جلسة Instagram");
             }
         };
@@ -178,6 +181,15 @@ final class InstagramBrowserCapture {
 
         webView.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView view, String url) {
+                String finalUrl = url;
+                try {
+                    String currentUrl = view.getUrl();
+                    if (currentUrl != null && !currentUrl.trim().isEmpty()) finalUrl = currentUrl;
+                } catch (Exception ignored) { }
+                if (isSafeInstagramPageUrl(finalUrl)) {
+                    resolvedPageUrl.set(finalUrl);
+                    callback.onResolvedUrl(finalUrl);
+                }
                 // Record only non-sensitive page state (no cookies, post text or media URLs).
                 view.evaluateJavascript("(function(){var t=document.body?document.body.innerText:'';return JSON.stringify({ready:document.readyState,videos:document.querySelectorAll('video').length,loginWall:/log in|sign up|تسجيل الدخول/i.test(t),host:location.hostname});})()", value -> {
                     DownloadDiagnostics.recordExtraction(activity, pageUrl,
@@ -293,6 +305,17 @@ final class InstagramBrowserCapture {
                     || path.endsWith(".mp4") || path.endsWith(".m3u8")
                     || lower.contains("mime_type=video_mp4");
             return mediaHost && mediaPath;
+        } catch (Exception ignored) { return false; }
+    }
+
+    private static boolean isSafeInstagramPageUrl(String value) {
+        try {
+            Uri uri = Uri.parse(value);
+            String scheme = uri.getScheme();
+            String host = uri.getHost();
+            if (!"https".equalsIgnoreCase(scheme) || host == null) return false;
+            host = host.toLowerCase(Locale.ROOT);
+            return host.equals("instagram.com") || host.endsWith(".instagram.com");
         } catch (Exception ignored) { return false; }
     }
 
