@@ -101,7 +101,7 @@ public final class FastMediaExtractor {
         // NewPipe's bundled service registry also covers SoundCloud, PeerTube,
         // MediaCCC and Bandcamp. Keep unsupported social sites on the generic
         // extractor instead of claiming the library handles them.
-        if (NewPipeDirectExtractor.supportsUrl(url)) {
+        if (NewPipeDirectExtractor.supportsUrl(url) && !"TikTok".equals(platform)) {
             NewPipeDirectExtractor.extract(url, callback);
             return;
         }
