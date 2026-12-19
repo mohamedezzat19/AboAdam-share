@@ -27,6 +27,8 @@ import java.io.FileOutputStream;
 import java.nio.ByteBuffer;
 import java.io.OutputStream;
 import java.util.Locale;
+import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ConcurrentHashMap;
 import okhttp3.Call;
@@ -71,6 +73,11 @@ final class BrowserFileDownloader {
     }
 
     static void start(Activity activity, String url, String type, String hintedMime, String referer, String contentTitle, String posterUrl) {
+        start(activity, url, type, hintedMime, referer, contentTitle, posterUrl, null);
+    }
+
+    static void start(Activity activity, String url, String type, String hintedMime, String referer,
+                      String contentTitle, String posterUrl, Map<String, String> capturedHeaders) {
         if (activity == null || url == null || url.trim().isEmpty()) {
             reportImmediateFailure(activity, url, "رابط التنزيل غير صالح أو فارغ");
             return;
@@ -127,16 +134,24 @@ final class BrowserFileDownloader {
         final String finalType = type;
         final String finalReferer = referer == null ? "" : referer;
         final boolean tikTokMedia = isTikTokMediaHost(target);
-        String cookieValue = CookieManager.getInstance().getCookie(target);
-        if (tikTokMedia) {
+        final Map<String, String> mediaHeaders = capturedHeaders == null
+                ? java.util.Collections.emptyMap() : new LinkedHashMap<>(capturedHeaders);
+        String cookieValue = headerValue(mediaHeaders, "cookie");
+        if (cookieValue == null || cookieValue.isEmpty()) cookieValue = CookieManager.getInstance().getCookie(target);
+        if (tikTokMedia && (cookieValue == null || cookieValue.isEmpty())) {
             String siteCookie = CookieManager.getInstance().getCookie("https://www.tiktok.com/");
             if (siteCookie != null && !siteCookie.isEmpty()) cookieValue = siteCookie;
         }
         final String cookie = cookieValue;
-        final String userAgent = tikTokMedia
-                ? "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-                : WebSettings.getDefaultUserAgent(activity);
-        final String downloadReferer = tikTokMedia ? "https://www.tiktok.com/" : finalReferer;
+        String capturedAgent = headerValue(mediaHeaders, "user-agent");
+        final String userAgent = capturedAgent != null && !capturedAgent.isEmpty()
+                ? capturedAgent : (tikTokMedia
+                ? WebSettings.getDefaultUserAgent(activity) : WebSettings.getDefaultUserAgent(activity));
+        String capturedReferer = headerValue(mediaHeaders, "referer");
+        final String downloadReferer = capturedReferer != null && !capturedReferer.isEmpty()
+                ? capturedReferer : finalReferer;
+        final String acceptHeader = headerValue(mediaHeaders, "accept");
+        final String languageHeader = headerValue(mediaHeaders, "accept-language");
         final Context app = activity.getApplicationContext();
 
         AsyncTask.execute(() -> {
@@ -148,17 +163,15 @@ final class BrowserFileDownloader {
                         .url(target)
                         .get()
                         .header("User-Agent", userAgent)
-                        .header("Accept", "*/*")
+                        .header("Accept", acceptHeader == null || acceptHeader.isEmpty() ? "*/*" : acceptHeader)
                         .header("Accept-Encoding", "identity");
                 if (cookie != null && !cookie.isEmpty()) requestBuilder.header("Cookie", cookie);
-                if (!downloadReferer.isEmpty() && (downloadReferer.startsWith("http://") || downloadReferer.startsWith("https://"))) {
+                if (!downloadReferer.isEmpty()
+                        && (downloadReferer.startsWith("http://") || downloadReferer.startsWith("https://"))) {
                     requestBuilder.header("Referer", downloadReferer);
                 }
-                if (tikTokMedia) {
-                    requestBuilder.header("Origin", "https://www.tiktok.com")
-                            .header("Sec-Fetch-Dest", "video")
-                            .header("Sec-Fetch-Mode", "cors")
-                            .header("Sec-Fetch-Site", "cross-site");
+                if (languageHeader != null && !languageHeader.isEmpty()) {
+                    requestBuilder.header("Accept-Language", languageHeader);
                 }
 
                 Call activeCall = CLIENT.newCall(requestBuilder.build());
@@ -223,8 +236,22 @@ final class BrowserFileDownloader {
                 // Persist the actual HTTP/network failure before opening the report.
                 // This replaces the earlier "extraction started" snapshot with the
                 // current download-stage result and includes the selected media URL.
-                DownloadDiagnostics.recordDownloadFailure(app, findItem(app, recordId), failureReason);
-                if (activity != null) activity.runOnUiThread(() -> DownloadDiagnostics.showLatest(activity));
+                JSONObject failedItem = findItem(app, recordId);
+                DownloadDiagnostics.recordDownloadFailure(app, failedItem, failureReason);
+                String sourcePage = failedItem == null ? finalReferer
+                        : failedItem.optString("source_url", finalReferer);
+                boolean tiktokPage = isTikTokPageUrl(sourcePage);
+                if (tikTokMedia && tiktokPage && failureReason.contains("403")
+                        && activity != null && !activity.isFinishing()) {
+                    activity.runOnUiThread(() -> {
+                        Toast.makeText(activity,
+                                "TikTok رفض الرابط المباشر؛ جاري فتح جلسة المتصفح لالتقاط المسار الصحيح",
+                                Toast.LENGTH_LONG).show();
+                        SocialMediaDownloadFlow.startTikTokBrowserCapture(activity, sourcePage);
+                    });
+                } else if (activity != null) {
+                    activity.runOnUiThread(() -> DownloadDiagnostics.showLatest(activity));
+                }
                 String message = error.getMessage() == null ? "فشل التنزيل" : error.getMessage();
                 if (activity != null) activity.runOnUiThread(() ->
                         Toast.makeText(activity, "لم يكتمل التنزيل: " + message, Toast.LENGTH_LONG).show());
@@ -662,6 +689,24 @@ final class BrowserFileDownloader {
         if (!folder.exists() && !folder.mkdirs()) throw new java.io.IOException("تعذر إنشاء مجلد التنزيلات");
         java.io.File file = new java.io.File(folder, name);
         return Uri.fromFile(file);
+    }
+
+    private static String headerValue(Map<String, String> headers, String name) {
+        if (headers == null || name == null) return null;
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            if (entry.getKey() != null && name.equalsIgnoreCase(entry.getKey())) return entry.getValue();
+        }
+        return null;
+    }
+
+    private static boolean isTikTokPageUrl(String url) {
+        try {
+            String host = Uri.parse(url).getHost();
+            if (host == null) return false;
+            host = host.toLowerCase(Locale.ROOT);
+            return host.equals("tiktok.com") || host.endsWith(".tiktok.com")
+                    || host.equals("vt.tiktok.com");
+        } catch (Exception ignored) { return false; }
     }
 
     private static boolean isTikTokMediaHost(String url) {
