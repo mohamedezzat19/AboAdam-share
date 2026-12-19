@@ -405,7 +405,7 @@ final class SocialMediaDownloadFlow {
             stage.setText("المرحلة الحالية: " + phase);
         }
         if (engine != null) {
-            String name = attempt <= 1 ? "المتصفح المخفي (Windows Chrome)"
+            String name = attempt <= 1 ? "متصفح Android المخفي"
                     : attempt == 2 ? "NewPipe / مستخرج المنصة" : "FastMediaExtractor";
             if (label != null) {
                 String normalized = label.toLowerCase(Locale.ROOT).replace(" ", "");
@@ -596,13 +596,28 @@ final class SocialMediaDownloadFlow {
     // then pass the exact headers to the downloader.
     static void startInstagramBrowserCapture(Activity activity, String pageUrl) {
         if (activity == null || activity.isFinishing() || pageUrl == null || pageUrl.trim().isEmpty()) return;
+        DownloadDiagnostics.beginExtraction(activity, pageUrl);
         final AlertDialog loading = showExtractionLoading(activity);
+        final String[] resolvedPageUrl = new String[] { pageUrl };
         InstagramBrowserCapture.show(activity, pageUrl, new InstagramBrowserCapture.Callback() {
+            @Override public void onResolvedUrl(String resolvedUrl) {
+                if (resolvedUrl == null || resolvedUrl.trim().isEmpty()) return;
+                String host = Uri.parse(resolvedUrl).getHost();
+                if (host != null && (host.equalsIgnoreCase("instagram.com")
+                        || host.toLowerCase(Locale.ROOT).endsWith(".instagram.com"))) {
+                    resolvedPageUrl[0] = resolvedUrl;
+                    if (!resolvedUrl.equals(pageUrl)) {
+                        DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                                "تم حل رابط المشاركة المختصر إلى صفحة Instagram النهائية (" + host + ").");
+                    }
+                }
+            }
             @Override public void onProgress(int attempt, int total, String label) {
                 updateExtractionAttempt(loading, attempt, total, label);
             }
             @Override public void onCaptured(List<String> videoUrls, List<Map<String, String>> headersList) {
                 if (activity.isFinishing() || videoUrls == null || videoUrls.isEmpty()) return;
+                final String extractionUrl = resolvedPageUrl[0];
                 WORKER.execute(() -> {
                     ArrayList<Option> captured = new ArrayList<>();
                     for (int i = 0; i < videoUrls.size(); i++) {
@@ -630,11 +645,11 @@ final class SocialMediaDownloadFlow {
                         if (activity.isFinishing()) return;
                         // Keep the progress dialog alive: both fallback extractors
                         // require it to remain showing and finishPendingOptions owns dismissal.
-                        if (!finalOptions.isEmpty()) addPendingOptions(pageUrl, finalOptions);
+                        if (!finalOptions.isEmpty()) addPendingOptions(extractionUrl, finalOptions);
                         DownloadDiagnostics.recordExtraction(activity, pageUrl,
                                 "انتهى التقاط المتصفح المخفي؛ تم العثور على " + finalOptions.size()
-                                        + " خيار فيديو. الانتقال للتحقق عبر NewPipe ثم FastMediaExtractor."); 
-                        tryInstagramNewPipeFallback(activity, pageUrl, loading);
+                                        + " خيار فيديو. الانتقال للتحقق عبر NewPipe ثم FastMediaExtractor.");
+                        tryInstagramNewPipeFallback(activity, extractionUrl, loading);
                     });
                 });
             }
@@ -643,7 +658,7 @@ final class SocialMediaDownloadFlow {
                 DownloadDiagnostics.recordExtraction(activity, pageUrl,
                         "فشلت الطريقة 1 (المتصفح المخفي): " + hiddenError);
                 // Keep the same progress surface; intermediate failures are diagnostics only.
-                tryInstagramNewPipeFallback(activity, pageUrl, loading);
+                tryInstagramNewPipeFallback(activity, resolvedPageUrl[0], loading);
             }
         });
     }
@@ -652,6 +667,8 @@ final class SocialMediaDownloadFlow {
         updateExtractionAttempt(loading, 2, 3, "الطريقة 2: NewPipe");
         YoutubeDirectExtractor.initialize();
         if (!NewPipeDirectExtractor.supportsUrl(pageUrl)) {
+            DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                    "تم تخطي NewPipe: هذا الإصدار لا يعلن دعماً لرابط Instagram النهائي.");
             tryInstagramFastFallback(activity, pageUrl, loading);
             return;
         }
