@@ -338,7 +338,8 @@ final class DownloadManagerDialog {
             state = "اكتمل التنزيل";
             stateColor = Color.rgb(104, 220, 150);
         } else if ("failed".equals(status)) {
-            state = "فشل التنزيل • " + item.optString("error", "سبب غير محدد");
+            String failure = item.optString("error", "سبب غير محدد");
+            state = failure.contains("تم إلغاء التنزيل") ? "تم إلغاء التنزيل" : "فشل التنزيل • " + failure;
             stateColor = Color.rgb(255, 135, 125);
         } else {
             state = stage.isEmpty() ? "جارٍ التنزيل" : stage;
