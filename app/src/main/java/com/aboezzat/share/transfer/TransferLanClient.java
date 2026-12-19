@@ -99,7 +99,11 @@ public final class TransferLanClient {
     private void sendBlocking(Context context, String invite, List<SourceFile> files,
                               String senderName, Listener listener) throws Exception {
         Invite target = Invite.parse(invite);
-        transferHttp = createLanBoundClient(context, target.host);
+        // Do not pin sockets to Android's default Wi-Fi Network. A phone may
+        // expose both an upstream wlan0 and a local hotspot ap0 interface.
+        // Binding to wlan0 breaks connections to peers on the hotspot subnet;
+        // let Android's routing table select the interface for target.host.
+        transferHttp = HTTP;
         ContentResolver resolver = context.getContentResolver();
         ArrayList<TransferManifest.Entry> entries = new ArrayList<>();
         ArrayList<Long> sizes = new ArrayList<>();
