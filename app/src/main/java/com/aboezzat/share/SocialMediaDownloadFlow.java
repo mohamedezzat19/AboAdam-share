@@ -80,6 +80,11 @@ final class SocialMediaDownloadFlow {
             Toast.makeText(activity, "رابط المنصة غير مدعوم", Toast.LENGTH_LONG).show();
             return;
         }
+        // Write a fresh report before starting any asynchronous extractor.
+        // This prevents a previous installation's cached failure from being
+        // mistaken for the result of the current TikTok/share attempt.
+        DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                "بدأت محاولة استخراج صفحة المنصة؛ جارٍ فحص الرابط ومصادر الوسائط.");
         final AlertDialog loading = showExtractionLoading(activity);
         String host = Uri.parse(pageUrl).getHost();
         boolean youtube = host != null && (host.equalsIgnoreCase("youtu.be")
