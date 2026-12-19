@@ -277,7 +277,7 @@ public final class AppUpdater {
                 try (InputStream in = c.getInputStream(); RandomAccessFile out = new RandomAccessFile(part, "rw")) {
                     if (!append) out.setLength(0);
                     out.seek(offset);
-                    byte[] b = new byte[32 * 1024];
+                    byte[] b = new byte[128 * 1024];
                     int n;
                     while ((n = in.read(b)) != -1) {
                         if (cancelRequested || Thread.currentThread().isInterrupted()) {
@@ -303,7 +303,7 @@ public final class AppUpdater {
                 if (!part.renameTo(apk)) {
                     try (java.io.FileInputStream in = new java.io.FileInputStream(part);
                          FileOutputStream out = new FileOutputStream(apk)) {
-                        byte[] buffer = new byte[32768]; int n;
+                        byte[] buffer = new byte[128 * 1024]; int n;
                         while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
                         out.getFD().sync();
                     }
