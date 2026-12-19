@@ -260,7 +260,7 @@ final class SocialMediaDownloadFlow {
         return dialog;
     }
 
-    private static void rememberCapturedAudio(String pageUrl, List<String> audioUrls,
+    private static void rememberCapturedAudio(Activity activity, String pageUrl, List<String> audioUrls,
                                                List<Map<String, String>> audioHeaders) {
         if (pageUrl == null || audioUrls == null || audioUrls.isEmpty()) return;
         ArrayList<YoutubeDirectExtractor.QualityOption> options = new ArrayList<>();
@@ -276,7 +276,7 @@ final class SocialMediaDownloadFlow {
         if (!options.isEmpty()) {
             PENDING_CAPTURED_AUDIO.put(pageUrl, options);
             PENDING_AUDIO_HEADERS.put(pageUrl, headers);
-            DownloadDiagnostics.recordExtraction(null, pageUrl,
+            DownloadDiagnostics.recordExtraction(activity, pageUrl,
                     "التقط المتصفح المخفي " + options.size() + " مسار صوت منفصل؛ سيتم عرضها كخيارات صوت دون ربطها عشوائياً بأي فيديو.");
         }
     }
@@ -363,7 +363,7 @@ final class SocialMediaDownloadFlow {
             }
             @Override public void onCaptured(List<String> videoUrls, List<Map<String, String>> headersList,
                                              List<String> audioUrls, List<Map<String, String>> audioHeadersList) {
-                rememberCapturedAudio(pageUrl, audioUrls, audioHeadersList);
+                rememberCapturedAudio(activity, pageUrl, audioUrls, audioHeadersList);
                 if (activity.isFinishing() || videoUrls == null) return;
                 WORKER.execute(() -> {
                     ArrayList<Option> options = new ArrayList<>();
