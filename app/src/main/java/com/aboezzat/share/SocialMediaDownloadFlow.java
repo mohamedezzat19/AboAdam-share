@@ -114,10 +114,20 @@ final class SocialMediaDownloadFlow {
         // every real rendition for services it supports (other than YouTube).
         YoutubeDirectExtractor.initialize();
         if (NewPipeDirectExtractor.supportsUrl(pageUrl)) {
+            // NewPipe may stall on an unavailable social endpoint. Always turn
+            // a missing callback into a useful, current diagnostic.
+            final Runnable extractionTimeout = () -> {
+                if (activity.isFinishing() || !loading.isShowing()) return;
+                loading.dismiss();
+                showFailure(activity, pageUrl,
+                        "انتهت مهلة استخراج TikTok عبر NewPipe؛ لم يصل رد من مصدر الوسائط خلال 35 ثانية.");
+            };
+            MAIN.postDelayed(extractionTimeout, 35000);
             NewPipeDirectExtractor.extractAvailableQualities(pageUrl, false,
                     new YoutubeDirectExtractor.QualityCallback() {
                 @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> qualities) {
-                    if (activity.isFinishing()) return;
+                    MAIN.removeCallbacks(extractionTimeout);
+                    if (activity.isFinishing() || !loading.isShowing()) return;
                     loading.dismiss();
                     ArrayList<Option> options = new ArrayList<>();
                     for (YoutubeDirectExtractor.QualityOption q : qualities)
@@ -125,7 +135,8 @@ final class SocialMediaDownloadFlow {
                     showChooser(activity, pageUrl, options, "NewPipe");
                 }
                 @Override public void onError(String reason) {
-                    if (activity.isFinishing()) return;
+                    MAIN.removeCallbacks(extractionTimeout);
+                    if (activity.isFinishing() || !loading.isShowing()) return;
                     loading.dismiss();
                     showFailure(activity, pageUrl, reason);
                 }
