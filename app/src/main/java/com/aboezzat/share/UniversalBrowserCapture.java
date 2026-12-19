@@ -160,7 +160,8 @@ final class UniversalBrowserCapture {
                     }
                     // Keep the hidden session alive briefly after the first valid stream
                     // so additional renditions can be requested and captured.
-                    if (!verifiedCandidates.isEmpty() && finishScheduled.compareAndSet(false, true)) {
+                    if ((!verifiedCandidates.isEmpty() || !verifiedAudioCandidates.isEmpty())
+                            && finishScheduled.compareAndSet(false, true)) {
                         MAIN.postDelayed(() -> {
                             if (!finished.compareAndSet(false, true) || activity.isFinishing()) return;
                             MAIN.removeCallbacks(poll[0]);
