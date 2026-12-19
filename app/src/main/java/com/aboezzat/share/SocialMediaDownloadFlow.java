@@ -37,6 +37,10 @@ final class SocialMediaDownloadFlow {
             java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
     private static final Map<String, ArrayList<Option>> PENDING_OPTIONS =
             new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, ArrayList<YoutubeDirectExtractor.QualityOption>> PENDING_CAPTURED_AUDIO =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, Map<String, Map<String, String>>> PENDING_AUDIO_HEADERS =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     private static final class Option {
         final String label, video, audio, title;
@@ -106,6 +110,8 @@ final class SocialMediaDownloadFlow {
             return;
         }
         PENDING_OPTIONS.remove(pageUrl);
+        PENDING_CAPTURED_AUDIO.remove(pageUrl);
+        PENDING_AUDIO_HEADERS.remove(pageUrl);
         String host = Uri.parse(pageUrl).getHost();
         boolean isTikTok = host != null && (host.equalsIgnoreCase("tiktok.com")
                 || host.toLowerCase(Locale.ROOT).endsWith(".tiktok.com"));
@@ -254,6 +260,27 @@ final class SocialMediaDownloadFlow {
         return dialog;
     }
 
+    private static void rememberCapturedAudio(String pageUrl, List<String> audioUrls,
+                                               List<Map<String, String>> audioHeaders) {
+        if (pageUrl == null || audioUrls == null || audioUrls.isEmpty()) return;
+        ArrayList<YoutubeDirectExtractor.QualityOption> options = new ArrayList<>();
+        LinkedHashMap<String, Map<String, String>> headers = new LinkedHashMap<>();
+        for (int i = 0; i < audioUrls.size(); i++) {
+            String url = audioUrls.get(i);
+            if (url == null || url.trim().isEmpty()) continue;
+            options.add(new YoutubeDirectExtractor.QualityOption(url, null,
+                    "صوت من جلسة المتصفح المخفي", "مسار صوتي " + (options.size() + 1)));
+            if (audioHeaders != null && i < audioHeaders.size() && audioHeaders.get(i) != null)
+                headers.put(url, new LinkedHashMap<>(audioHeaders.get(i)));
+        }
+        if (!options.isEmpty()) {
+            PENDING_CAPTURED_AUDIO.put(pageUrl, options);
+            PENDING_AUDIO_HEADERS.put(pageUrl, headers);
+            DownloadDiagnostics.recordExtraction(null, pageUrl,
+                    "التقط المتصفح المخفي " + options.size() + " مسار صوت منفصل؛ سيتم عرضها كخيارات صوت دون ربطها عشوائياً بأي فيديو.");
+        }
+    }
+
     private static void addPendingOptions(String pageUrl, List<Option> options) {
         if (pageUrl == null || options == null || options.isEmpty()) return;
         ArrayList<Option> bucket = PENDING_OPTIONS.computeIfAbsent(pageUrl,
@@ -279,10 +306,16 @@ final class SocialMediaDownloadFlow {
         }
         ArrayList<Option> finalOptions = new ArrayList<>(unique.values());
         if (loading != null && loading.isShowing()) loading.dismiss();
-        if (finalOptions.isEmpty())
-            showFailure(activity, pageUrl, "فشلت طرق الاستخراج الثلاث؛ تم حفظ تفاصيل المحاولات في تقرير التشخيص.");
-        else
+        if (finalOptions.isEmpty()) {
+            ArrayList<YoutubeDirectExtractor.QualityOption> audioOnly = PENDING_CAPTURED_AUDIO.get(pageUrl);
+            if (audioOnly != null && !audioOnly.isEmpty()) {
+                showAudioQualityChooser(activity, pageUrl, audioOnly, PENDING_AUDIO_HEADERS.get(pageUrl));
+            } else {
+                showFailure(activity, pageUrl, "فشلت طرق الاستخراج الثلاث؛ تم حفظ تفاصيل المحاولات في تقرير التشخيص.");
+            }
+        } else {
             showChooser(activity, pageUrl, finalOptions, platform);
+        }
     }
 
     private static void updateExtractionAttempt(AlertDialog dialog, int attempt, int total, String label) {
@@ -328,7 +361,9 @@ final class SocialMediaDownloadFlow {
             @Override public void onProgress(int attempt, int total, String label) {
                 updateExtractionAttempt(loading, attempt, total, label);
             }
-            @Override public void onCaptured(List<String> videoUrls, List<Map<String, String>> headersList) {
+            @Override public void onCaptured(List<String> videoUrls, List<Map<String, String>> headersList,
+                                             List<String> audioUrls, List<Map<String, String>> audioHeadersList) {
+                rememberCapturedAudio(pageUrl, audioUrls, audioHeadersList);
                 if (activity.isFinishing() || videoUrls == null) return;
                 WORKER.execute(() -> {
                     ArrayList<Option> options = new ArrayList<>();
@@ -914,7 +949,12 @@ final class SocialMediaDownloadFlow {
         updateExtractionAttempt(loading, 1, isYoutubeUrl(referer) ? 4 : 3,
                 "الطريقة 1: الصوت الملتقط من جلسة المتصفح");
         final ArrayList<YoutubeDirectExtractor.QualityOption> found = new ArrayList<>();
+        final Map<String, Map<String, String>> capturedHeaders = PENDING_AUDIO_HEADERS.get(referer);
+        ArrayList<YoutubeDirectExtractor.QualityOption> capturedAudio = PENDING_CAPTURED_AUDIO.get(referer);
+        if (capturedAudio != null) found.addAll(capturedAudio);
         final java.util.HashSet<String> seen = new java.util.HashSet<>();
+        for (YoutubeDirectExtractor.QualityOption option : found)
+            if (option != null && option.videoUrl != null) seen.add(option.videoUrl);
         if (videoOptions != null) for (Option option : videoOptions) {
             if (option == null || option.audio == null || option.audio.trim().isEmpty()) continue;
             if (seen.add(option.audio)) found.add(new YoutubeDirectExtractor.QualityOption(
@@ -922,7 +962,7 @@ final class SocialMediaDownloadFlow {
         }
         extractAudioWithNewPipe(activity, referer, loading, found, seen,
                 () -> extractAudioWithYoutube(activity, referer, loading, found, seen,
-                        () -> extractAudioWithFastMedia(activity, referer, loading, found, seen)));
+                        () -> extractAudioWithFastMedia(activity, referer, loading, found, seen, capturedHeaders)));
     }
 
     private static void extractAudioWithNewPipe(Activity activity, String referer, AlertDialog loading,
@@ -986,7 +1026,8 @@ final class SocialMediaDownloadFlow {
     }
 
     private static void extractAudioWithFastMedia(Activity activity, String referer, AlertDialog loading,
-            ArrayList<YoutubeDirectExtractor.QualityOption> found, java.util.Set<String> seen) {
+            ArrayList<YoutubeDirectExtractor.QualityOption> found, java.util.Set<String> seen,
+            Map<String, Map<String, String>> capturedHeaders) {
         if (activity.isFinishing() || !loading.isShowing()) return;
         updateExtractionAttempt(loading, isYoutubeUrl(referer) ? 4 : 3,
                 isYoutubeUrl(referer) ? 4 : 3, "FastMediaExtractor Audio");
@@ -995,18 +1036,19 @@ final class SocialMediaDownloadFlow {
                 if (audioUrl != null && !audioUrl.trim().isEmpty() && seen.add(audioUrl))
                     found.add(new YoutubeDirectExtractor.QualityOption(audioUrl, null,
                             platform == null ? "صوت المصدر" : platform, "صوت المصدر"));
-                MAIN.post(() -> finishAudioExtraction(activity, referer, loading, found));
+                MAIN.post(() -> finishAudioExtraction(activity, referer, loading, found, capturedHeaders));
             }
             @Override public void onError(String reason) {
                 DownloadDiagnostics.recordExtraction(activity, referer,
                         "فشل FastMediaExtractor في استخراج الصوت: " + reason);
-                MAIN.post(() -> finishAudioExtraction(activity, referer, loading, found));
+                MAIN.post(() -> finishAudioExtraction(activity, referer, loading, found, capturedHeaders));
             }
         });
     }
 
     private static void finishAudioExtraction(Activity activity, String referer, AlertDialog loading,
-            ArrayList<YoutubeDirectExtractor.QualityOption> found) {
+            ArrayList<YoutubeDirectExtractor.QualityOption> found,
+            Map<String, Map<String, String>> capturedHeaders) {
         if (activity == null || activity.isFinishing()) return;
         if (loading != null && loading.isShowing()) loading.dismiss();
         if (found.isEmpty()) {
@@ -1015,11 +1057,12 @@ final class SocialMediaDownloadFlow {
             Toast.makeText(activity, "لم يتم العثور على مسار صوت مستقل قابل للتنزيل", Toast.LENGTH_LONG).show();
             return;
         }
-        showAudioQualityChooser(activity, referer, found);
+        showAudioQualityChooser(activity, referer, found, capturedHeaders);
     }
 
     private static void showAudioQualityChooser(Activity activity, String referer,
-            List<YoutubeDirectExtractor.QualityOption> audioOptions) {
+            List<YoutubeDirectExtractor.QualityOption> audioOptions,
+            Map<String, Map<String, String>> capturedHeaders) {
         if (audioOptions == null || audioOptions.isEmpty()) {
             DownloadDiagnostics.recordExtraction(activity, null, "لم يوفر المصدر أي جودة صوت MP3");
             Toast.makeText(activity, "لا توجد جودات صوت متاحة", Toast.LENGTH_LONG).show();
@@ -1028,9 +1071,14 @@ final class SocialMediaDownloadFlow {
         String[] labels = new String[audioOptions.size()];
         for (int i = 0; i < audioOptions.size(); i++) labels[i] = "MP3  •  " + audioOptions.get(i).quality;
         new AlertDialog.Builder(activity).setTitle("اختر جودة الصوت")
-                .setItems(labels, (d, index) -> BrowserFileDownloader.startMp3(activity,
-                        audioOptions.get(index).videoUrl, referer, audioOptions.get(index).title,
-                        isYoutubeUrl(referer) ? youtubeMediaHeaders(referer) : java.util.Collections.emptyMap()))
+                .setItems(labels, (d, index) -> {
+                    String audioUrl = audioOptions.get(index).videoUrl;
+                    Map<String, String> headers = capturedHeaders == null ? null : capturedHeaders.get(audioUrl);
+                    if (headers == null) headers = isYoutubeUrl(referer)
+                            ? youtubeMediaHeaders(referer) : java.util.Collections.emptyMap();
+                    BrowserFileDownloader.startMp3(activity, audioUrl, referer,
+                            audioOptions.get(index).title, headers);
+                })
                 .setNegativeButton("إغلاق", null).show();
     }
 
