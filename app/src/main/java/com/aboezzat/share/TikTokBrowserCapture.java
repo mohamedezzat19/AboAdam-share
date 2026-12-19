@@ -170,7 +170,9 @@ final class TikTokBrowserCapture {
                             String lower = key.toLowerCase(Locale.ROOT);
                             if ("user-agent".equals(lower) || "referer".equals(lower)
                                     || "cookie".equals(lower) || "accept".equals(lower)
-                                    || "accept-language".equals(lower)) headers.put(key, value);
+                                    || "accept-language".equals(lower) || "origin".equals(lower)) {
+                                headers.put(key, value);
+                            }
                         }
                     }
                     if (header(headers, "user-agent") == null) headers.put("User-Agent", fallbackAgent);
@@ -217,7 +219,8 @@ final class TikTokBrowserCapture {
             connection.setReadTimeout(9000);
             connection.setInstanceFollowRedirects(true);
             connection.setRequestProperty("Range", "bytes=0-2047");
-            connection.setRequestProperty("Accept", "video/*,*/*;q=0.5");
+            connection.setRequestProperty("Accept",
+                    "video/*,application/vnd.apple.mpegurl,application/dash+xml,*/*;q=0.5");
             for (Map.Entry<String, String> entry : headers.entrySet()) {
                 String key = entry.getKey(), value = entry.getValue();
                 if (key == null || value == null || value.isEmpty()
@@ -225,7 +228,9 @@ final class TikTokBrowserCapture {
                 String lower = key.toLowerCase(Locale.ROOT);
                 if ("user-agent".equals(lower) || "referer".equals(lower)
                         || "cookie".equals(lower) || "accept-language".equals(lower)
-                        || "accept".equals(lower)) connection.setRequestProperty(key, value);
+                        || "accept".equals(lower) || "origin".equals(lower)) {
+                    connection.setRequestProperty(key, value);
+                }
             }
             int code = connection.getResponseCode();
             if (code != 200 && code != 206) return false;
