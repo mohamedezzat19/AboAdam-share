@@ -821,36 +821,8 @@ final class SocialMediaDownloadFlow {
         audioParams.topMargin = dp(activity, 13);
         root.addView(audio, audioParams);
         audio.setOnClickListener(v -> {
-            if ("YouTube".equals(platform)) {
-                YoutubeDirectExtractor.extractAvailableAudioQualities(referer,
-                        new YoutubeDirectExtractor.QualityCallback() {
-                    @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> audioOptions) {
-                        showAudioQualityChooser(activity, referer, audioOptions);
-                    }
-                    @Override public void onError(String reason) {
-                        DownloadDiagnostics.recordExtraction(activity, referer,
-                                "استخراج جودات MP3: " + reason);
-                        Toast.makeText(activity, reason, Toast.LENGTH_LONG).show();
-                    }
-                });
-            } else if (NewPipeDirectExtractor.supportsUrl(referer)) {
-                NewPipeDirectExtractor.extractAvailableQualities(referer, true,
-                        new YoutubeDirectExtractor.QualityCallback() {
-                    @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> audioOptions) {
-                        showAudioQualityChooser(activity, referer, audioOptions);
-                    }
-                    @Override public void onError(String reason) {
-                        DownloadDiagnostics.recordExtraction(activity, referer,
-                                "استخراج جودات MP3: " + reason);
-                        Toast.makeText(activity, reason, Toast.LENGTH_LONG).show();
-                    }
-                });
-            } else {
-                Option first = options.get(0);
-                String audioUrl = first.audio == null || first.audio.trim().isEmpty()
-                        ? first.video : first.audio;
-                BrowserFileDownloader.startMp3(activity, audioUrl, referer, first.title, first.headers);
-            }
+            if (chooserHolder[0] != null) chooserHolder[0].dismiss();
+            startAudioExtraction(activity, referer, options);
         });
 
         TextView manage = new TextView(activity);
@@ -886,6 +858,123 @@ final class SocialMediaDownloadFlow {
         return headers;
     }
 
+    private static boolean isYoutubeUrl(String url) {
+        try {
+            String host = Uri.parse(url).getHost();
+            return host != null && (host.equalsIgnoreCase("youtu.be")
+                    || host.equalsIgnoreCase("youtube.com")
+                    || host.toLowerCase(Locale.ROOT).endsWith(".youtube.com")
+                    || host.equalsIgnoreCase("youtube-nocookie.com"));
+        } catch (Exception ignored) { return false; }
+    }
+
+    private static void startAudioExtraction(Activity activity, String referer, List<Option> videoOptions) {
+        if (activity == null || activity.isFinishing()) return;
+        final AlertDialog loading = showExtractionLoading(activity);
+        updateExtractionAttempt(loading, 1, 3, "الطريقة 1: الصوت الملتقط من جلسة المتصفح");
+        final ArrayList<YoutubeDirectExtractor.QualityOption> found = new ArrayList<>();
+        final java.util.HashSet<String> seen = new java.util.HashSet<>();
+        if (videoOptions != null) for (Option option : videoOptions) {
+            if (option == null || option.audio == null || option.audio.trim().isEmpty()) continue;
+            if (seen.add(option.audio)) found.add(new YoutubeDirectExtractor.QualityOption(
+                    option.audio, null, option.title, "صوت منفصل من المصدر"));
+        }
+        extractAudioWithNewPipe(activity, referer, loading, found, seen,
+                () -> extractAudioWithYoutube(activity, referer, loading, found, seen,
+                        () -> extractAudioWithFastMedia(activity, referer, loading, found, seen)));
+    }
+
+    private static void extractAudioWithNewPipe(Activity activity, String referer, AlertDialog loading,
+            ArrayList<YoutubeDirectExtractor.QualityOption> found, java.util.Set<String> seen, Runnable next) {
+        if (!NewPipeDirectExtractor.supportsUrl(referer)) { next.run(); return; }
+        updateExtractionAttempt(loading, 2, 3, "الطريقة 2: NewPipe Audio Extractor");
+        final java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean(false);
+        final Runnable timeout = () -> {
+            if (done.compareAndSet(false, true)) next.run();
+        };
+        MAIN.postDelayed(timeout, 22000L);
+        NewPipeDirectExtractor.extractAvailableQualities(referer, true,
+                new YoutubeDirectExtractor.QualityCallback() {
+            @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> options) {
+                if (!done.compareAndSet(false, true)) return;
+                MAIN.removeCallbacks(timeout);
+                if (options != null) for (YoutubeDirectExtractor.QualityOption option : options)
+                    if (option != null && option.videoUrl != null && seen.add(option.videoUrl))
+                        found.add(option);
+                next.run();
+            }
+            @Override public void onError(String reason) {
+                if (!done.compareAndSet(false, true)) return;
+                MAIN.removeCallbacks(timeout);
+                DownloadDiagnostics.recordExtraction(activity, referer,
+                        "فشل NewPipe في استخراج الصوت: " + reason);
+                next.run();
+            }
+        });
+    }
+
+    private static void extractAudioWithYoutube(Activity activity, String referer, AlertDialog loading,
+            ArrayList<YoutubeDirectExtractor.QualityOption> found, java.util.Set<String> seen, Runnable next) {
+        if (!isYoutubeUrl(referer)) { next.run(); return; }
+        updateExtractionAttempt(loading, 2, 3, "الطريقة 2: YouTube Direct Audio Extractor");
+        final java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean(false);
+        final Runnable timeout = () -> {
+            if (done.compareAndSet(false, true)) next.run();
+        };
+        MAIN.postDelayed(timeout, 22000L);
+        YoutubeDirectExtractor.initialize();
+        YoutubeDirectExtractor.extractAvailableAudioQualities(referer,
+                new YoutubeDirectExtractor.QualityCallback() {
+            @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> options) {
+                if (!done.compareAndSet(false, true)) return;
+                MAIN.removeCallbacks(timeout);
+                if (options != null) for (YoutubeDirectExtractor.QualityOption option : options)
+                    if (option != null && option.videoUrl != null && seen.add(option.videoUrl))
+                        found.add(option);
+                next.run();
+            }
+            @Override public void onError(String reason) {
+                if (!done.compareAndSet(false, true)) return;
+                MAIN.removeCallbacks(timeout);
+                DownloadDiagnostics.recordExtraction(activity, referer,
+                        "فشل YouTube Direct في استخراج الصوت: " + reason);
+                next.run();
+            }
+        });
+    }
+
+    private static void extractAudioWithFastMedia(Activity activity, String referer, AlertDialog loading,
+            ArrayList<YoutubeDirectExtractor.QualityOption> found, java.util.Set<String> seen) {
+        if (activity.isFinishing() || !loading.isShowing()) return;
+        updateExtractionAttempt(loading, 3, 3, "الطريقة 3: FastMediaExtractor Audio");
+        FastMediaExtractor.extractDirectMedia(referer, new FastMediaExtractor.ExtractorCallback() {
+            @Override public void onSuccess(String videoUrl, String audioUrl, String platform) {
+                if (audioUrl != null && !audioUrl.trim().isEmpty() && seen.add(audioUrl))
+                    found.add(new YoutubeDirectExtractor.QualityOption(audioUrl, null,
+                            platform == null ? "صوت المصدر" : platform, "صوت المصدر"));
+                MAIN.post(() -> finishAudioExtraction(activity, referer, loading, found));
+            }
+            @Override public void onError(String reason) {
+                DownloadDiagnostics.recordExtraction(activity, referer,
+                        "فشل FastMediaExtractor في استخراج الصوت: " + reason);
+                MAIN.post(() -> finishAudioExtraction(activity, referer, loading, found));
+            }
+        });
+    }
+
+    private static void finishAudioExtraction(Activity activity, String referer, AlertDialog loading,
+            ArrayList<YoutubeDirectExtractor.QualityOption> found) {
+        if (activity == null || activity.isFinishing()) return;
+        if (loading != null && loading.isShowing()) loading.dismiss();
+        if (found.isEmpty()) {
+            DownloadDiagnostics.recordExtraction(activity, referer,
+                    "لم تعثر طرق استخراج الصوت الثلاث على مسار صوت مستقل صالح.");
+            Toast.makeText(activity, "لم يتم العثور على مسار صوت مستقل قابل للتنزيل", Toast.LENGTH_LONG).show();
+            return;
+        }
+        showAudioQualityChooser(activity, referer, found);
+    }
+
     private static void showAudioQualityChooser(Activity activity, String referer,
             List<YoutubeDirectExtractor.QualityOption> audioOptions) {
         if (audioOptions == null || audioOptions.isEmpty()) {
@@ -898,7 +987,7 @@ final class SocialMediaDownloadFlow {
         new AlertDialog.Builder(activity).setTitle("اختر جودة الصوت")
                 .setItems(labels, (d, index) -> BrowserFileDownloader.startMp3(activity,
                         audioOptions.get(index).videoUrl, referer, audioOptions.get(index).title,
-                        youtubeMediaHeaders(referer)))
+                        isYoutubeUrl(referer) ? youtubeMediaHeaders(referer) : java.util.Collections.emptyMap()))
                 .setNegativeButton("إغلاق", null).show();
     }
 
