@@ -40,6 +40,9 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.view.KeyEvent;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -347,14 +350,20 @@ public final class HomeActivity extends Activity {
         url.setHintTextColor(MUTED);
         url.setHint("الصق رابط YouTube أو Facebook أو غيره");
         url.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        inputCard.addView(url, params(-1, 52, 0, 8, 0, 10));
+        url.setImeOptions(EditorInfo.IME_ACTION_GO);
+        inputCard.addView(urlInputRow(url), params(-1, 52, 0, 8, 0, 10));
         Button analyze = new Button(this);
         analyze.setText("تحليل الرابط واختيار الجودة");
-        analyze.setOnClickListener(v -> {
-            String value = SocialMediaDownloadFlow.findUrl(url.getText());
-            if (value == null) { toast("اكتب رابطًا صحيحًا أولًا"); return; }
-            if (SocialMediaDownloadFlow.isSupportedPage(value)) SocialMediaDownloadFlow.start(this, value);
-            else BrowserFileDownloader.start(this, value, "video", "video/mp4", value);
+        analyze.setOnClickListener(v -> startDownloadFromInput(url));
+        url.setOnEditorActionListener((v, actionId, event) -> {
+            boolean enter = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                    && event.getAction() == KeyEvent.ACTION_DOWN;
+            if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE
+                    || actionId == EditorInfo.IME_ACTION_SEARCH || enter) {
+                startDownloadFromInput(url);
+                return true;
+            }
+            return false;
         });
         inputCard.addView(analyze, params(-1, 50, 0, 0, 0, 0));
         page.addView(inputCard, params(-1, -2, 0, 0, 0, 18));
@@ -985,18 +994,64 @@ public final class HomeActivity extends Activity {
         url.setHint("رابط صفحة الفيديو أو ملف الوسائط");
         url.setTextColor(TEXT);
         url.setHintTextColor(MUTED);
-        url.setInputType(android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        box.addView(url, params(-1, 48, 0, 0, 0, 12));
+        url.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        url.setImeOptions(EditorInfo.IME_ACTION_GO);
+        box.addView(urlInputRow(url), params(-1, 48, 0, 0, 0, 12));
+        url.setOnEditorActionListener((v, actionId, event) -> {
+            boolean enter = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                    && event.getAction() == KeyEvent.ACTION_DOWN;
+            if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE
+                    || actionId == EditorInfo.IME_ACTION_SEARCH || enter) {
+                startDownloadFromInput(url);
+                return true;
+            }
+            return false;
+        });
         new AlertDialog.Builder(this).setTitle("قسم التنزيل")
                 .setView(box).setNegativeButton("إغلاق", null)
-                .setPositiveButton("تحليل الرابط", (d, w) -> {
-                    String value = SocialMediaDownloadFlow.findUrl(url.getText());
-                    if (value == null) { toast("الرابط غير صالح"); return; }
-                    if (SocialMediaDownloadFlow.isSupportedPage(value)) SocialMediaDownloadFlow.start(this, value);
-                    else BrowserFileDownloader.start(this, value, "video", "video/mp4", value);
-                })
+                .setPositiveButton("تحليل الرابط", (d, w) -> startDownloadFromInput(url))
                 .setNeutralButton("سجل التنزيلات", (d, w) -> DownloadManagerDialog.show(this, "all", ""))
                 .show();
+    }
+
+    private LinearLayout urlInputRow(EditText editText) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(round(SURFACE, 12, Color.rgb(48, 68, 98)));
+        editText.setBackgroundColor(Color.TRANSPARENT);
+        editText.setPadding(dp(12), 0, dp(8), 0);
+        row.addView(editText, new LinearLayout.LayoutParams(0, -1, 1f));
+        TextView clear = new TextView(this);
+        clear.setText("×");
+        clear.setTextColor(TEXT);
+        clear.setTextSize(25);
+        clear.setGravity(Gravity.CENTER);
+        clear.setContentDescription("مسح الرابط");
+        clear.setFocusable(true);
+        clear.setClickable(true);
+        clear.setPadding(dp(12), 0, dp(12), 0);
+        row.addView(clear, new LinearLayout.LayoutParams(dp(46), -1));
+        clear.setOnClickListener(v -> {
+            editText.setText("");
+            editText.requestFocus();
+        });
+        return row;
+    }
+
+    private void startDownloadFromInput(EditText editText) {
+        String value = SocialMediaDownloadFlow.findUrl(editText.getText());
+        if (value == null) {
+            toast("اكتب رابطًا صحيحًا أولًا");
+            return;
+        }
+        try {
+            InputMethodManager keyboard = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (keyboard != null) keyboard.hideSoftInputFromWindow(editText.getWindowToken(), 0);
+        } catch (Exception ignored) { }
+        if (SocialMediaDownloadFlow.isSupportedPage(value))
+            SocialMediaDownloadFlow.start(this, value);
+        else BrowserFileDownloader.start(this, value, "video", "video/mp4", value);
     }
 
     private void showDirectDownloadForUrl(String value) {
