@@ -54,6 +54,7 @@ final class BrowserFileDownloader {
             .build();
 
     private static final ConcurrentHashMap<Long, Call> ACTIVE_CALLS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, Long> YOUTUBE_403_REFRESHED = new ConcurrentHashMap<>();
 
     static void cancel(long id) {
         Call call = ACTIVE_CALLS.get(id);
@@ -490,10 +491,15 @@ final class BrowserFileDownloader {
      * into one MP4 without re-encoding. Unsupported codecs/containers fail clearly.
      */
     static void startMux(Activity activity, String videoUrl, String audioUrl, String referer, String title) {
-        startMux(activity, videoUrl, audioUrl, referer, title, null);
+        startMux(activity, videoUrl, audioUrl, referer, title, null, null);
     }
 
     static void startMux(Activity activity, String videoUrl, String audioUrl, String referer, String title, String posterUrl) {
+        startMux(activity, videoUrl, audioUrl, referer, title, posterUrl, null);
+    }
+
+    static void startMux(Activity activity, String videoUrl, String audioUrl, String referer, String title,
+                         String posterUrl, Map<String, String> capturedHeaders) {
         if (activity == null || videoUrl == null || videoUrl.trim().isEmpty()
                 || audioUrl == null || audioUrl.trim().isEmpty()) {
             if (activity != null) Toast.makeText(activity, "حدد مسار فيديو ومسار صوت أولاً", Toast.LENGTH_LONG).show();
@@ -522,6 +528,8 @@ final class BrowserFileDownloader {
             record.put("mime", "video/mp4");
             record.put("url", video);
             record.put("audio_url", audio);
+            record.put("source_url", referer == null || referer.trim().isEmpty() ? video : referer.trim());
+            record.put("referer", referer == null ? "" : referer.trim());
             record.put("status", "downloading");
             record.put("bytes", 0L);
             record.put("total", -1L);
@@ -534,8 +542,12 @@ final class BrowserFileDownloader {
         openDownloadManager(activity, referer);
         Toast.makeText(activity, "بدأ تنزيل مسار الفيديو والصوت ودمجهما في ملف واحد", Toast.LENGTH_LONG).show();
         final Context app = activity.getApplicationContext();
-        final String pageReferer = referer == null ? "" : referer;
-        final String userAgent = WebSettings.getDefaultUserAgent(activity);
+        final String pageReferer = referer == null ? "" : referer.trim();
+        final Map<String, String> muxHeaders = capturedHeaders == null
+                ? java.util.Collections.emptyMap() : new LinkedHashMap<>(capturedHeaders);
+        final String capturedMuxAgent = headerValue(muxHeaders, "user-agent");
+        final String userAgent = capturedMuxAgent == null || capturedMuxAgent.isEmpty()
+                ? WebSettings.getDefaultUserAgent(activity) : capturedMuxAgent;
         AsyncTask.execute(() -> {
             File videoTemp = null;
             File audioTemp = null;
@@ -550,10 +562,12 @@ final class BrowserFileDownloader {
                 mergedTemp = File.createTempFile("merged_", ".mp4", work);
 
                 updateProgressStage(app, recordId, 0L, "تنزيل مسار الفيديو");
-                long videoBytes = downloadToTemp(video, videoTemp, pageReferer, userAgent, app, recordId, 0L, "تنزيل مسار الفيديو");
+                long videoBytes = downloadToTemp(video, videoTemp, pageReferer, userAgent, app, recordId, 0L,
+                        "تنزيل مسار الفيديو", muxHeaders);
                 verifySourceTrack(videoTemp, "video/", "رابط الفيديو");
                 updateProgressStage(app, recordId, videoBytes, "تنزيل مسار الصوت");
-                long audioBytes = downloadToTemp(audio, audioTemp, pageReferer, userAgent, app, recordId, videoBytes, "تنزيل مسار الصوت");
+                long audioBytes = downloadToTemp(audio, audioTemp, pageReferer, userAgent, app, recordId, videoBytes,
+                        "تنزيل مسار الصوت", muxHeaders);
                 verifySourceTrack(audioTemp, "audio/", "رابط الصوت");
 
                 updateProgressStage(app, recordId, videoBytes + audioBytes, "دمج مساري الفيديو والصوت");
@@ -601,9 +615,15 @@ final class BrowserFileDownloader {
                 }
                 String message = error.getMessage() == null ? "فشل تنزيل أو دمج المسارات" : error.getMessage();
                 updateFailed(app, recordId, message);
-                DownloadDiagnostics.recordDownloadFailure(app, findItem(app, recordId), message);
-                if (activity != null) activity.runOnUiThread(() -> DownloadDiagnostics.showLatest(activity));
-                if (activity != null) activity.runOnUiThread(() ->
+                JSONObject failedItem = findItem(app, recordId);
+                DownloadDiagnostics.recordDownloadFailure(app, failedItem, message);
+                String sourcePage = failedItem == null ? pageReferer
+                        : failedItem.optString("source_url", pageReferer);
+                boolean refreshYouTube = maybeRefreshYouTubeAfter403(activity, sourcePage, message);
+                if (activity != null && !refreshYouTube)
+                    activity.runOnUiThread(() -> DownloadDiagnostics.showLatest(activity));
+                if (activity != null && !maybeRefreshYouTubeAfter403(activity, pageReferer, message))
+                    activity.runOnUiThread(() ->
                         Toast.makeText(activity, "تعذر إنشاء فيديو بصوت وصورة: " + message, Toast.LENGTH_LONG).show());
             } finally {
                 if (videoTemp != null) videoTemp.delete();
@@ -611,6 +631,32 @@ final class BrowserFileDownloader {
                 if (mergedTemp != null) mergedTemp.delete();
             }
         });
+    }
+
+    private static boolean maybeRefreshYouTubeAfter403(Activity activity, String sourcePage, String reason) {
+        if (activity == null || activity.isFinishing() || reason == null
+                || !reason.contains("403") || !isYouTubePageUrl(sourcePage)) return false;
+        String key = sourcePage.trim();
+        Long previous = YOUTUBE_403_REFRESHED.putIfAbsent(key, System.currentTimeMillis());
+        if (previous != null) return false;
+        activity.runOnUiThread(() -> {
+            if (activity.isFinishing()) return;
+            Toast.makeText(activity, "انتهت صلاحية رابط يوتيوب أو رُفض؛ جارٍ استخراج رابط جديد…",
+                    Toast.LENGTH_LONG).show();
+            SocialMediaDownloadFlow.start(activity, key);
+        });
+        return true;
+    }
+
+    private static boolean isYouTubePageUrl(String value) {
+        try {
+            String host = Uri.parse(value).getHost();
+            if (host == null) return false;
+            host = host.toLowerCase(Locale.ROOT);
+            return host.equals("youtu.be") || host.equals("youtube.com")
+                    || host.endsWith(".youtube.com") || host.equals("youtube-nocookie.com")
+                    || host.endsWith(".youtube-nocookie.com");
+        } catch (Exception ignored) { return false; }
     }
 
     private static boolean isHttpUrl(String url) {
