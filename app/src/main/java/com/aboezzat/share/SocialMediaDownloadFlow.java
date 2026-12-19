@@ -1203,7 +1203,7 @@ final class SocialMediaDownloadFlow {
         boolean adaptive = option.video.toLowerCase(Locale.ROOT).contains(".m3u8")
                 || option.video.toLowerCase(Locale.ROOT).contains(".mpd");
         if (adaptive) {
-            BrowserFileDownloader.startAdaptiveVideo(activity, option.video, referer, option.title);
+            BrowserFileDownloader.startAdaptiveVideo(activity, option.video, referer, option.title, option.headers);
         } else if (option.audio != null && !option.audio.trim().isEmpty()) {
             BrowserFileDownloader.startMux(activity, option.video, option.audio, referer, option.title,
                     null, option.headers);
