@@ -87,13 +87,21 @@ final class SocialMediaDownloadFlow {
             Toast.makeText(activity, "رابط المنصة غير مدعوم", Toast.LENGTH_LONG).show();
             return;
         }
+        String host = Uri.parse(pageUrl).getHost();
+        boolean isTikTok = host != null && (host.equalsIgnoreCase("tiktok.com")
+                || host.toLowerCase(Locale.ROOT).endsWith(".tiktok.com"));
+        // TikTok is captured in a fully hidden WebView from the FIRST share attempt.
+        // Do not show extraction overlays, browser-opening messages, or failure dialogs.
+        if (isTikTok) {
+            DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                    "بدأ الالتقاط المخفي لجلسة TikTok؛ لن تظهر واجهة متصفح أو رسائل وسيطة.");
+            startTikTokBrowserCapture(activity, pageUrl);
+            return;
+        }
         // Write a fresh report before starting any asynchronous extractor.
-        // This prevents a previous installation's cached failure from being
-        // mistaken for the result of the current TikTok/share attempt.
         DownloadDiagnostics.recordExtraction(activity, pageUrl,
                 "بدأت محاولة استخراج صفحة المنصة؛ جارٍ فحص الرابط ومصادر الوسائط.");
         final AlertDialog loading = showExtractionLoading(activity);
-        String host = Uri.parse(pageUrl).getHost();
         boolean youtube = host != null && (host.equalsIgnoreCase("youtu.be")
                 || host.toLowerCase(Locale.ROOT).endsWith("youtube.com")
                 || host.equalsIgnoreCase("youtube-nocookie.com"));
