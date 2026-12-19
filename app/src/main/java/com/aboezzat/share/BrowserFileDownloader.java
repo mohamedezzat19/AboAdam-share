@@ -126,8 +126,17 @@ final class BrowserFileDownloader {
         final long recordId = id;
         final String finalType = type;
         final String finalReferer = referer == null ? "" : referer;
-        final String cookie = CookieManager.getInstance().getCookie(target);
-        final String userAgent = WebSettings.getDefaultUserAgent(activity);
+        final boolean tikTokMedia = isTikTokMediaHost(target);
+        String cookieValue = CookieManager.getInstance().getCookie(target);
+        if (tikTokMedia) {
+            String siteCookie = CookieManager.getInstance().getCookie("https://www.tiktok.com/");
+            if (siteCookie != null && !siteCookie.isEmpty()) cookieValue = siteCookie;
+        }
+        final String cookie = cookieValue;
+        final String userAgent = tikTokMedia
+                ? "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+                : WebSettings.getDefaultUserAgent(activity);
+        final String downloadReferer = tikTokMedia ? "https://www.tiktok.com/" : finalReferer;
         final Context app = activity.getApplicationContext();
 
         AsyncTask.execute(() -> {
@@ -142,8 +151,14 @@ final class BrowserFileDownloader {
                         .header("Accept", "*/*")
                         .header("Accept-Encoding", "identity");
                 if (cookie != null && !cookie.isEmpty()) requestBuilder.header("Cookie", cookie);
-                if (!finalReferer.isEmpty() && (finalReferer.startsWith("http://") || finalReferer.startsWith("https://"))) {
-                    requestBuilder.header("Referer", finalReferer);
+                if (!downloadReferer.isEmpty() && (downloadReferer.startsWith("http://") || downloadReferer.startsWith("https://"))) {
+                    requestBuilder.header("Referer", downloadReferer);
+                }
+                if (tikTokMedia) {
+                    requestBuilder.header("Origin", "https://www.tiktok.com")
+                            .header("Sec-Fetch-Dest", "video")
+                            .header("Sec-Fetch-Mode", "cors")
+                            .header("Sec-Fetch-Site", "cross-site");
                 }
 
                 Call activeCall = CLIENT.newCall(requestBuilder.build());
@@ -647,6 +662,18 @@ final class BrowserFileDownloader {
         if (!folder.exists() && !folder.mkdirs()) throw new java.io.IOException("تعذر إنشاء مجلد التنزيلات");
         java.io.File file = new java.io.File(folder, name);
         return Uri.fromFile(file);
+    }
+
+    private static boolean isTikTokMediaHost(String url) {
+        try {
+            String host = Uri.parse(url).getHost();
+            if (host == null) return false;
+            host = host.toLowerCase(Locale.ROOT);
+            return host.equals("tiktok.com") || host.endsWith(".tiktok.com")
+                    || host.equals("tiktokcdn.com") || host.endsWith(".tiktokcdn.com");
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private static void verifySourceTrack(File sourceFile, String prefix, String label) throws Exception {
