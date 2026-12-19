@@ -299,8 +299,8 @@ final class BrowserFileDownloader {
                 output = File.createTempFile("adaptive_video_", ".mp4", work);
                 String cookie = CookieManager.getInstance().getCookie(source);
                 StringBuilder headers = new StringBuilder();
-                if (isHttpUrl(pageReferer)) headers.append("Referer: ").append(pageReferer).append("\\r\\n");
-                if (cookie != null && !cookie.isEmpty()) headers.append("Cookie: ").append(cookie).append("\\r\\n");
+                if (isHttpUrl(pageReferer)) headers.append("Referer: ").append(pageReferer).append("\r\n");
+                if (cookie != null && !cookie.isEmpty()) headers.append("Cookie: ").append(cookie).append("\r\n");
                 String headerArg = headers.length() == 0 ? "" : " -headers " + ffmpegQuote(headers.toString());
                 updateProgressStage(app, id, 0L, "قراءة جودة الفيديو ودمج المسارات");
                 String command = "-y -user_agent " + ffmpegQuote(ua) + headerArg
@@ -407,11 +407,11 @@ final class BrowserFileDownloader {
                     String accept = headerValue(mp3Headers, "accept");
                     String language = headerValue(mp3Headers, "accept-language");
                     StringBuilder headers = new StringBuilder();
-                    if (isHttpUrl(capturedReferer)) headers.append("Referer: ").append(capturedReferer).append("\\r\\n");
-                    if (cookie != null && !cookie.isEmpty()) headers.append("Cookie: ").append(cookie).append("\\r\\n");
-                    if (origin != null && !origin.isEmpty()) headers.append("Origin: ").append(origin).append("\\r\\n");
-                    if (accept != null && !accept.contains("\\r") && !accept.contains("\\n")) headers.append("Accept: ").append(accept).append("\\r\\n");
-                    if (language != null && !language.contains("\\r") && !language.contains("\\n")) headers.append("Accept-Language: ").append(language).append("\\r\\n");
+                    if (isHttpUrl(capturedReferer)) headers.append("Referer: ").append(capturedReferer).append("\r\n");
+                    if (cookie != null && !cookie.isEmpty()) headers.append("Cookie: ").append(cookie).append("\r\n");
+                    if (origin != null && !origin.isEmpty()) headers.append("Origin: ").append(origin).append("\r\n");
+                    if (accept != null && !accept.contains("\\r") && !accept.contains("\\n")) headers.append("Accept: ").append(accept).append("\r\n");
+                    if (language != null && !language.contains("\\r") && !language.contains("\\n")) headers.append("Accept-Language: ").append(language).append("\r\n");
                     if (headers.length() > 0) inputHeaders = " -headers " + ffmpegQuote(headers.toString());
                     inputArgument = ffmpegQuote(source);
                 } else {
