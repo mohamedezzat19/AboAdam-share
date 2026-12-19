@@ -283,9 +283,11 @@ final class UniversalBrowserCapture {
             boolean mp4 = count >= 8 && data[4] == 'f' && data[5] == 't'
                     && data[6] == 'y' && data[7] == 'p';
             String mime = type == null ? "" : type.toLowerCase(Locale.ROOT);
+            String prefix = count > 0 ? new String(data, 0, count, StandardCharsets.UTF_8).trim() : "";
             boolean hls = mime.contains("mpegurl") || mime.contains("vnd.apple")
-                    || (count >= 7 && new String(data, 0, count, StandardCharsets.UTF_8).startsWith("#EXTM3U"));
-            return mp4 || mime.startsWith("video/") || hls;
+                    || prefix.startsWith("#EXTM3U");
+            boolean dash = mime.contains("dash+xml") || prefix.contains("<MPD");
+            return mp4 || mime.startsWith("video/") || hls || dash;
         } catch (Exception ignored) {
             return false;
         } finally {
