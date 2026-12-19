@@ -93,22 +93,35 @@ final class DownloadDiagnostics {
 
     static void showLatest(Activity activity) {
         if (activity == null || activity.isFinishing()) return;
-        String report = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(LATEST, "");
-        String installedVersion = version(activity);
+        android.content.SharedPreferences prefs =
+                activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String report = prefs.getString(LATEST, "");
         if (report.isEmpty()) return;
-        // Never silently present a report created by a different installed build.
+
+        String installedVersion = version(activity);
         String recordedVersion = "";
+        String sourceUrl = "";
+        String oldReason = "";
         for (String line : report.split("\\n")) {
-            if (line.startsWith("version: ")) { recordedVersion = line.substring(9).trim(); break; }
+            if (line.startsWith("version: ")) recordedVersion = line.substring(9).trim();
+            else if (line.startsWith("source_url: ")) sourceUrl = line.substring(12).trim();
+            else if (line.startsWith("reason: ")) oldReason = line.substring(8).trim();
         }
         if (!installedVersion.equals(recordedVersion)) {
-            android.util.Log.w("AboAdamDiagnostics", "Stored report version mismatch. stored="
-                    + recordedVersion + ", installed=" + installedVersion);
+            // Rebuild the report against the currently installed package instead
+            // of allowing a previous build's cached report to be copied.
+            recordExtraction(activity, sourceUrl,
+                    "تم اكتشاف تقرير محفوظ من نسخة مختلفة (" + recordedVersion
+                            + "). تفاصيل المحاولة السابقة: " + oldReason
+                            + ". يلزم إعادة المحاولة بعد تحديث التطبيق.");
+            report = prefs.getString(LATEST, "");
+        }
+        final String currentReport = report;
         new AlertDialog.Builder(activity)
                 .setTitle("تقرير فشل التنزيل")
-                .setMessage("تم حفظ تقرير التشخيص. يمكنك نسخه أو مشاركته لإرسال سبب المشكلة.")
-                .setPositiveButton("نسخ التقرير", (d, w) -> copy(activity, report))
-                .setNeutralButton("مشاركة التقرير", (d, w) -> share(activity, report))
+                .setMessage("تم تجهيز تقرير من النسخة المثبتة حاليًا، ويشمل بيانات التطبيق والجهاز والشبكة ومرحلة الفشل.")
+                .setPositiveButton("نسخ التقرير", (d, w) -> copy(activity, currentReport))
+                .setNeutralButton("مشاركة التقرير", (d, w) -> share(activity, currentReport))
                 .setNegativeButton("إغلاق", null).show();
     }
 
