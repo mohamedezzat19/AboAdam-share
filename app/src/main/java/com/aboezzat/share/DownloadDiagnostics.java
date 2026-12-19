@@ -26,6 +26,7 @@ final class DownloadDiagnostics {
     private static final String LATEST = "latest_download_diagnostic";
     private static final String HISTORY = "download_diagnostic_history";
     private static final String EXTRACTION_SOURCE = "active_extraction_source";
+    private static final String EXTRACTION_RESOLVED_SOURCE = "active_extraction_resolved_source";
     private static final String EXTRACTION_ATTEMPTS = "active_extraction_attempts";
     private DownloadDiagnostics() {}
 
@@ -34,11 +35,23 @@ final class DownloadDiagnostics {
         try {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                     .putString(EXTRACTION_SOURCE, pageUrl == null ? "" : pageUrl)
+                    .putString(EXTRACTION_RESOLVED_SOURCE, pageUrl == null ? "" : pageUrl)
                     .putString(EXTRACTION_ATTEMPTS, "[]").commit();
             recordExtraction(context, pageUrl, "بدأت جلسة استخراج جديدة.");
         } catch (Exception error) {
             android.util.Log.w("AboAdamDiagnostics", "Could not start extraction log", error);
         }
+    }
+
+    static void setResolvedExtractionUrl(Context context, String originalUrl, String resolvedUrl) {
+        if (context == null || resolvedUrl == null || resolvedUrl.trim().isEmpty()) return;
+        try {
+            android.content.SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            String active = prefs.getString(EXTRACTION_SOURCE, "");
+            if (active.equals(originalUrl)) {
+                prefs.edit().putString(EXTRACTION_RESOLVED_SOURCE, resolvedUrl).commit();
+            }
+        } catch (Exception ignored) { }
     }
 
     static void record(Context context, JSONObject item, String phase, String reason) {
@@ -80,7 +93,8 @@ final class DownloadDiagnostics {
                         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
                 String source = report.optString("source_url", "");
                 String activeSource = extractionPrefs.getString(EXTRACTION_SOURCE, "");
-                if (!source.isEmpty() && source.equals(activeSource)) {
+                String resolvedSource = extractionPrefs.getString(EXTRACTION_RESOLVED_SOURCE, activeSource);
+                if (!source.isEmpty() && (source.equals(activeSource) || source.equals(resolvedSource))) {
                     try {
                         JSONArray attempts = new JSONArray(extractionPrefs.getString(EXTRACTION_ATTEMPTS, "[]"));
                         report.put("attempts_count", attempts.length());
@@ -119,7 +133,8 @@ final class DownloadDiagnostics {
             android.content.SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             String source = pageUrl == null ? "" : pageUrl;
             String activeSource = prefs.getString(EXTRACTION_SOURCE, "");
-            if (!source.isEmpty() && source.equals(activeSource)) {
+            String resolvedSource = prefs.getString(EXTRACTION_RESOLVED_SOURCE, activeSource);
+            if (!source.isEmpty() && (source.equals(activeSource) || source.equals(resolvedSource))) {
                 JSONArray attempts;
                 try { attempts = new JSONArray(prefs.getString(EXTRACTION_ATTEMPTS, "[]")); }
                 catch (Exception ignored) { attempts = new JSONArray(); }
