@@ -144,12 +144,15 @@ public final class WebShareServer implements AutoCloseable {
         html.append("<!doctype html><html lang=\"ar\" dir=\"rtl\"><meta charset=\"utf-8\">")
             .append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
             .append("<title>AboAdam Share</title><style>")
-            .append("body{margin:0;background:#101d35;color:#fff;font:16px system-ui;padding:22px}")
-            .append("main{max-width:680px;margin:auto}h1{font-size:25px}p{color:#b7c6dc}")
-            .append("a{display:block;background:#1b2c4b;color:white;text-decoration:none;padding:17px;")
-            .append("border:1px solid #344c70;border-radius:15px;margin:12px 0}")
-            .append("small{display:block;color:#b7c6dc;margin-top:5px}</style><main>")
-            .append("<h1>AboAdam Share</h1><p>الملفات جاهزة للتنزيل من جهازك القريب.</p>");
+            .append("*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at top,#203b62,#0b1426 65%);color:#f7f9ff;font:16px system-ui;padding:18px;overflow-wrap:anywhere}")
+            .append("main{width:100%;max-width:560px;margin:0 auto;padding:22px;background:#14243b;border:1px solid #304765;border-radius:24px;box-shadow:0 18px 55px #0005}")
+            .append("h1{font-size:clamp(22px,6vw,29px);margin:0 0 8px;text-align:center}p{color:#b9c9df;line-height:1.7;text-align:center;margin:8px 0 18px}")
+            .append(".actions{display:grid;grid-template-columns:1fr;gap:10px;margin:18px 0 22px}.btn{display:block;width:100%;min-width:0;padding:15px 14px;border-radius:15px;text-align:center;text-decoration:none;font-weight:700;line-height:1.45;overflow-wrap:anywhere}")
+            .append(".open{background:#1c9b75;color:#fff}.download{background:#263d5d;color:#fff;border:1px solid #47617f}.file{display:block;background:#1b304e;color:white;text-decoration:none;padding:15px;border:1px solid #385473;border-radius:15px;margin:10px 0;min-width:0;overflow-wrap:anywhere}")
+            .append("small{display:block;color:#c0cee0;margin-top:6px;font-size:13px}footer{font-size:12px;color:#9eafc6;text-align:center;margin-top:18px}@media(min-width:420px){.actions{grid-template-columns:1fr 1fr}}")
+            .append("</style><main><h1>AboAdam Share</h1><p>مشاركة ملفات سهلة وآمنة بين الأجهزة القريبة.</p>")
+            .append("<div class=\"actions\"><a class=\"btn open\" href=\"intent://open#Intent;scheme=aboadamshare;package=com.aboezzat.share;S.browser_fallback_url=https%3A%2F%2Fgithub.com%2Fmohamedezzat19%2FAboAdam-share%2Freleases%2Flatest%2Fdownload%2Fapp-release.apk;end\">فتح تطبيق AboAdam Share</a>")
+            .append("<a class=\"btn download\" href=\"https://github.com/mohamedezzat19/AboAdam-share/releases/latest/download/app-release.apk\">تحميل أحدث نسخة من AboAdam Share</a></div>");
         html.append("<p>").append(files.size()).append(" ملف جاهز للتنزيل</p>");
         for (int i = 0; i < files.size(); i++) {
             SharedFile f = files.get(i);
@@ -159,7 +162,7 @@ public final class WebShareServer implements AutoCloseable {
                 .append("<small>").append(size >= 0 ? formatSize(size) : "الحجم غير متاح")
                 .append(" • اضغط لتنزيل الملف</small></a>");
         }
-        html.append("<p>المشاركة محلية ومؤقتة. أوقفها من التطبيق بعد الانتهاء.</p></main></html>");
+        html.append("<footer>المشاركة محلية ومؤقتة. أوقفها من التطبيق بعد الانتهاء.</footer></main></html>");
         return html.toString();
     }
 
