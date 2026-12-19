@@ -2066,6 +2066,35 @@ public final class HomeActivity extends Activity {
             icon.setImageResource(item.optString("type").contains("استقبال")
                     ? R.drawable.ic_share_receive : R.drawable.ic_share_send);
             row.addView(icon, params(34, 34, 0, 0, 10, 0));
+            if (item.optString("type").contains("استقبال")) {
+                String receivedName = item.optString("details", "");
+                int split = receivedName.indexOf(" • ");
+                if (split >= 0) receivedName = receivedName.substring(0, split);
+                org.json.JSONArray received = new org.json.JSONArray(getSharedPreferences(
+                        "received_items", MODE_PRIVATE).getString("items", "[]"));
+                for (int ri = 0; ri < received.length(); ri++) {
+                    org.json.JSONObject saved = received.optJSONObject(ri);
+                    if (saved == null || !receivedName.equals(saved.optString("path"))
+                            && !receivedName.equals(saved.optString("name"))) continue;
+                    Uri thumbUri = receivedUri(saved.optString("uri"), saved.optString("path"));
+                    if (thumbUri != null) {
+                        ImageView preview = new ImageView(this);
+                        preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                        preview.setImageResource(receivedIcon(getReceivedMime(saved.optString("name"))));
+                        row.addView(preview, params(48, 48, 0, 0, 10, 0));
+                        final Uri loadUri = thumbUri;
+                        mediaExecutor.execute(() -> {
+                            Bitmap bitmap = null;
+                            try { bitmap = getContentResolver().loadThumbnail(loadUri,
+                                    new android.util.Size(dp(120), dp(120)), null); }
+                            catch (Exception ignored) { }
+                            final Bitmap loaded = bitmap;
+                            main.post(() -> { if (loaded != null && !isFinishing()) preview.setImageBitmap(loaded); });
+                        });
+                    }
+                    break;
+                }
+            }
             LinearLayout details = new LinearLayout(this);
             details.setOrientation(LinearLayout.VERTICAL);
             details.addView(text(item.optString("details"), 12, TEXT, true));
