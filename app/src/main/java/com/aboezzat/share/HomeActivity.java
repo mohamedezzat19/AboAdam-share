@@ -749,11 +749,14 @@ public final class HomeActivity extends Activity {
         if (apps.isEmpty()) { toast("لم يتم العثور على تطبيقات قابلة للمشاركة"); return; }
         boolean[] checked = new boolean[apps.size()];
         LinearLayout content = dialogContent();
+        content.setBackground(round(BG, 22, Color.rgb(48, 68, 98)));
         TextView count = text("0 تطبيق محدد • اضغط على التطبيق لتحديده", 12, MUTED, true);
         content.addView(count);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
+        scroll.setBackgroundColor(BG);
         GridLayout grid = new GridLayout(this);
+        grid.setBackgroundColor(BG);
         int widthDp = (int) (getResources().getDisplayMetrics().widthPixels
                 / getResources().getDisplayMetrics().density);
         int columns = Math.max(2, Math.min(4, (widthDp - 48) / 108));
@@ -796,7 +799,7 @@ public final class HomeActivity extends Activity {
         }
         scroll.addView(grid);
         content.addView(scroll, new LinearLayout.LayoutParams(-1, dp(430)));
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("التطبيقات المثبتة")
+        AlertDialog dialog = new AlertDialog.Builder(this, R.style.ModernDialogTheme).setTitle("التطبيقات المثبتة")
                 .setView(content).setNegativeButton("إلغاء", null)
                 .setPositiveButton("تصدير وإرسال", null).create();
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
