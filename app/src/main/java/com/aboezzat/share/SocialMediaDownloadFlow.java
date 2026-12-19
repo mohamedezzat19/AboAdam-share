@@ -113,7 +113,8 @@ final class SocialMediaDownloadFlow {
         // Initialize the same NewPipe registry used by Receiver, then expose
         // every real rendition for services it supports (other than YouTube).
         YoutubeDirectExtractor.initialize();
-        if (NewPipeDirectExtractor.supportsUrl(pageUrl)) {
+        if (NewPipeDirectExtractor.supportsUrl(pageUrl)
+                && (host == null || !(host.equalsIgnoreCase("tiktok.com") || host.toLowerCase(Locale.ROOT).endsWith(".tiktok.com")))) {
             // NewPipe may stall on an unavailable social endpoint. Always turn
             // a missing callback into a useful, current diagnostic.
             final Runnable extractionTimeout = () -> {
