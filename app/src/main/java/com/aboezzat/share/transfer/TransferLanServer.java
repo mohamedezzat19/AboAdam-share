@@ -110,7 +110,7 @@ public final class TransferLanServer implements AutoCloseable {
         while (running.get()) {
             try {
                 Socket client = serverSocket.accept();
-                client.setSoTimeout(15000);
+                client.setSoTimeout(180000); // tolerate temporary Wi-Fi stalls during large file chunks
                 workers.execute(() -> handleClient(client));
             } catch (IOException error) {
                 if (running.get() && listener != null) listener.onError("تعذّر استقبال اتصال النقل");
