@@ -58,7 +58,8 @@ final class InstagramBrowserCapture {
         final Object lock = new Object();
         final AtomicBoolean validating = new AtomicBoolean(false);
         final AtomicBoolean finished = new AtomicBoolean(false);
-        final String fallbackAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+        // Instagram's mobile Reels player is more reliable with Android's native WebView identity.
+        final String fallbackAgent = WebSettings.getDefaultUserAgent(activity);
         final WebView webView = new WebView(activity);
         final android.view.ViewGroup decor = (android.view.ViewGroup) activity.getWindow().getDecorView();
 
@@ -177,16 +178,46 @@ final class InstagramBrowserCapture {
 
         webView.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView view, String url) {
+                DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                        "اكتمل تحميل صفحة Instagram داخل WebView؛ بدأ فحص مشغل الفيديو وطلبات CDN.");
                 // Ask the page's own player to start without exposing a browser UI.
                 view.evaluateJavascript("(function(){try{document.querySelectorAll('video').forEach(function(v){v.muted=true;var p=v.play();if(p&&p.catch)p.catch(function(){});});}catch(e){}})();", null);
                 MAIN.postDelayed(poll[0], 1200L);
             }
 
+            @Override public void onReceivedError(WebView view, android.webkit.WebResourceRequest request,
+                                                  android.webkit.WebResourceError error) {
+                if (request != null && request.isForMainFrame() && error != null) {
+                    DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                            "فشل تحميل صفحة Instagram داخل WebView: " + error.getErrorCode()
+                                    + " / " + String.valueOf(error.getDescription()));
+                }
+            }
+
+            @Override public void onReceivedHttpError(WebView view, WebResourceRequest request,
+                                                       android.webkit.WebResourceResponse response) {
+                if (request != null && request.isForMainFrame() && response != null) {
+                    DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                            "صفحة Instagram أعادت HTTP " + response.getStatusCode()
+                                    + " داخل WebView.");
+                }
+            }
+
+            @Override public void onReceivedSslError(WebView view, android.webkit.SslErrorHandler handler,
+                                                     android.net.http.SslError error) {
+                handler.cancel();
+                DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                        "فشل تحقق TLS/SSL أثناء فتح Instagram داخل WebView.");
+            }
+
             @Override public android.webkit.WebResourceResponse shouldInterceptRequest(
                     WebView view, WebResourceRequest request) {
                 if (request == null || request.getUrl() == null) return super.shouldInterceptRequest(view, request);
-                String candidate = request.getUrl().toString();
-                if (isVideoCandidate(candidate)) {
+                String requestedUrl = request.getUrl().toString();
+                if (isVideoCandidate(requestedUrl)) {
+                    // Instagram may request the same MP4 as many byte-range chunks.
+                    // These are transport fragments, not separate downloadable qualities.
+                    String candidate = stripByteRangeParameters(requestedUrl);
                     LinkedHashMap<String, String> headers = new LinkedHashMap<>();
                     Map<String, String> source = request.getRequestHeaders();
                     if (source != null) {
@@ -233,52 +264,17 @@ final class InstagramBrowserCapture {
     }
 
     private static boolean verify(String mediaUrl, Map<String, String> headers) {
-        HttpURLConnection connection = null;
-        try {
-            connection = (HttpURLConnection) new URL(mediaUrl).openConnection();
-            connection.setRequestMethod("GET");
-            connection.setConnectTimeout(7000);
-            connection.setReadTimeout(9000);
-            connection.setInstanceFollowRedirects(true);
-            connection.setRequestProperty("Range", "bytes=0-2047");
-            connection.setRequestProperty("Accept",
-                    "video/*,application/vnd.apple.mpegurl,application/dash+xml,*/*;q=0.5");
-            for (Map.Entry<String, String> entry : headers.entrySet()) {
-                String key = entry.getKey(), value = entry.getValue();
-                if (key == null || value == null || value.isEmpty()
-                        || value.length() > 8192 || value.contains("\r") || value.contains("\n")) continue;
-                String lower = key.toLowerCase(Locale.ROOT);
-                if ("user-agent".equals(lower) || "referer".equals(lower)
-                        || "cookie".equals(lower) || "accept-language".equals(lower)
-                        || "accept".equals(lower) || "origin".equals(lower)) {
-                    connection.setRequestProperty(key, value);
-                }
-            }
-            int code = connection.getResponseCode();
-            if (code != 200 && code != 206) return false;
-            String type = connection.getContentType();
-            if (type != null && (type.toLowerCase(Locale.ROOT).contains("text/html")
-                    || type.toLowerCase(Locale.ROOT).contains("application/json"))) return false;
-            byte[] data = new byte[2048];
-            int count = 0;
-            try (InputStream input = connection.getInputStream()) {
-                while (count < data.length) {
-                    int n = input.read(data, count, data.length - count);
-                    if (n < 0) break;
-                    count += n;
-                }
-            }
-            boolean mp4 = count >= 8 && data[4] == 'f' && data[5] == 't'
-                    && data[6] == 'y' && data[7] == 'p';
-            String mime = type == null ? "" : type.toLowerCase(Locale.ROOT);
-            boolean hls = mime.contains("mpegurl") || mime.contains("vnd.apple")
-                    || (count >= 7 && new String(data, 0, count, StandardCharsets.UTF_8).startsWith("#EXTM3U"));
-            return mp4 || mime.startsWith("video/") || hls;
-        } catch (Exception ignored) {
-            return false;
-        } finally {
-            if (connection != null) connection.disconnect();
-        }
+        return MediaStreamVerifier.isPlayableMedia(mediaUrl, headers);
+    }
+
+    private static String stripByteRangeParameters(String value) {
+        if (value == null) return null;
+        String cleaned = value.replaceAll("(?i)([?&])bytestart=[^&]*", "$1")
+                .replaceAll("(?i)([?&])byteend=[^&]*", "$1")
+                .replaceAll("[?&]+$", "");
+        cleaned = cleaned.replace("?&", "?");
+        if (cleaned.endsWith("?")) cleaned = cleaned.substring(0, cleaned.length() - 1);
+        return cleaned;
     }
 
     private static boolean isVideoCandidate(String value) {
@@ -292,8 +288,7 @@ final class InstagramBrowserCapture {
                     || host.equals("instagram.com") || host.endsWith(".instagram.com");
             boolean mediaPath = path.contains("/video/") || path.contains("/v/")
                     || path.endsWith(".mp4") || path.endsWith(".m3u8")
-                    || lower.contains("mime_type=video_mp4")
-                    || lower.contains("bytestart=") || lower.contains("byteend=");
+                    || lower.contains("mime_type=video_mp4");
             return mediaHost && mediaPath;
         } catch (Exception ignored) { return false; }
     }
