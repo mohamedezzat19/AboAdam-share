@@ -323,13 +323,56 @@ final class SocialMediaDownloadFlow {
     // then pass the exact headers to the downloader.
     static void startTikTokBrowserCapture(Activity activity, String pageUrl) {
         if (activity == null || activity.isFinishing() || pageUrl == null || pageUrl.trim().isEmpty()) return;
-        TikTokBrowserCapture.show(activity, pageUrl, (videoUrl, headers) -> {
-            if (activity.isFinishing() || videoUrl == null || videoUrl.trim().isEmpty()) return;
-            ArrayList<Option> captured = new ArrayList<>();
-            captured.add(new Option("مسار TikTok تم التقاطه والتحقق منه", videoUrl,
-                    null, "TikTok", headers));
-            showChooser(activity, pageUrl, captured, "TikTok");
+        TikTokBrowserCapture.show(activity, pageUrl, (videoUrls, headersList) -> {
+            if (activity.isFinishing() || videoUrls == null || videoUrls.isEmpty()) return;
+            WORKER.execute(() -> {
+                ArrayList<Option> captured = new ArrayList<>();
+                for (int i = 0; i < videoUrls.size(); i++) {
+                    String videoUrl = videoUrls.get(i);
+                    Map<String, String> headers = headersList != null && i < headersList.size()
+                            ? headersList.get(i) : null;
+                    if (videoUrl == null || videoUrl.trim().isEmpty()) continue;
+                    if (videoUrl.toLowerCase(Locale.ROOT).contains(".m3u8")) {
+                        List<HlsVariantExtractor.Variant> variants =
+                                HlsVariantExtractor.extract(videoUrl, headers);
+                        for (HlsVariantExtractor.Variant variant : variants) {
+                            captured.add(new Option(variant.label, variant.url,
+                                    variant.audioUrl, "TikTok", headers));
+                        }
+                    } else {
+                        captured.add(new Option(inferCapturedQuality(videoUrl, i, videoUrls.size()),
+                                videoUrl, null, "TikTok", headers));
+                    }
+                }
+                LinkedHashMap<String, Option> unique = new LinkedHashMap<>();
+                for (Option option : captured) unique.put(option.video, option);
+                ArrayList<Option> finalOptions = new ArrayList<>(unique.values());
+                MAIN.post(() -> {
+                    if (activity.isFinishing()) return;
+                    if (finalOptions.isEmpty()) {
+                        showFailure(activity, pageUrl, "لم يعثر الالتقاط المخفي على جودة فيديو قابلة للتنزيل");
+                    } else {
+                        showChooser(activity, pageUrl, finalOptions, "TikTok");
+                    }
+                });
+            });
         });
+    }
+
+    private static String inferCapturedQuality(String url, int index, int total) {
+        String lower = url == null ? "" : url.toLowerCase(Locale.ROOT);
+        java.util.regex.Matcher resolution = java.util.regex.Pattern
+                .compile("(?:height|resolution|video_height)[=:_-](\\d{3,4})").matcher(lower);
+        if (resolution.find()) return resolution.group(1) + "p";
+        java.util.regex.Matcher bitrate = java.util.regex.Pattern
+                .compile("(?:bitrate|br|bandwidth)[=:_-](\\d{4,8})").matcher(lower);
+        if (bitrate.find()) {
+            try {
+                long bits = Long.parseLong(bitrate.group(1));
+                return String.format(Locale.US, "%.1f Mbps", bits / 1000000.0);
+            } catch (Exception ignored) { }
+        }
+        return total > 1 ? "نسخة مصدر متاحة " + (index + 1) : "جودة المصدر الأصلية";
     }
 
     private static void showFailure(Activity activity, String pageUrl, String reason) {
