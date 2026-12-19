@@ -111,7 +111,7 @@ final class SocialMediaDownloadFlow {
                     if (activity.isFinishing()) return;
                     loading.dismiss();
                     ArrayList<Option> options = new ArrayList<>();
-                    Map<String, String> youtubeHeaders = youtubeMediaHeaders();
+                    Map<String, String> youtubeHeaders = youtubeMediaHeaders(pageUrl);
                     for (YoutubeDirectExtractor.QualityOption q : qualities) {
                         options.add(new Option(q.quality, q.videoUrl, q.audioUrl, q.title, youtubeHeaders));
                     }
@@ -637,11 +637,11 @@ final class SocialMediaDownloadFlow {
         }
     }
 
-    private static Map<String, String> youtubeMediaHeaders() {
+    private static Map<String, String> youtubeMediaHeaders(String pageUrl) {
         LinkedHashMap<String, String> headers = new LinkedHashMap<>();
         String agent = YoutubeDirectExtractor.getStreamUserAgent();
         if (agent != null && !agent.trim().isEmpty()) headers.put("user-agent", agent.trim());
-        headers.put("referer", "https://www.youtube.com/");
+        headers.put("referer", pageUrl == null || pageUrl.trim().isEmpty() ? "https://www.youtube.com/" : pageUrl.trim());
         headers.put("origin", "https://www.youtube.com");
         headers.put("accept", "*/*");
         headers.put("accept-language", "en-US,en;q=0.9");
@@ -660,7 +660,7 @@ final class SocialMediaDownloadFlow {
         new AlertDialog.Builder(activity).setTitle("اختر جودة الصوت")
                 .setItems(labels, (d, index) -> BrowserFileDownloader.startMp3(activity,
                         audioOptions.get(index).videoUrl, referer, audioOptions.get(index).title,
-                        youtubeMediaHeaders()))
+                        youtubeMediaHeaders(referer)))
                 .setNegativeButton("إغلاق", null).show();
     }
 
