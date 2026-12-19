@@ -81,7 +81,17 @@ final class SocialMediaDownloadFlow {
                     || host.equals("x.com") || host.endsWith(".x.com")
                     || host.equals("twitter.com") || host.endsWith(".twitter.com")
                     || host.equals("threads.net") || host.endsWith(".threads.net")
-                    || host.equals("threads.com") || host.endsWith(".threads.com");
+                    || host.equals("threads.com") || host.endsWith(".threads.com")
+                    || host.equals("vimeo.com") || host.endsWith(".vimeo.com")
+                    || host.equals("dailymotion.com") || host.endsWith(".dailymotion.com")
+                    || host.equals("dai.ly")
+                    || host.equals("reddit.com") || host.endsWith(".reddit.com")
+                    || host.equals("redd.it")
+                    || host.equals("twitch.tv") || host.endsWith(".twitch.tv")
+                    || host.equals("pinterest.com") || host.endsWith(".pinterest.com")
+                    || host.equals("pin.it")
+                    || host.equals("snapchat.com") || host.endsWith(".snapchat.com")
+                    || host.equals("soundcloud.com") || host.endsWith(".soundcloud.com");
         } catch (Exception ignored) { return false; }
     }
 
