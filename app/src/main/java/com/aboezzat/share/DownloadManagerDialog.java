@@ -387,6 +387,26 @@ final class DownloadManagerDialog {
             card.addView(done);
         }
 
+        if ("downloading".equals(status)) {
+            Button cancel = new Button(activity);
+            cancel.setText("إلغاء التنزيل");
+            cancel.setAllCaps(false);
+            cancel.setTextSize(12);
+            cancel.setTextColor(Color.rgb(255, 190, 175));
+            cancel.setMinHeight(0);
+            cancel.setMinimumHeight(0);
+            cancel.setPadding(dp(12), 0, dp(12), 0);
+            cancel.setBackground(rounded(Color.rgb(75, 35, 47), dp(10), Color.rgb(150, 68, 78)));
+            LinearLayout.LayoutParams cancelParams = params(-1, dp(40));
+            cancelParams.topMargin = dp(9);
+            card.addView(cancel, cancelParams);
+            cancel.setOnClickListener(v -> {
+                BrowserFileDownloader.cancel(item.optLong("id", -1));
+                Toast.makeText(activity, "جارٍ إلغاء التنزيل…", Toast.LENGTH_SHORT).show();
+                render();
+            });
+        }
+
         TextView date = text(formatDate(item.optLong("created", item.optLong("id", 0))),
                 10, MUTED, false);
         LinearLayout.LayoutParams dateP = params(-1, -2);
