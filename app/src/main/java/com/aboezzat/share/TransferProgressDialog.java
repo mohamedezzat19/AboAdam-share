@@ -7,6 +7,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.ViewGroup;
+import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
@@ -55,6 +56,7 @@ final class TransferProgressDialog {
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         box.setPadding(dp(24), dp(24), dp(24), dp(18));
         box.setBackground(rounded(Color.rgb(15, 25, 43), Color.rgb(42, 62, 91), 26));
 
@@ -128,9 +130,12 @@ final class TransferProgressDialog {
         metrics.setText(percent + "%  •  " + speedText + eta);
         if (complete) {
             progress.setIndeterminate(false);
-            progress.setProgress(1000);
-            metrics.setText("100%  •  اكتمل النقل بنجاح");
-            dialog.setTitle("اكتمل النقل");
+            boolean failed = state != null && (state.contains("تعذّر") || state.contains("فشل"));
+            if (!failed) progress.setProgress(1000);
+            metrics.setText(failed ? "لم يكتمل النقل • راجع تقرير التشخيص"
+                    : "100%  •  اكتمل النقل بنجاح");
+            metrics.setTextColor(failed ? Color.rgb(255, 135, 125) : Color.rgb(82, 190, 255));
+            dialog.setTitle(failed ? "تعذّر النقل" : "اكتمل النقل");
             dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setText("إغلاق");
         }
     }
