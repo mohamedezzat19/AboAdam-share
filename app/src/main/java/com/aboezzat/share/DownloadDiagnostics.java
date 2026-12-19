@@ -184,8 +184,8 @@ final class DownloadDiagnostics {
     }
 
     private static String format(JSONObject r) {
-        String[] keys = {"time","report_id","app","package","version","build_config_version_name",
-                "build_config_version_code","installed_version_name","installed_version_code",
+        String[] keys = {"time","report_id","app","package","version",
+                "installed_version_name","installed_version_code",
                 "first_install_time","last_update_time","device","android","phase","reason","diagnosis",
                 "title","type","operation","source_url","media_url","referer","file","received_bytes",
                 "total_bytes","network","thread","app_data_dir","locale","timezone","version_lookup_error"};
