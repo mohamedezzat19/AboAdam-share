@@ -772,7 +772,8 @@ public final class HomeActivity extends Activity {
                 .setTitle("التطبيقات المثبتة").setView(content)
                 .setNegativeButton("إغلاق", null).setPositiveButton("تصدير وإرسال", null).create();
 
-        Runnable render = () -> {
+        final Runnable[] renderHolder = new Runnable[1];
+        renderHolder[0] = () -> {
             grid.removeAllViews();
             String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
             int visible = 0;
@@ -805,7 +806,7 @@ public final class HomeActivity extends Activity {
                 tile.addView(packageLabel);
                 tile.setOnClickListener(v -> {
                     if (!checked.add(packageName)) checked.remove(packageName);
-                    render.run();
+                    renderHolder[0].run();
                 });
                 GridLayout.LayoutParams lp = new GridLayout.LayoutParams(
                         GridLayout.spec(visible / columns), GridLayout.spec(visible % columns, 1f));
@@ -824,10 +825,10 @@ public final class HomeActivity extends Activity {
         };
         search.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
-            @Override public void onTextChanged(CharSequence s, int st, int before, int count) { render.run(); }
+            @Override public void onTextChanged(CharSequence s, int st, int before, int count) { renderHolder[0].run(); }
             @Override public void afterTextChanged(android.text.Editable e) {}
         });
-        render.run();
+        renderHolder[0].run();
         dialog.setOnShowListener(d -> {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
                 ArrayList<ApplicationInfo> selected = new ArrayList<>();
