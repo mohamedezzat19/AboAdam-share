@@ -72,7 +72,7 @@ final class UniversalBrowserCapture {
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(webView, true);
 
-        // Keep a full browser viewport for المتصفح المخفي's responsive player, but make
+        // Keep a full browser viewport for page's responsive player, but make
         // the WebView completely transparent and non-interactive to the user.
         webView.setAlpha(0f);
         webView.setClickable(false);
@@ -107,7 +107,7 @@ final class UniversalBrowserCapture {
                 validating.set(false);
                 MAIN.post(() -> {
                     if (!finished.get() && !activity.isFinishing()) {
-                        callback.onProgress(1, 3, "الطريقة 1 من 3: تحليل صفحة المتصفح المخفي في المتصفح المخفي");
+                        callback.onProgress(1, 3, "الطريقة 1 من 3: تحليل صفحة المصدر في المتصفح المخفي");
                     }
                 });
                 return;
@@ -124,8 +124,12 @@ final class UniversalBrowserCapture {
                     if (header(headers, "user-agent") == null) headers.put("User-Agent", fallbackAgent);
                     if (header(headers, "referer") == null) headers.put("Referer", pageUrl);
                     String cookie = CookieManager.getInstance().getCookie(entry.getKey());
-                    if ((cookie == null || cookie.isEmpty()) && isالمتصفح المخفيDomain(entry.getKey())) {
-                        cookie = CookieManager.getInstance().getCookie("https://www.platform.com/");
+                    if (cookie == null || cookie.isEmpty()) {
+                        try {
+                            String sourceHost = Uri.parse(pageUrl).getHost();
+                            if (sourceHost != null) cookie = CookieManager.getInstance()
+                                    .getCookie("https://" + sourceHost + "/");
+                        } catch (Exception ignored) { }
                     }
                     if (cookie != null && !cookie.isEmpty()) headers.put("Cookie", cookie);
                     if (header(headers, "origin") == null) {
@@ -172,7 +176,7 @@ final class UniversalBrowserCapture {
         poll[0] = new Runnable() {
             @Override public void run() {
                 if (finished.get() || activity.isFinishing()) return;
-                // المتصفح المخفي often inserts its player after the initial page-finished event.
+                // The platform often inserts its player after the initial page-finished event.
                 // Re-run muted autoplay and bring the player into the viewport on every poll.
                 webView.evaluateJavascript("(function(){try{var vs=document.querySelectorAll('video');vs.forEach(function(v){v.muted=true;v.playsInline=true;v.scrollIntoView({block:'center',inline:'nearest'});var p=v.play();if(p&&p.catch)p.catch(function(){});});}catch(e){}})();", null);
                 validate.run();
