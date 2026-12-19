@@ -23,6 +23,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.concurrent.ExecutorService;
@@ -36,6 +37,7 @@ public final class AppUpdater {
     private AlertDialog progressDialog;
     private ProgressBar downloadProgress;
     private TextView progressTitle, progressDetail, progressSpeed;
+    private volatile boolean cancelRequested = false;
     public AppUpdater(Activity activity) { this.activity = activity; }
 
     public void checkForUpdate(boolean showResult) {
@@ -77,13 +79,22 @@ public final class AppUpdater {
                     return;
                 }
                 MAIN.post(() -> new AlertDialog.Builder(activity).setTitle("تحديث جديد متاح")
-                    .setMessage("يوجد إصدار أحدث رقم " + latest + ". هل تريد تنزيله وتثبيته؟")
+                    .setMessage("يوجد إصدار أحدث رقم " + latest + ". هل تريد تنزيله وتثبيته؟" + partialDownloadMessage(latest))
                     .setNegativeButton("لاحقًا", null)
-                    .setPositiveButton("تحديث الآن", (d, w) -> download(downloadUrl, latest, downloadSize)).show());
+                    .setPositiveButton("تنزيل / استكمال", (d, w) -> download(downloadUrl, latest, downloadSize)).show());
             } catch (Exception e) {
                 if (showResult) MAIN.post(() -> Toast.makeText(activity, "تعذر التحقق من التحديث. تحقق من الإنترنت وحاول مرة أخرى.", Toast.LENGTH_LONG).show());
             }
         });
+    }
+
+    private String partialDownloadMessage(long version) {
+        File part = updatePartFile(version);
+        return part.exists() && part.length() > 0 ? "\n\nيوجد تنزيل سابق محفوظ (" + formatBytes(part.length()) + ") وسيتم استكماله بدل البدء من الصفر." : "";
+    }
+
+    private File updatePartFile(long version) {
+        return new File(activity.getExternalFilesDir(null), "aboadam-update-" + version + ".apk.part");
     }
 
     private long installedVersionCode() {
@@ -97,15 +108,15 @@ public final class AppUpdater {
         box.setPadding(48, 34, 48, 28);
         box.setBackgroundColor(Color.rgb(18, 30, 51));
         TextView icon = new TextView(activity);
-        icon.setText("↓");
-        icon.setTextSize(30);
+        icon.setText("⬇");
+        icon.setTextSize(36);
         icon.setTextColor(Color.rgb(70, 150, 255));
         icon.setGravity(Gravity.CENTER);
         box.addView(icon, new LinearLayout.LayoutParams(-1, 76));
         progressTitle = new TextView(activity);
         progressTitle.setText("جارٍ تنزيل التحديث");
         progressTitle.setTextColor(Color.WHITE);
-        progressTitle.setTextSize(20);
+        progressTitle.setTextSize(16);
         progressTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         progressTitle.setGravity(Gravity.CENTER);
         box.addView(progressTitle);
@@ -130,7 +141,10 @@ public final class AppUpdater {
         LinearLayout.LayoutParams speedLp = new LinearLayout.LayoutParams(-1, -2);
         speedLp.topMargin = 13;
         box.addView(progressSpeed, speedLp);
-        progressDialog = new AlertDialog.Builder(activity).setView(box).setCancelable(false).create();
+        progressDialog = new AlertDialog.Builder(activity).setView(box).setNegativeButton("إلغاء التنزيل", (d, w) -> {
+            cancelRequested = true;
+            if (progressTitle != null) progressTitle.setText("تم إيقاف التنزيل مؤقتًا");
+        }).setCancelable(false).create();
         progressDialog.show();
         if (progressDialog.getWindow() != null) {
             progressDialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
@@ -165,39 +179,72 @@ public final class AppUpdater {
     }
 
     private void download(String url, long version, long expectedSize) {
+        cancelRequested = false;
         MAIN.post(() -> showDownloadProgress(expectedSize));
         IO.execute(() -> {
+            File part = updatePartFile(version);
             File apk = new File(activity.getExternalFilesDir(null), "aboadam-update-" + version + ".apk");
-            long started = android.os.SystemClock.elapsedRealtime();
+            long started = SystemClock.elapsedRealtime();
+            HttpURLConnection c = null;
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-                c.setConnectTimeout(15000); c.setReadTimeout(30000);
+                long offset = part.exists() ? part.length() : 0;
+                c = (HttpURLConnection) new URL(url).openConnection();
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(30000);
                 c.setInstanceFollowRedirects(true);
                 c.setRequestProperty("User-Agent", "AboAdam-Android-Updater");
-                if (c.getResponseCode() != HttpURLConnection.HTTP_OK) throw new IllegalStateException("HTTP " + c.getResponseCode());
-                long total = c.getContentLengthLong() > 0 ? c.getContentLengthLong() : expectedSize;
-                long done = 0;
-                try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(apk)) {
-                    byte[] b = new byte[32 * 1024]; int n;
+                if (offset > 0) c.setRequestProperty("Range", "bytes=" + offset + "-");
+                int response = c.getResponseCode();
+                boolean append = offset > 0 && response == HttpURLConnection.HTTP_PARTIAL;
+                if (response != HttpURLConnection.HTTP_OK && !append)
+                    throw new IllegalStateException("HTTP " + response);
+                if (!append) offset = 0;
+                long responseLength = c.getContentLengthLong();
+                long total = append && responseLength > 0 ? offset + responseLength
+                        : responseLength > 0 ? responseLength : expectedSize;
+                long done = offset;
+                try (InputStream in = c.getInputStream(); RandomAccessFile out = new RandomAccessFile(part, "rw")) {
+                    if (!append) out.setLength(0);
+                    out.seek(offset);
+                    byte[] b = new byte[32 * 1024];
+                    int n;
                     while ((n = in.read(b)) != -1) {
+                        if (cancelRequested || Thread.currentThread().isInterrupted()) {
+                            out.getFD().sync();
+                            MAIN.post(() -> {
+                                if (progressTitle != null) progressTitle.setText("تم إيقاف التنزيل مؤقتًا");
+                                if (progressDetail != null) progressDetail.setText("تم حفظ " + formatBytes(part.length()) + " ويمكن الاستكمال لاحقًا.");
+                            });
+                            return;
+                        }
                         out.write(b, 0, n);
                         done += n;
                         final long current = done, size = total;
                         MAIN.post(() -> updateDownloadProgress(current, size, started));
                     }
                     out.getFD().sync();
-                } finally { c.disconnect(); }
-                if (expectedSize > 0 && done != expectedSize) throw new IllegalStateException("Downloaded size mismatch");
+                }
+                if (expectedSize > 0 && done != expectedSize)
+                    throw new IllegalStateException("Downloaded size mismatch: " + done + "/" + expectedSize);
+                if (total > 0 && done != total)
+                    throw new IllegalStateException("Incomplete update download");
+                if (!part.renameTo(apk)) {
+                    try (java.io.FileInputStream in = new java.io.FileInputStream(part);
+                         FileOutputStream out = new FileOutputStream(apk)) {
+                        byte[] buffer = new byte[32768]; int n;
+                        while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                        out.getFD().sync();
+                    }
+                    part.delete();
+                }
                 PackageInfo archive = activity.getPackageManager().getPackageArchiveInfo(
                         apk.getAbsolutePath(), android.content.pm.PackageManager.GET_META_DATA);
-                if (archive == null || !activity.getPackageName().equals(archive.packageName)) {
+                if (archive == null || !activity.getPackageName().equals(archive.packageName))
                     throw new IllegalStateException("Downloaded APK is not the Share package");
-                }
                 long downloadedCode = Build.VERSION.SDK_INT >= 28
                         ? archive.getLongVersionCode() : archive.versionCode;
-                if (downloadedCode <= installedVersionCode() || downloadedCode < version) {
+                if (downloadedCode <= installedVersionCode() || downloadedCode < version)
                     throw new IllegalStateException("Downloaded APK is not a newer expected build");
-                }
                 final long completedBytes = done;
                 final long completedTotal = total;
                 MAIN.post(() -> {
@@ -209,14 +256,14 @@ public final class AppUpdater {
                     }, 700);
                 });
             } catch (Exception e) {
-                if (apk.exists()) apk.delete();
-                android.util.Log.e("AboAdamUpdater", "Update download/validation failed", e);
+                android.util.Log.e("AboAdamUpdater", "Update download/validation failed; partial data retained", e);
                 closeProgress();
-                MAIN.post(() -> Toast.makeText(activity, "فشل تنزيل التحديث أو التحقق من ملفه. لم يتم تثبيت شيء.", Toast.LENGTH_LONG).show());
+                MAIN.post(() -> Toast.makeText(activity, "توقف التنزيل. تم الاحتفاظ بالجزء الذي نزل؛ اضغط استكمال عند العودة.", Toast.LENGTH_LONG).show());
+            } finally {
+                if (c != null) c.disconnect();
             }
         });
     }
-
 
 
     private void install(File apk) {
