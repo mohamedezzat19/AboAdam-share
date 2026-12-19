@@ -578,8 +578,10 @@ public final class HomeActivity extends Activity {
 
     private void showSettingsMenu() {
         new AlertDialog.Builder(this).setTitle("الإعدادات")
-                .setItems(new String[]{"التحقق من التحديثات", "معلومات التطبيق"}, (dialog, which) -> {
+                .setItems(new String[]{"تقارير الأعطال", "التحقق من التحديثات", "معلومات التطبيق"}, (dialog, which) -> {
                     if (which == 0) {
+                        showAllDiagnosticReports();
+                    } else if (which == 1) {
                         new AppUpdater(this).checkForUpdate(true);
                     } else {
                         new AlertDialog.Builder(this)
@@ -588,6 +590,33 @@ public final class HomeActivity extends Activity {
                                 .setPositiveButton("حسنًا", null).show();
                     }
                 }).show();
+    }
+
+    private void showAllDiagnosticReports() {
+        String download = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE)
+                .getString("latest_download_diagnostic", "");
+        String transfer = getSharedPreferences("transfer_diagnostics", MODE_PRIVATE)
+                .getString("last_report", "");
+        String report = "AboAdam Share • آخر تقارير الأعطال\n\n"
+                + "=== التنزيل والاستخراج ===\n"
+                + (download.isEmpty() ? "لا توجد تقارير تنزيل محفوظة.\n" : download)
+                + "\n=== المشاركة والنقل المحلي ===\n"
+                + (transfer.isEmpty() ? "لا توجد تقارير نقل محفوظة.\n" : transfer);
+        new AlertDialog.Builder(this).setTitle("تقارير الأعطال")
+                .setMessage(report)
+                .setPositiveButton("نسخ الكل", (d, w) -> {
+                    android.content.ClipboardManager cb = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    if (cb != null) cb.setPrimaryClip(android.content.ClipData.newPlainText("AboAdam Share diagnostics", report));
+                    toast("تم نسخ تقارير الأعطال");
+                })
+                .setNeutralButton("مشاركة الكل", (d, w) -> {
+                    Intent share = new Intent(Intent.ACTION_SEND);
+                    share.setType("text/plain");
+                    share.putExtra(Intent.EXTRA_SUBJECT, "AboAdam Share • تقارير الأعطال");
+                    share.putExtra(Intent.EXTRA_TEXT, report);
+                    startActivity(Intent.createChooser(share, "مشاركة التقارير"));
+                })
+                .setNegativeButton("إغلاق", null).show();
     }
 
     private void startReceiver() {
@@ -1047,9 +1076,9 @@ public final class HomeActivity extends Activity {
         LinearLayout holder = new LinearLayout(this);
         holder.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(holder);
-        content.addView(scroll, new LinearLayout.LayoutParams(-1, dp(420)));
+        content.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
         final boolean[] grid = {true};
-        final int[] visibleCount = {Math.min(72, all.size())};
+        final int[] visibleCount = {Math.min(180, all.size())};
         Button more = new Button(this);
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle(titleForMediaKind(kind))
                 .setView(content).setNegativeButton("إغلاق", null)
@@ -1086,7 +1115,7 @@ public final class HomeActivity extends Activity {
                 more.setVisibility(View.VISIBLE);
             } else more.setVisibility(View.GONE);
         };
-        more.setOnClickListener(v -> { visibleCount[0] = Math.min(all.size(), visibleCount[0] + 72); render.run(); });
+        more.setOnClickListener(v -> { visibleCount[0] = Math.min(all.size(), visibleCount[0] + 180); render.run(); });
         layoutToggle.setOnClickListener(v -> { grid[0] = !grid[0]; render.run(); });
         render.run();
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
@@ -1097,7 +1126,10 @@ public final class HomeActivity extends Activity {
             showInviteEntry();
         }));
         dialog.show();
-        dialog.getWindow().setBackgroundDrawable(round(SURFACE, 20, SURFACE));
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(round(SURFACE, 20, SURFACE));
+            dialog.getWindow().setLayout(-1, -1);
+        }
     }
 
     private String titleForMediaKind(String kind) {
@@ -1119,8 +1151,8 @@ public final class HomeActivity extends Activity {
                 : entry.mime.startsWith("video/") ? R.drawable.ic_share_video
                 : entry.mime.startsWith("image/") ? R.drawable.ic_share_photos : R.drawable.ic_share_documents);
         thumb.setTag(entry.uri);
-        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(listMode ? dp(54) : dp(46),
-                listMode ? dp(54) : dp(46));
+        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(listMode ? dp(68) : dp(78),
+                listMode ? dp(68) : dp(78));
         if (listMode) thumbLp.setMargins(0, 0, dp(10), 0);
         else thumbLp.gravity = Gravity.CENTER_HORIZONTAL;
         item.addView(thumb, thumbLp);
@@ -1133,7 +1165,7 @@ public final class HomeActivity extends Activity {
                 mediaExecutor.execute(() -> {
                     Bitmap bitmap = null;
                     try { bitmap = getContentResolver().loadThumbnail(entry.uri,
-                            new android.util.Size(dp(88), dp(88)), null); }
+                            new android.util.Size(dp(160), dp(160)), null); }
                     catch (Exception ignored) { }
                     final Bitmap loaded = bitmap;
                     thumbnailLoading.remove(thumbKey);
@@ -1147,7 +1179,7 @@ public final class HomeActivity extends Activity {
         }
         LinearLayout details = new LinearLayout(this);
         details.setOrientation(LinearLayout.VERTICAL);
-        TextView name = text(entry.name, listMode ? 13 : 10, TEXT, true);
+        TextView name = text(entry.name, listMode ? 14 : 12, TEXT, true);
         name.setMaxLines(2);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         name.setGravity(listMode ? Gravity.CENTER_VERTICAL : Gravity.CENTER);
