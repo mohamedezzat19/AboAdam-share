@@ -231,14 +231,14 @@ public final class FastMediaExtractor {
             @Override public void onResponse(Call call, Response response) {
                 try (Response closeable = response) {
                     if (!closeable.isSuccessful() || closeable.body() == null) {
-                        error(callback, "مصدر بيانات X أعاد HTTP " + closeable.code());
+                        tryXSyndicationFallback(postId, callback, "مصدر بيانات X أعاد HTTP " + closeable.code());
                         return;
                     }
                     String jsonText = readBodyLimited(closeable.body().byteStream(), 2 * 1024 * 1024);
                     JSONObject root = new JSONObject(jsonText);
                     String videoUrl = bestXSyndicationVideo(root);
                     if (!isHttp(videoUrl) || !isXMediaHost(videoUrl)) {
-                        error(callback, "بيانات منشور X لا تحتوي على مسار MP4 عام صالح؛ قد يكون المنشور بلا فيديو أو يتطلب صلاحية مشاهدة");
+                        tryXSyndicationFallback(postId, callback, "بيانات X لم تتضمن رابط فيديو مباشرًا");
                         return;
                     }
                     final String result = videoUrl;
@@ -249,6 +249,72 @@ public final class FastMediaExtractor {
                 }
             }
         });
+    }
+
+
+    // Public mirror fallback for cases where X syndication returns 403/429.
+    // Protected posts still require legitimate viewer access.
+    private static void tryXSyndicationFallback(String postId, ExtractorCallback callback, String firstFailure) {
+        String endpoint = "https://api.fxtwitter.com/status/" + postId;
+        Request request = new Request.Builder().url(endpoint)
+                .header("User-Agent", DESKTOP_UA)
+                .header("Accept", "application/json")
+                .header("Referer", "https://x.com/")
+                .get().build();
+        CLIENT.newCall(request).enqueue(new Callback() {
+            @Override public void onFailure(Call call, IOException e) {
+                error(callback, firstFailure + "؛ وتعذر المصدر البديل: "
+                        + (e.getMessage() == null ? "network-error" : e.getMessage()));
+            }
+            @Override public void onResponse(Call call, Response response) {
+                try (Response closeable = response) {
+                    if (!closeable.isSuccessful() || closeable.body() == null) {
+                        error(callback, firstFailure + "؛ المصدر البديل أعاد HTTP " + closeable.code()
+                                + ". قد يكون المنشور خاصًا أو محجوبًا أو انتهت صلاحيته.");
+                        return;
+                    }
+                    JSONObject root = new JSONObject(readBodyLimited(closeable.body().byteStream(), 2 * 1024 * 1024));
+                    String video = findXVideoUrl(root);
+                    if (!isHttp(video) || !isXMediaHost(video)) {
+                        error(callback, firstFailure + "؛ لم يرجع المصدر البديل فيديو عامًا صالحًا.");
+                        return;
+                    }
+                    final String result = video;
+                    MAIN.post(() -> callback.onSuccess(result, "", "X"));
+                } catch (Exception ex) {
+                    error(callback, firstFailure + "؛ تعذر تحليل استجابة المصدر البديل.");
+                }
+            }
+        });
+    }
+
+    private static String findXVideoUrl(Object value) {
+        java.util.ArrayList<String> candidates = new java.util.ArrayList<>();
+        collectXVideoUrls(value, candidates);
+        if (candidates.isEmpty()) return "";
+        candidates.sort((a, b) -> Long.compare(xUrlBitrate(b), xUrlBitrate(a)));
+        return candidates.get(0);
+    }
+
+    private static void collectXVideoUrls(Object value, java.util.List<String> out) {
+        if (value instanceof JSONObject) {
+            JSONObject object = (JSONObject) value;
+            java.util.Iterator<String> keys = object.keys();
+            while (keys.hasNext()) collectXVideoUrls(object.opt(keys.next()), out);
+        } else if (value instanceof JSONArray) {
+            JSONArray array = (JSONArray) value;
+            for (int i = 0; i < array.length(); i++) collectXVideoUrls(array.opt(i), out);
+        } else if (value instanceof String) {
+            String candidate = clean((String) value);
+            if (isHttp(candidate) && isXMediaHost(candidate)
+                    && candidate.toLowerCase(Locale.ROOT).contains(".mp4")
+                    && !out.contains(candidate)) out.add(candidate);
+        }
+    }
+
+    private static long xUrlBitrate(String url) {
+        Matcher matcher = Pattern.compile("(?:bitrate|br)[=/_-](\\d+)", Pattern.CASE_INSENSITIVE).matcher(url);
+        return matcher.find() ? Long.parseLong(matcher.group(1)) : 0L;
     }
 
     private static String xSyndicationToken(String postId) {
