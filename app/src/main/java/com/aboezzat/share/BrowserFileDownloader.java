@@ -28,6 +28,8 @@ import java.nio.ByteBuffer;
 import java.io.OutputStream;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ConcurrentHashMap;
+import okhttp3.Call;
 
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -48,6 +50,13 @@ final class BrowserFileDownloader {
             .followRedirects(true)
             .followSslRedirects(true)
             .build();
+
+    private static final ConcurrentHashMap<Long, Call> ACTIVE_CALLS = new ConcurrentHashMap<>();
+
+    static void cancel(long id) {
+        Call call = ACTIVE_CALLS.get(id);
+        if (call != null) call.cancel();
+    }
 
     private BrowserFileDownloader() {}
 
@@ -137,7 +146,9 @@ final class BrowserFileDownloader {
                     requestBuilder.header("Referer", finalReferer);
                 }
 
-                try (Response response = CLIENT.newCall(requestBuilder.build()).execute()) {
+                Call activeCall = CLIENT.newCall(requestBuilder.build());
+                ACTIVE_CALLS.put(recordId, activeCall);
+                try (Response response = activeCall.execute()) {
                     if (!response.isSuccessful()) throw new java.io.IOException("HTTP " + response.code());
                     ResponseBody body = response.body();
                     if (body == null) throw new java.io.IOException("السيرفر أرسل استجابة فارغة");
@@ -160,6 +171,7 @@ final class BrowserFileDownloader {
                         int count;
                         long lastUpdate = 0L;
                         while ((count = input.read(buffer)) != -1) {
+                            if (activeCall.isCanceled()) throw new java.io.IOException("تم إلغاء التنزيل");
                             output.write(buffer, 0, count);
                             received += count;
                             long now = System.currentTimeMillis();
@@ -196,6 +208,8 @@ final class BrowserFileDownloader {
                 String message = error.getMessage() == null ? "فشل التنزيل" : error.getMessage();
                 if (activity != null) activity.runOnUiThread(() ->
                         Toast.makeText(activity, "لم يكتمل التنزيل: " + message, Toast.LENGTH_LONG).show());
+            } finally {
+                ACTIVE_CALLS.remove(recordId);
             }
         });
     }
