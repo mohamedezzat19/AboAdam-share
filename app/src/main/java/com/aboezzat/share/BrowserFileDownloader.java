@@ -410,8 +410,8 @@ final class BrowserFileDownloader {
                     if (isHttpUrl(capturedReferer)) headers.append("Referer: ").append(capturedReferer).append("\r\n");
                     if (cookie != null && !cookie.isEmpty()) headers.append("Cookie: ").append(cookie).append("\r\n");
                     if (origin != null && !origin.isEmpty()) headers.append("Origin: ").append(origin).append("\r\n");
-                    if (accept != null && !accept.contains("\\r") && !accept.contains("\\n")) headers.append("Accept: ").append(accept).append("\r\n");
-                    if (language != null && !language.contains("\\r") && !language.contains("\\n")) headers.append("Accept-Language: ").append(language).append("\r\n");
+                    if (accept != null && !accept.contains("\r") && !accept.contains("\n")) headers.append("Accept: ").append(accept).append("\r\n");
+                    if (language != null && !language.contains("\r") && !language.contains("\n")) headers.append("Accept-Language: ").append(language).append("\r\n");
                     if (headers.length() > 0) inputHeaders = " -headers " + ffmpegQuote(headers.toString());
                     inputArgument = ffmpegQuote(source);
                 } else {
