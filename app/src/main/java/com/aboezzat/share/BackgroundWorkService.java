@@ -46,10 +46,7 @@ public final class BackgroundWorkService extends Service {
     public static void finish(Context context, String id) {
         Intent intent = new Intent(context, BackgroundWorkService.class).setAction(ACTION_FINISH)
                 .putExtra(EXTRA_ID, id);
-        try { context.getApplicationContext().startService(intent); }
-        catch (RuntimeException error) {
-            android.util.Log.e("AboAdamWork", "Unable to finish background work", error);
-        }
+        launch(context, intent);
     }
 
     private static void launch(Context context, Intent intent) {
@@ -88,6 +85,9 @@ public final class BackgroundWorkService extends Service {
             if (id != null) ids.remove(id);
             prefs.edit().putStringSet(KEY_IDS, ids).apply();
             if (ids.isEmpty()) {
+                // Also satisfy startForegroundService when a completion arrives
+                // after Android has reclaimed the service process.
+                startForeground(NOTIFICATION_ID, notification("AboAdam Share", "اكتملت العملية"));
                 stopForeground(true);
                 stopSelf(startId);
             } else {
