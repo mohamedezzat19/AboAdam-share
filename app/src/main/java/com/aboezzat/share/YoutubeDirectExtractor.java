@@ -262,9 +262,7 @@ public final class YoutubeDirectExtractor {
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(
                         () -> callback.onSuccess(result));
             } catch (Throwable error) {
-                String reason = error.getMessage();
-                if (reason == null || reason.trim().isEmpty()) reason = "تعذر استخراج جودات الصوت";
-                final String message = reason;
+                final String message = describeExtractionError(error, "تعذر استخراج جودات الصوت");
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(
                         () -> callback.onError(message));
             }
@@ -339,13 +337,32 @@ public final class YoutubeDirectExtractor {
                         () -> callback.onSuccess(result));
             } catch (Throwable error) {
                 Log.e(TAG, "YouTube quality extraction failed", error);
-                String message = error.getMessage();
-                final String reason = message == null || message.trim().isEmpty()
-                        ? "تعذر استخراج جودات الفيديو" : message;
+                final String reason = describeExtractionError(error, "تعذر استخراج جودات الفيديو");
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(
                         () -> callback.onError(reason));
             }
         });
+    }
+
+    private static String describeExtractionError(Throwable error, String fallback) {
+        StringBuilder details = new StringBuilder();
+        Throwable current = error;
+        int depth = 0;
+        while (current != null && depth < 5) {
+            if (details.length() > 0) details.append(" | caused by: ");
+            details.append(current.getClass().getName());
+            if (current.getMessage() != null && !current.getMessage().trim().isEmpty()) {
+                details.append(": ").append(current.getMessage());
+            }
+            current = current.getCause();
+            depth++;
+        }
+        java.io.StringWriter trace = new java.io.StringWriter();
+        error.printStackTrace(new java.io.PrintWriter(trace));
+        String stack = trace.toString();
+        if (stack.length() > 6000) stack = stack.substring(0, 6000);
+        return (details.length() == 0 ? fallback : details.toString())
+                + "\\n--- extraction stack trace ---\\n" + stack;
     }
 
     private static List<VideoStream> chooseDistinctStableQualities(List<VideoStream> streams) {
