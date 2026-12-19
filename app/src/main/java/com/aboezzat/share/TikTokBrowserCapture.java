@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.List;
 import java.util.Set;
 import java.util.HashSet;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -37,7 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 final class TikTokBrowserCapture {
     interface Callback {
-        void onCaptured(String videoUrl, Map<String, String> headers);
+        void onCaptured(List<String> videoUrls, List<Map<String, String>> headersList);
     }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -50,6 +51,8 @@ final class TikTokBrowserCapture {
 
         final LinkedHashMap<String, Map<String, String>> candidates = new LinkedHashMap<>();
         final Set<String> checked = new HashSet<>();
+        final LinkedHashMap<String, Map<String, String>> verifiedCandidates = new LinkedHashMap<>();
+        final AtomicBoolean finishScheduled = new AtomicBoolean(false);
         final Object lock = new Object();
         final AtomicBoolean validating = new AtomicBoolean(false);
         final AtomicBoolean finished = new AtomicBoolean(false);
@@ -102,8 +105,7 @@ final class TikTokBrowserCapture {
                 return;
             }
             new Thread(() -> {
-                String verifiedUrl = null;
-                Map<String, String> verifiedHeaders = null;
+                final LinkedHashMap<String, Map<String, String>> newlyVerified = new LinkedHashMap<>();
                 for (Map.Entry<String, Map<String, String>> entry : snapshot) {
                     Map<String, String> headers = new LinkedHashMap<>(entry.getValue());
                     if (header(headers, "user-agent") == null) headers.put("User-Agent", fallbackAgent);
@@ -114,21 +116,36 @@ final class TikTokBrowserCapture {
                     }
                     if (cookie != null && !cookie.isEmpty()) headers.put("Cookie", cookie);
                     if (header(headers, "origin") == null) headers.put("Origin", "https://www.tiktok.com");
-                    if (verify(entry.getKey(), headers)) {
-                        verifiedUrl = entry.getKey();
-                        verifiedHeaders = headers;
-                        break;
-                    }
+                    if (verify(entry.getKey(), headers)) newlyVerified.put(entry.getKey(), headers);
                 }
-                final String resultUrl = verifiedUrl;
-                final Map<String, String> resultHeaders = verifiedHeaders;
                 MAIN.post(() -> {
                     validating.set(false);
                     if (finished.get() || activity.isFinishing()) return;
-                    if (resultUrl != null && finished.compareAndSet(false, true)) {
-                        MAIN.removeCallbacks(poll[0]);
-                        cleanupHiddenWebView(decor, webView);
-                        callback.onCaptured(resultUrl, resultHeaders);
+                    synchronized (lock) {
+                        for (Map.Entry<String, Map<String, String>> entry : newlyVerified.entrySet()) {
+                            if (verifiedCandidates.size() < 32 && !verifiedCandidates.containsKey(entry.getKey())) {
+                                verifiedCandidates.put(entry.getKey(), new LinkedHashMap<>(entry.getValue()));
+                            }
+                        }
+                    }
+                    // Keep the hidden session alive briefly after the first valid stream
+                    // so additional renditions can be requested and captured.
+                    if (!verifiedCandidates.isEmpty() && finishScheduled.compareAndSet(false, true)) {
+                        MAIN.postDelayed(() -> {
+                            if (!finished.compareAndSet(false, true) || activity.isFinishing()) return;
+                            MAIN.removeCallbacks(poll[0]);
+                            MAIN.removeCallbacks(timeout);
+                            ArrayList<String> urls = new ArrayList<>();
+                            ArrayList<Map<String, String>> capturedHeaders = new ArrayList<>();
+                            synchronized (lock) {
+                                for (Map.Entry<String, Map<String, String>> entry : verifiedCandidates.entrySet()) {
+                                    urls.add(entry.getKey());
+                                    capturedHeaders.add(new LinkedHashMap<>(entry.getValue()));
+                                }
+                            }
+                            cleanupHiddenWebView(decor, webView);
+                            callback.onCaptured(urls, capturedHeaders);
+                        }, 4500L);
                     }
                 });
             }, "AboAdam-TikTok-Hidden-Capture").start();
@@ -241,7 +258,9 @@ final class TikTokBrowserCapture {
             boolean mp4 = count >= 8 && data[4] == 'f' && data[5] == 't'
                     && data[6] == 'y' && data[7] == 'p';
             String mime = type == null ? "" : type.toLowerCase(Locale.ROOT);
-            return mp4 || mime.startsWith("video/");
+            boolean hls = mime.contains("mpegurl") || mime.contains("vnd.apple")
+                    || (count >= 7 && new String(data, 0, count, StandardCharsets.UTF_8).startsWith("#EXTM3U"));
+            return mp4 || mime.startsWith("video/") || hls;
         } catch (Exception ignored) {
             return false;
         } finally {
