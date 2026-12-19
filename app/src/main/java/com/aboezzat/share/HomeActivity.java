@@ -24,6 +24,8 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.net.nsd.NsdManager;
+import android.net.nsd.NsdServiceInfo;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -108,6 +110,12 @@ public final class HomeActivity extends Activity {
     private TransferProgressDialog senderTransferDialog;
     private TransferProgressDialog receiverTransferDialog;
     private AlertDialog receiveQrDialog;
+    private NsdManager radarManager;
+    private NsdManager.DiscoveryListener radarListener;
+    private AlertDialog radarDialog;
+    private LinearLayout radarDevices;
+    private final java.util.HashSet<String> radarResolving = new java.util.HashSet<>();
+    private final java.util.HashSet<String> radarResolved = new java.util.HashSet<>();
     private TextView selectedText;
     private final ArrayList<Uri> selectedUris = new ArrayList<>();
     private final ArrayList<String> selectedNames = new ArrayList<>();
@@ -1491,11 +1499,165 @@ public final class HomeActivity extends Activity {
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(0, dp(10), 0, dp(14));
         box.addView(hint);
-        new AlertDialog.Builder(this).setView(box)
+        Button radar = new Button(this);
+        radar.setText("البحث عن جهاز قريب بالرادار");
+        radar.setOnClickListener(v -> {
+            AlertDialog current = (AlertDialog) v.getTag();
+            if (current != null) current.dismiss();
+            showNearbyRadar();
+        });
+        box.addView(radar, params(-1, 48, 0, 4, 0, 7));
+        Button scan = new Button(this);
+        scan.setText("مسح QR بالكاميرا");
+        scan.setOnClickListener(v -> {
+            AlertDialog current = (AlertDialog) v.getTag();
+            if (current != null) current.dismiss();
+            scanPairQr();
+        });
+        box.addView(scan, params(-1, 48, 0, 0, 0, 0));
+        AlertDialog chooser = new AlertDialog.Builder(this, R.style.ModernDialogTheme).setView(box)
                 .setNegativeButton("إلغاء", null)
                 .setNeutralButton("اختيار صورة QR", (d, w) -> pickQrImage())
-                .setPositiveButton("مسح بالكاميرا", (d, w) -> scanPairQr())
-                .show();
+                .create();
+        radar.setTag(chooser);
+        scan.setTag(chooser);
+        chooser.show();
+        if (chooser.getWindow() != null) {
+            chooser.getWindow().setBackgroundDrawable(round(SURFACE, 20, SURFACE));
+            chooser.getWindow().setLayout(-1, -2);
+        }
+    }
+
+    private void showNearbyRadar() {
+        LinearLayout content = dialogContent();
+        LinearLayout radarHeader = new LinearLayout(this);
+        radarHeader.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView radarIcon = new ImageView(this);
+        radarIcon.setImageResource(R.drawable.ic_share_receive);
+        radarIcon.setColorFilter(CYAN);
+        radarHeader.addView(radarIcon, params(42, 42, 0, 0, 10, 0));
+        LinearLayout heading = new LinearLayout(this);
+        heading.setOrientation(LinearLayout.VERTICAL);
+        heading.addView(text("الأجهزة القريبة", 20, TEXT, true));
+        heading.addView(text("جارٍ البحث عن أجهزة AboAdam Share المتاحة للاستقبال", 11, MUTED, false));
+        radarHeader.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
+        content.addView(radarHeader);
+        ProgressBar scanning = new ProgressBar(this);
+        scanning.setIndeterminate(true);
+        content.addView(scanning, params(-1, 4, 0, 12, 0, 10));
+        radarDevices = new LinearLayout(this);
+        radarDevices.setOrientation(LinearLayout.VERTICAL);
+        content.addView(radarDevices, params(-1, -2, 0, 0, 0, 8));
+        TextView empty = text("نبحث عن أجهزة الاستقبال القريبة…", 13, MUTED, false);
+        empty.setGravity(Gravity.CENTER);
+        radarDevices.addView(empty, params(-1, 64, 0, 0, 0, 0));
+        radarResolving.clear();
+        radarResolved.clear();
+        radarDialog = new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                .setView(content).setNegativeButton("إغلاق", null)
+                .setNeutralButton("استخدام QR بدلًا من ذلك", (d, w) -> scanPairQr()).create();
+        radarDialog.setOnDismissListener(d -> stopRadarDiscovery());
+        radarDialog.show();
+        if (radarDialog.getWindow() != null) {
+            radarDialog.getWindow().setBackgroundDrawable(round(SURFACE, 20, SURFACE));
+            radarDialog.getWindow().setLayout(-1, -2);
+        }
+        try {
+            radarManager = (NsdManager) getSystemService(NSD_SERVICE);
+            if (radarManager == null) throw new IllegalStateException("خدمة اكتشاف الأجهزة غير متاحة");
+            radarListener = new NsdManager.DiscoveryListener() {
+                @Override public void onDiscoveryStarted(String serviceType) { }
+                @Override public void onServiceFound(NsdServiceInfo serviceInfo) {
+                    if (!"_aboadamshare._tcp.".equals(serviceInfo.getServiceType())) return;
+                    String key = serviceInfo.getServiceName();
+                    if (key == null || !radarResolving.add(key)) return;
+                    try {
+                        radarManager.resolveService(serviceInfo, new NsdManager.ResolveListener() {
+                            @Override public void onResolveFailed(NsdServiceInfo service, int errorCode) {
+                                radarResolving.remove(key);
+                            }
+                            @Override public void onServiceResolved(NsdServiceInfo service) {
+                                radarResolving.remove(key);
+                                byte[] inviteBytes = service.getAttributes().get("invite");
+                                if (inviteBytes == null) return;
+                                String invite = new String(inviteBytes, java.nio.charset.StandardCharsets.UTF_8);
+                                if (!invite.startsWith("aboadamshare://pair?") || !radarResolved.add(key)) return;
+                                byte[] deviceBytes = service.getAttributes().get("device");
+                                String device = deviceBytes == null ? service.getServiceName()
+                                        : new String(deviceBytes, java.nio.charset.StandardCharsets.UTF_8);
+                                main.post(() -> addRadarDevice(device, invite));
+                            }
+                        });
+                    } catch (Exception ignored) { radarResolving.remove(key); }
+                }
+                @Override public void onServiceLost(NsdServiceInfo serviceInfo) { }
+                @Override public void onDiscoveryStopped(String serviceType) { }
+                @Override public void onStartDiscoveryFailed(String serviceType, int errorCode) {
+                    main.post(() -> {
+                        if (radarDevices != null) {
+                            radarDevices.removeAllViews();
+                            TextView failed = text("تعذّر البحث عن الأجهزة. تأكد أن الجهازين على نفس شبكة Wi-Fi.",
+                                    12, MUTED, false);
+                            failed.setGravity(Gravity.CENTER);
+                            radarDevices.addView(failed, params(-1, 72, 0, 0, 0, 0));
+                        }
+                        stopRadarDiscovery();
+                    });
+                }
+                @Override public void onStopDiscoveryFailed(String serviceType, int errorCode) { }
+            };
+            radarManager.discoverServices("_aboadamshare._tcp.", NsdManager.PROTOCOL_DNS_SD, radarListener);
+        } catch (Exception error) {
+            if (radarDevices != null) {
+                radarDevices.removeAllViews();
+                TextView failed = text("اكتشاف الأجهزة غير متاح على هذا الجهاز. استخدم مسح QR.",
+                        12, MUTED, false);
+                failed.setGravity(Gravity.CENTER);
+                radarDevices.addView(failed, params(-1, 72, 0, 0, 0, 0));
+            }
+        }
+    }
+
+    private void addRadarDevice(String deviceName, String invite) {
+        if (radarDialog == null || !radarDialog.isShowing() || radarDevices == null) return;
+        if (radarResolved.size() == 1) radarDevices.removeAllViews();
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(12), dp(12), dp(12));
+        row.setBackground(round(SURFACE_2, 16, Color.rgb(48, 67, 96)));
+        TextView avatar = text("📱", 23, TEXT, true);
+        avatar.setGravity(Gravity.CENTER);
+        avatar.setBackground(round(Color.rgb(34, 80, 125), 14, Color.rgb(52, 119, 180)));
+        row.addView(avatar, params(48, 48, 0, 0, 11, 0));
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.addView(text(deviceName, 15, TEXT, true));
+        info.addView(text("متاح للاستقبال • اضغط للاتصال", 10, GREEN, false));
+        row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(text("اتصال  ‹", 12, CYAN, true));
+        row.setFocusable(true);
+        row.setClickable(true);
+        row.setOnClickListener(v -> new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                .setTitle("تأكيد الإرسال")
+                .setMessage("هل تريد إرسال " + selectedUris.size() + " ملف إلى جهاز " + deviceName + "؟")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("إرسال الآن", (d, w) -> {
+                    activeInvite = invite;
+                    if (radarDialog != null) radarDialog.dismiss();
+                    beginSend(invite);
+                }).show());
+        radarDevices.addView(row, params(-1, -2, 0, 0, 0, 8));
+    }
+
+    private void stopRadarDiscovery() {
+        try {
+            if (radarManager != null && radarListener != null)
+                radarManager.stopServiceDiscovery(radarListener);
+        } catch (Exception ignored) { }
+        radarListener = null;
+        radarManager = null;
+        radarDevices = null;
     }
 
     private void pickQrImage() {
