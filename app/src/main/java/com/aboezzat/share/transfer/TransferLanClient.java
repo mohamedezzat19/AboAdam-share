@@ -213,16 +213,41 @@ public final class TransferLanClient {
                 .header("Content-Type", "application/octet-stream")
                 .header("Cache-Control", "no-store")
                 .build();
-        okhttp3.Call call = transferHttp.newCall(request);
-        activeCall = call;
-        try (Response response = call.execute()) {
-            String text = response.body() == null ? "{}" : response.body().string();
-            JSONObject json = new JSONObject(text);
-            if (!response.isSuccessful()) throw new HttpStatusException(response.code(), json);
-            return json;
-        } finally {
-            activeCall = null;
+        IOException lastConnectionError = null;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            checkCancelled();
+            okhttp3.Call call = transferHttp.newCall(request);
+            activeCall = call;
+            try (Response response = call.execute()) {
+                String text = response.body() == null ? "{}" : response.body().string();
+                JSONObject json = new JSONObject(text);
+                if (!response.isSuccessful()) throw new HttpStatusException(response.code(), json);
+                return json;
+            } catch (IOException error) {
+                if (!isConnectFailure(error) || attempt == 2) throw error;
+                lastConnectionError = error;
+                try { Thread.sleep(350L * (attempt + 1)); }
+                catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("تم إيقاف محاولة الاتصال", interrupted);
+                }
+            } finally {
+                activeCall = null;
+            }
         }
+        throw lastConnectionError == null ? new IOException("تعذّر الاتصال بجهاز الاستقبال") : lastConnectionError;
+    }
+
+    private static boolean isConnectFailure(IOException error) {
+        Throwable current = error;
+        while (current != null) {
+            if (current instanceof java.net.ConnectException) return true;
+            String message = current.getMessage();
+            if (message != null && message.toLowerCase(Locale.ROOT).contains("failed to connect"))
+                return true;
+            current = current.getCause();
+        }
+        return false;
     }
 
     /**
