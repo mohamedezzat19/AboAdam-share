@@ -268,12 +268,11 @@ final class UniversalBrowserCapture {
             connection.setReadTimeout(9000);
             connection.setInstanceFollowRedirects(true);
             connection.setRequestProperty("Range", "bytes=0-2047");
-            connection.setRequestProperty("Accept",
-                    "video/*,audio/*,application/vnd.apple.mpegurl,application/dash+xml,*/*;q=0.5");
+            connection.setRequestProperty("Accept", "audio/*,*/*;q=0.5");
             for (Map.Entry<String, String> entry : headers.entrySet()) {
                 String key = entry.getKey(), value = entry.getValue();
                 if (key == null || value == null || value.isEmpty()
-                        || value.length() > 8192 || value.contains("\r") || value.contains("\n")) continue;
+                        || value.length() > 8192 || value.contains("\\r") || value.contains("\\n")) continue;
                 String lower = key.toLowerCase(Locale.ROOT);
                 if ("user-agent".equals(lower) || "referer".equals(lower)
                         || "cookie".equals(lower) || "accept-language".equals(lower)
@@ -284,33 +283,16 @@ final class UniversalBrowserCapture {
             int code = connection.getResponseCode();
             if (code != 200 && code != 206) return null;
             String type = connection.getContentType();
-            if (type != null && (type.toLowerCase(Locale.ROOT).contains("text/html")
-                    || type.toLowerCase(Locale.ROOT).contains("application/json"))) return null;
-            byte[] data = new byte[2048];
-            int count = 0;
-            try (InputStream input = connection.getInputStream()) {
-                while (count < data.length) {
-                    int n = input.read(data, count, data.length - count);
-                    if (n < 0) break;
-                    count += n;
-                }
-            }
-            boolean mp4 = count >= 8 && data[4] == 'f' && data[5] == 't'
-                    && data[6] == 'y' && data[7] == 'p';
             String mime = type == null ? "" : type.toLowerCase(Locale.ROOT);
-            String prefix = count > 0 ? new String(data, 0, count, StandardCharsets.UTF_8).trim() : "";
-            boolean hls = mime.contains("mpegurl") || mime.contains("vnd.apple")
-                    || prefix.startsWith("#EXTM3U");
-            boolean dash = mime.contains("dash+xml") || prefix.contains("<MPD");
+            if (mime.contains("text/html") || mime.contains("application/json")) return null;
             if (mime.startsWith("audio/") || (isAudioCandidate(mediaUrl) && !mime.startsWith("video/")))
                 return "audio";
-            if (mp4 || mime.startsWith("video/") || hls || dash) return "video";
-            return null;
         } catch (Exception ignored) {
             return null;
         } finally {
             if (connection != null) connection.disconnect();
         }
+        return MediaStreamVerifier.isPlayableMedia(mediaUrl, headers) ? "video" : null;
     }
 
     private static boolean isAudioCandidate(String value) {
