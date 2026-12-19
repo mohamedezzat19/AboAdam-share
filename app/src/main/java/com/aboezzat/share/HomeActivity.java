@@ -962,13 +962,11 @@ public final class HomeActivity extends Activity {
             String permission = "image".equals(kind) ? Manifest.permission.READ_MEDIA_IMAGES
                     : "video".equals(kind) ? Manifest.permission.READ_MEDIA_VIDEO
                     : "audio".equals(kind) ? Manifest.permission.READ_MEDIA_AUDIO : null;
-            boolean partialVisualAccess = Build.VERSION.SDK_INT >= 34
-                    && checkSelfPermission("android.permission.READ_MEDIA_VISUAL_USER_SELECTED") == PackageManager.PERMISSION_GRANTED;
-            if (permission != null && checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
-                    && !partialVisualAccess) {
+            if (permission != null && checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
                 ArrayList<String> requested = new ArrayList<>();
                 requested.add(permission);
-                if (Build.VERSION.SDK_INT >= 34)
+                if (Build.VERSION.SDK_INT >= 34
+                        && ("image".equals(kind) || "video".equals(kind)))
                     requested.add("android.permission.READ_MEDIA_VISUAL_USER_SELECTED");
                 requestPermissions(requested.toArray(new String[0]), REQUEST_MEDIA_PERMISSIONS);
                 return;
@@ -982,14 +980,9 @@ public final class HomeActivity extends Activity {
         loading.show();
         mediaExecutor.execute(() -> {
             ArrayList<MediaEntry> entries = new ArrayList<>();
-            Uri collection;
             String selection = null;
             String[] selectionArgs = null;
-            if ("image".equals(kind)) collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
-            else if ("video".equals(kind)) collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
-            else if ("audio".equals(kind)) collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
-            else {
-                collection = MediaStore.Files.getContentUri("external");
+            if ("document".equals(kind)) {
                 selection = MediaStore.MediaColumns.MIME_TYPE + " IS NOT NULL AND "
                         + MediaStore.MediaColumns.MIME_TYPE + " NOT LIKE ? AND "
                         + MediaStore.MediaColumns.MIME_TYPE + " NOT LIKE ? AND "
@@ -999,27 +992,44 @@ public final class HomeActivity extends Activity {
             String[] columns = {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
                     MediaStore.MediaColumns.MIME_TYPE, MediaStore.MediaColumns.SIZE,
                     MediaStore.MediaColumns.DATE_MODIFIED};
-            try (Cursor cursor = getContentResolver().query(collection, columns, selection, selectionArgs,
-                    MediaStore.MediaColumns.DATE_MODIFIED + " DESC")) {
-                if (cursor != null) {
-                    int idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID);
-                    int nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME);
-                    int mimeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE);
-                    int sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE);
-                    int dateCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED);
-                    while (cursor.moveToNext()) {
-                        String name = cursor.getString(nameCol);
-                        if (name == null) continue;
-                        long id = cursor.getLong(idCol);
-                        entries.add(new MediaEntry(Uri.withAppendedPath(collection, String.valueOf(id)),
-                                name, cursor.getString(mimeCol) == null ? "" : cursor.getString(mimeCol),
-                                cursor.getLong(sizeCol), cursor.getLong(dateCol)));
+            ArrayList<String> volumes = new ArrayList<>();
+            if (Build.VERSION.SDK_INT >= 29) {
+                try { volumes.addAll(MediaStore.getExternalVolumeNames(this)); }
+                catch (Exception ignored) { }
+            }
+            if (volumes.isEmpty()) volumes.add("external");
+            try {
+                for (String volume : volumes) {
+                    Uri collection;
+                    if ("image".equals(kind)) collection = Build.VERSION.SDK_INT >= 29
+                            ? MediaStore.Images.Media.getContentUri(volume) : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+                    else if ("video".equals(kind)) collection = Build.VERSION.SDK_INT >= 29
+                            ? MediaStore.Video.Media.getContentUri(volume) : MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+                    else if ("audio".equals(kind)) collection = Build.VERSION.SDK_INT >= 29
+                            ? MediaStore.Audio.Media.getContentUri(volume) : MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+                    else collection = MediaStore.Files.getContentUri(volume);
+                    try (Cursor cursor = getContentResolver().query(collection, columns, selection, selectionArgs,
+                            MediaStore.MediaColumns.DATE_MODIFIED + " DESC")) {
+                        if (cursor == null) continue;
+                        int idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID);
+                        int nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME);
+                        int mimeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE);
+                        int sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE);
+                        int dateCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED);
+                        while (cursor.moveToNext()) {
+                            String name = cursor.getString(nameCol);
+                            if (name == null) continue;
+                            long id = cursor.getLong(idCol);
+                            entries.add(new MediaEntry(Uri.withAppendedPath(collection, String.valueOf(id)),
+                                    name, cursor.getString(mimeCol) == null ? "" : cursor.getString(mimeCol),
+                                    cursor.getLong(sizeCol), cursor.getLong(dateCol)));
+                        }
                     }
                 }
             } catch (Exception error) {
                 main.post(() -> {
                     if (!isFinishing()) loading.dismiss();
-                    toast("تعذّرت قراءة الملفات: " + error.getMessage());
+                    showTransferErrorReport("فهرسة " + titleForMediaKind(kind), error, null);
                 });
                 return;
             }
