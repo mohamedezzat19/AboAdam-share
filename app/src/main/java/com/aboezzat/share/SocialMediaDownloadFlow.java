@@ -33,6 +33,8 @@ final class SocialMediaDownloadFlow {
             java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
     private static final Map<AlertDialog, TextView> EXTRACTION_STAGES =
             java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+    private static final Map<String, ArrayList<Option>> PENDING_OPTIONS =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     private static final class Option {
         final String label, video, audio, title;
@@ -101,6 +103,7 @@ final class SocialMediaDownloadFlow {
             Toast.makeText(activity, "رابط المنصة غير مدعوم", Toast.LENGTH_LONG).show();
             return;
         }
+        PENDING_OPTIONS.remove(pageUrl);
         String host = Uri.parse(pageUrl).getHost();
         boolean isTikTok = host != null && (host.equalsIgnoreCase("tiktok.com")
                 || host.toLowerCase(Locale.ROOT).endsWith(".tiktok.com"));
@@ -233,6 +236,37 @@ final class SocialMediaDownloadFlow {
         return dialog;
     }
 
+    private static void addPendingOptions(String pageUrl, List<Option> options) {
+        if (pageUrl == null || options == null || options.isEmpty()) return;
+        ArrayList<Option> bucket = PENDING_OPTIONS.computeIfAbsent(pageUrl,
+                key -> new ArrayList<>());
+        synchronized (bucket) {
+            for (Option option : options) {
+                if (option != null && option.video != null && !option.video.trim().isEmpty())
+                    bucket.add(option);
+            }
+        }
+    }
+
+    private static void finishPendingOptions(Activity activity, String pageUrl,
+                                             AlertDialog loading, String platform) {
+        if (activity == null || activity.isFinishing()) return;
+        ArrayList<Option> collected = PENDING_OPTIONS.remove(pageUrl);
+        LinkedHashMap<String, Option> unique = new LinkedHashMap<>();
+        if (collected != null) synchronized (collected) {
+            for (Option option : collected) {
+                String key = option.video + "|" + (option.audio == null ? "" : option.audio);
+                unique.put(key, option);
+            }
+        }
+        ArrayList<Option> finalOptions = new ArrayList<>(unique.values());
+        if (loading != null && loading.isShowing()) loading.dismiss();
+        if (finalOptions.isEmpty())
+            showFailure(activity, pageUrl, "فشلت طرق الاستخراج الثلاث؛ تم حفظ تفاصيل المحاولات في تقرير التشخيص.");
+        else
+            showChooser(activity, pageUrl, finalOptions, platform);
+    }
+
     private static void updateExtractionAttempt(AlertDialog dialog, int attempt, int total, String label) {
         if (dialog == null || !dialog.isShowing()) return;
         TextView counter = EXTRACTION_COUNTERS.get(dialog);
@@ -284,14 +318,8 @@ final class SocialMediaDownloadFlow {
                     ArrayList<Option> finalOptions = new ArrayList<>(unique.values());
                     MAIN.post(() -> {
                         if (activity.isFinishing() || !loading.isShowing()) return;
-                        if (finalOptions.isEmpty()) {
-                            DownloadDiagnostics.recordExtraction(activity, pageUrl,
-                                    "الطريقة 1 التقطت طلبات لكن لم تنتج جودة صالحة؛ الانتقال للمستخرج التالي.");
-                            tryUniversalExtractorFallback(activity, pageUrl, loading, 2);
-                        } else {
-                            loading.dismiss();
-                            showChooser(activity, pageUrl, finalOptions, "المتصفح المخفي");
-                        }
+                        if (!finalOptions.isEmpty()) addPendingOptions(pageUrl, finalOptions);
+                        tryUniversalExtractorFallback(activity, pageUrl, loading, 2);
                     });
                 });
             }
@@ -335,13 +363,9 @@ final class SocialMediaDownloadFlow {
                 if (qualities != null) for (YoutubeDirectExtractor.QualityOption q : qualities)
                     if (q != null && q.videoUrl != null && !q.videoUrl.trim().isEmpty())
                         options.add(new Option(q.quality, q.videoUrl, q.audioUrl, q.title));
-                if (options.isEmpty()) {
-                    if (attempt == 2) tryUniversalExtractorFallback(activity, pageUrl, loading, 3);
-                    else tryUniversalFastFallback(activity, pageUrl, loading);
-                } else {
-                    loading.dismiss();
-                    showChooser(activity, pageUrl, options, useYoutube ? "YouTube" : "NewPipe");
-                }
+                addPendingOptions(pageUrl, options);
+                if (attempt == 2) tryUniversalFastFallback(activity, pageUrl, loading);
+                else finishPendingOptions(activity, pageUrl, loading, useYoutube ? "YouTube" : "NewPipe");
             }
             @Override public void onError(String reason) {
                 if (!done.compareAndSet(false, true)) return;
@@ -375,10 +399,8 @@ final class SocialMediaDownloadFlow {
                         options.add(new Option("جودة المصدر الأصلية", videoUrl, audioUrl, platform));
                     MAIN.post(() -> {
                         if (activity.isFinishing() || !loading.isShowing()) return;
-                        loading.dismiss();
-                        if (options.isEmpty()) showFailure(activity, pageUrl,
-                                "فشلت طرق الاستخراج الثلاث؛ تم حفظ تفاصيلها في تقرير التشخيص.");
-                        else showChooser(activity, pageUrl, options, platform == null ? "وسائط" : platform);
+                        addPendingOptions(pageUrl, options);
+                        finishPendingOptions(activity, pageUrl, loading, platform == null ? "وسائط" : platform);
                     });
                 });
             }
@@ -386,9 +408,7 @@ final class SocialMediaDownloadFlow {
                 DownloadDiagnostics.recordExtraction(activity, pageUrl,
                         "فشلت الطريقة 3 (FastMediaExtractor): " + reason);
                 if (activity.isFinishing() || !loading.isShowing()) return;
-                loading.dismiss();
-                showFailure(activity, pageUrl,
-                        "تعذر استخراج الوسائط بعد تجربة الطرق الثلاث. تم حفظ تفاصيل المحاولات في التقرير.");
+                finishPendingOptions(activity, pageUrl, loading, "وسائط");
             }
         });
     }
@@ -431,11 +451,8 @@ final class SocialMediaDownloadFlow {
                     MAIN.post(() -> {
                         if (activity.isFinishing()) return;
                         loading.dismiss();
-                        if (finalOptions.isEmpty()) {
-                            showFailure(activity, pageUrl, "لم يعثر الالتقاط المخفي على جودة فيديو قابلة للتنزيل");
-                        } else {
-                            showChooser(activity, pageUrl, finalOptions, "Instagram");
-                        }
+                        if (!finalOptions.isEmpty()) addPendingOptions(pageUrl, finalOptions);
+                        tryInstagramNewPipeFallback(activity, pageUrl, loading);
                     });
                 });
             }
@@ -473,12 +490,8 @@ final class SocialMediaDownloadFlow {
                 ArrayList<Option> options = new ArrayList<>();
                 for (YoutubeDirectExtractor.QualityOption q : qualities)
                     options.add(new Option(q.quality, q.videoUrl, q.audioUrl, q.title));
-                if (options.isEmpty()) {
-                    tryInstagramFastFallback(activity, pageUrl, loading);
-                } else {
-                    loading.dismiss();
-                    showChooser(activity, pageUrl, options, "Instagram • NewPipe");
-                }
+                addPendingOptions(pageUrl, options);
+                tryInstagramFastFallback(activity, pageUrl, loading);
             }
             @Override public void onError(String reason) {
                 if (!newPipeDone.compareAndSet(false, true)) return;
@@ -513,10 +526,8 @@ final class SocialMediaDownloadFlow {
                     }
                     MAIN.post(() -> {
                         if (activity.isFinishing() || !loading.isShowing()) return;
-                        loading.dismiss();
-                        if (options.isEmpty()) showFailure(activity, pageUrl,
-                                "فشلت طرق الاستخراج الثلاث؛ راجع تقرير التشخيص لمعرفة السبب.");
-                        else showChooser(activity, pageUrl, options, "Instagram");
+                        addPendingOptions(pageUrl, options);
+                        finishPendingOptions(activity, pageUrl, loading, "Instagram");
                     });
                 });
             }
@@ -524,9 +535,7 @@ final class SocialMediaDownloadFlow {
                 DownloadDiagnostics.recordExtraction(activity, pageUrl,
                         "فشلت الطريقة 3 (FastMediaExtractor): " + reason);
                 if (activity.isFinishing() || !loading.isShowing()) return;
-                loading.dismiss();
-                showFailure(activity, pageUrl,
-                        "تعذر استخراج الفيديو بعد تجربة الطرق الثلاث. تم حفظ تفاصيل المحاولات في التقارير.");
+                finishPendingOptions(activity, pageUrl, loading, "Instagram");
             }
         });
     }
@@ -566,11 +575,8 @@ final class SocialMediaDownloadFlow {
                     MAIN.post(() -> {
                         if (activity.isFinishing()) return;
                         loading.dismiss();
-                        if (finalOptions.isEmpty()) {
-                            showFailure(activity, pageUrl, "لم يعثر الالتقاط المخفي على جودة فيديو قابلة للتنزيل");
-                        } else {
-                            showChooser(activity, pageUrl, finalOptions, "TikTok");
-                        }
+                        if (!finalOptions.isEmpty()) addPendingOptions(pageUrl, finalOptions);
+                        tryTikTokNewPipeFallback(activity, pageUrl, loading);
                     });
                 });
             }
@@ -608,12 +614,8 @@ final class SocialMediaDownloadFlow {
                 ArrayList<Option> options = new ArrayList<>();
                 for (YoutubeDirectExtractor.QualityOption q : qualities)
                     options.add(new Option(q.quality, q.videoUrl, q.audioUrl, q.title));
-                if (options.isEmpty()) {
-                    tryTikTokFastFallback(activity, pageUrl, loading);
-                } else {
-                    loading.dismiss();
-                    showChooser(activity, pageUrl, options, "TikTok • NewPipe");
-                }
+                addPendingOptions(pageUrl, options);
+                tryTikTokFastFallback(activity, pageUrl, loading);
             }
             @Override public void onError(String reason) {
                 if (!newPipeDone.compareAndSet(false, true)) return;
@@ -647,10 +649,8 @@ final class SocialMediaDownloadFlow {
                     }
                     MAIN.post(() -> {
                         if (activity.isFinishing() || !loading.isShowing()) return;
-                        loading.dismiss();
-                        if (options.isEmpty()) showFailure(activity, pageUrl,
-                                "فشلت طرق الاستخراج الثلاث؛ راجع تقرير التشخيص لمعرفة السبب.");
-                        else showChooser(activity, pageUrl, options, "TikTok");
+                        addPendingOptions(pageUrl, options);
+                        finishPendingOptions(activity, pageUrl, loading, "TikTok");
                     });
                 });
             }
@@ -658,9 +658,7 @@ final class SocialMediaDownloadFlow {
                 DownloadDiagnostics.recordExtraction(activity, pageUrl,
                         "فشلت الطريقة 3 (FastMediaExtractor): " + reason);
                 if (activity.isFinishing() || !loading.isShowing()) return;
-                loading.dismiss();
-                showFailure(activity, pageUrl,
-                        "تعذر استخراج الفيديو بعد تجربة الطرق الثلاث. تم حفظ تفاصيل المحاولات في التقارير.");
+                finishPendingOptions(activity, pageUrl, loading, "TikTok");
             }
         });
     }
