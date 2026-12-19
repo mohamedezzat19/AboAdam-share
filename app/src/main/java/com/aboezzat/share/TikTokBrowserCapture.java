@@ -45,28 +45,18 @@ final class TikTokBrowserCapture {
     private TikTokBrowserCapture() {}
 
     static void show(Activity activity, String pageUrl, Callback callback) {
-        if (activity == null || activity.isFinishing() || callback == null) return;
+        if (activity == null || activity.isFinishing() || callback == null
+                || pageUrl == null || pageUrl.trim().isEmpty()) return;
+
         final LinkedHashMap<String, Map<String, String>> candidates = new LinkedHashMap<>();
         final Set<String> checked = new HashSet<>();
         final Object lock = new Object();
         final AtomicBoolean validating = new AtomicBoolean(false);
+        final AtomicBoolean finished = new AtomicBoolean(false);
         final String fallbackAgent = WebSettings.getDefaultUserAgent(activity);
+        final WebView webView = new WebView(activity);
+        final android.view.ViewGroup decor = (android.view.ViewGroup) activity.getWindow().getDecorView();
 
-        LinearLayout root = new LinearLayout(activity);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(activity, 12), dp(activity, 8), dp(activity, 12), dp(activity, 10));
-        root.setBackgroundColor(Color.rgb(17, 27, 42));
-
-        TextView status = new TextView(activity);
-        status.setText("افتح الفيديو داخل الصفحة وانتظر حتى يبدأ؛ سيتم التقاط طلب الوسائط من نفس جلسة TikTok.");
-        status.setTextColor(Color.WHITE);
-        status.setTextSize(13);
-        status.setGravity(Gravity.CENTER);
-        status.setPadding(dp(activity, 8), dp(activity, 8), dp(activity, 8), dp(activity, 10));
-        root.addView(status, new LinearLayout.LayoutParams(-1, -2));
-
-        WebView webView = new WebView(activity);
-        webView.setBackgroundColor(Color.BLACK);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -76,22 +66,27 @@ final class TikTokBrowserCapture {
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(webView, true);
-        LinearLayout.LayoutParams webParams = new LinearLayout.LayoutParams(-1, dp(activity, 430));
-        root.addView(webView, webParams);
 
-        Button retry = new Button(activity);
-        retry.setText("فحص مسارات الفيديو الآن");
-        root.addView(retry, new LinearLayout.LayoutParams(-1, -2));
+        // Keep a full browser viewport for TikTok's responsive player, but make
+        // the WebView completely transparent and non-interactive to the user.
+        webView.setAlpha(0f);
+        webView.setClickable(false);
+        webView.setFocusable(false);
+        webView.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        decor.addView(webView, new android.view.ViewGroup.LayoutParams(-1, -1));
 
-        AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setTitle("التقاط فيديو TikTok من جلسة المتصفح")
-                .setView(root)
-                .setNegativeButton("إغلاق", null)
-                .create();
+        final Runnable[] poll = new Runnable[1];
+        final Runnable timeout = () -> {
+            if (finished.compareAndSet(false, true)) {
+                MAIN.removeCallbacks(poll[0]);
+                cleanupHiddenWebView(decor, webView);
+                DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                        "انتهت مهلة الالتقاط المخفي دون العثور على مسار فيديو صالح من جلسة TikTok");
+            }
+        };
 
-        final Runnable[] scheduled = new Runnable[1];
         final Runnable validate = () -> {
-            if (!dialog.isShowing() || !validating.compareAndSet(false, true)) return;
+            if (finished.get() || !validating.compareAndSet(false, true)) return;
             final ArrayList<Map.Entry<String, Map<String, String>>> snapshot = new ArrayList<>();
             synchronized (lock) {
                 for (Map.Entry<String, Map<String, String>> entry : candidates.entrySet()) {
@@ -104,10 +99,8 @@ final class TikTokBrowserCapture {
             }
             if (snapshot.isEmpty()) {
                 validating.set(false);
-                status.setText("لم يظهر طلب فيديو بعد. شغّل الفيديو داخل الصفحة ثم اضغط فحص المسارات.");
                 return;
             }
-            status.setText("تم التقاط " + snapshot.size() + " طلب محتمل؛ جارٍ التحقق من استجابة الفيديو الفعلية…");
             new Thread(() -> {
                 String verifiedUrl = null;
                 Map<String, String> verifiedHeaders = null;
@@ -120,6 +113,7 @@ final class TikTokBrowserCapture {
                         cookie = CookieManager.getInstance().getCookie("https://www.tiktok.com/");
                     }
                     if (cookie != null && !cookie.isEmpty()) headers.put("Cookie", cookie);
+                    if (header(headers, "origin") == null) headers.put("Origin", "https://www.tiktok.com");
                     if (verify(entry.getKey(), headers)) {
                         verifiedUrl = entry.getKey();
                         verifiedHeaders = headers;
@@ -130,29 +124,29 @@ final class TikTokBrowserCapture {
                 final Map<String, String> resultHeaders = verifiedHeaders;
                 MAIN.post(() -> {
                     validating.set(false);
-                    if (!dialog.isShowing()) return;
-                    if (resultUrl != null) {
-                        status.setText("تم التحقق من رابط الفيديو بنجاح.");
-                        dialog.dismiss();
+                    if (finished.get() || activity.isFinishing()) return;
+                    if (resultUrl != null && finished.compareAndSet(false, true)) {
+                        MAIN.removeCallbacks(poll[0]);
+                        cleanupHiddenWebView(decor, webView);
                         callback.onCaptured(resultUrl, resultHeaders);
-                    } else {
-                        status.setText("الطلبات الملتقطة لم تُرجع ملف فيديو صالحًا بعد. شغّل الفيديو أو اضغط فحص مرة أخرى.");
                     }
                 });
-            }, "AboAdam-TikTok-Capture").start();
+            }, "AboAdam-TikTok-Hidden-Capture").start();
         };
-        scheduled[0] = () -> {
-            if (dialog.isShowing()) validate.run();
+
+        poll[0] = new Runnable() {
+            @Override public void run() {
+                if (finished.get() || activity.isFinishing()) return;
+                validate.run();
+                MAIN.postDelayed(this, 1800L);
+            }
         };
-        retry.setOnClickListener(v -> validate.run());
 
         webView.setWebViewClient(new WebViewClient() {
-            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
-                status.setText("جاري فتح صفحة TikTok داخل جلسة المتصفح…");
-            }
-
             @Override public void onPageFinished(WebView view, String url) {
-                status.setText("شغّل الفيديو داخل الصفحة؛ سنلتقط طلب الفيديو ونستخدم نفس ترويسات الجلسة.");
+                // Ask the page's own player to start without exposing a browser UI.
+                view.evaluateJavascript("(function(){try{document.querySelectorAll('video').forEach(function(v){v.muted=true;var p=v.play();if(p&&p.catch)p.catch(function(){});});}catch(e){}})();", null);
+                MAIN.postDelayed(poll[0], 1200L);
             }
 
             @Override public android.webkit.WebResourceResponse shouldInterceptRequest(
@@ -166,7 +160,7 @@ final class TikTokBrowserCapture {
                         for (Map.Entry<String, String> entry : source.entrySet()) {
                             String key = entry.getKey(), value = entry.getValue();
                             if (key == null || value == null || value.length() > 8192
-                                    || value.contains("\r") || value.contains("\n")) continue;
+                                    || value.contains("\\r") || value.contains("\\n")) continue;
                             String lower = key.toLowerCase(Locale.ROOT);
                             if ("user-agent".equals(lower) || "referer".equals(lower)
                                     || "cookie".equals(lower) || "accept".equals(lower)
@@ -177,37 +171,32 @@ final class TikTokBrowserCapture {
                     }
                     if (header(headers, "user-agent") == null) headers.put("User-Agent", fallbackAgent);
                     if (header(headers, "referer") == null) headers.put("Referer", pageUrl);
+                    if (header(headers, "origin") == null) headers.put("Origin", "https://www.tiktok.com");
                     String cookie = CookieManager.getInstance().getCookie(candidate);
                     if (cookie != null && !cookie.isEmpty()) headers.put("Cookie", cookie);
                     synchronized (lock) {
-                        if (candidates.size() < 24 && !candidates.containsKey(candidate)) {
+                        if (candidates.size() < 48 && !candidates.containsKey(candidate)) {
                             candidates.put(candidate, headers);
                         }
                     }
-                    MAIN.removeCallbacks(scheduled[0]);
-                    MAIN.postDelayed(scheduled[0], 1800L);
                 }
                 return super.shouldInterceptRequest(view, request);
             }
         });
 
-        dialog.setOnDismissListener(ignored -> {
-            MAIN.removeCallbacks(scheduled[0]);
+        MAIN.postDelayed(timeout, 30000L);
+        webView.loadUrl(pageUrl);
+    }
+
+    private static void cleanupHiddenWebView(android.view.ViewGroup parent, WebView webView) {
+        MAIN.post(() -> {
             try {
                 webView.stopLoading();
                 webView.loadUrl("about:blank");
+                if (webView.getParent() == parent) parent.removeView(webView);
                 webView.destroy();
-            } catch (Exception ignoredError) { }
+            } catch (Exception ignored) { }
         });
-        dialog.show();
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setLayout(
-                    Math.min(activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 20),
-                            dp(activity, 560)),
-                    Math.min(activity.getResources().getDisplayMetrics().heightPixels - dp(activity, 90),
-                            dp(activity, 650)));
-        }
-        webView.loadUrl(pageUrl);
     }
 
     private static boolean verify(String mediaUrl, Map<String, String> headers) {
