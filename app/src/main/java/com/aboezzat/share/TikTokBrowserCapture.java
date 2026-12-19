@@ -38,7 +38,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 final class TikTokBrowserCapture {
     interface Callback {
+        void onProgress(int attempt, int total, String label);
         void onCaptured(List<String> videoUrls, List<Map<String, String>> headersList);
+        void onFailed(String reason);
     }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -84,7 +86,8 @@ final class TikTokBrowserCapture {
                 MAIN.removeCallbacks(poll[0]);
                 cleanupHiddenWebView(decor, webView);
                 DownloadDiagnostics.recordExtraction(activity, pageUrl,
-                        "انتهت مهلة الالتقاط المخفي دون العثور على مسار فيديو صالح من جلسة TikTok");
+                        "فشلت المحاولة الأولى: الالتقاط المخفي لم يعثر على مسار فيديو صالح خلال المهلة.");
+                callback.onFailed("انتهت مهلة الالتقاط المخفي دون العثور على مسار فيديو صالح من جلسة TikTok");
             }
         };
 
@@ -102,8 +105,18 @@ final class TikTokBrowserCapture {
             }
             if (snapshot.isEmpty()) {
                 validating.set(false);
+                MAIN.post(() -> {
+                    if (!finished.get() && !activity.isFinishing()) {
+                        callback.onProgress(1, 3, "الطريقة 1 من 3: تحليل صفحة TikTok في المتصفح المخفي");
+                    }
+                });
                 return;
             }
+            MAIN.post(() -> {
+                if (!finished.get() && !activity.isFinishing()) {
+                    callback.onProgress(1, 3, "الطريقة 1 من 3: فحص مسارات الوسائط المخفية");
+                }
+            });
             new Thread(() -> {
                 final LinkedHashMap<String, Map<String, String>> newlyVerified = new LinkedHashMap<>();
                 for (Map.Entry<String, Map<String, String>> entry : snapshot) {
