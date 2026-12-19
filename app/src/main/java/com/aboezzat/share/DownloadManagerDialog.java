@@ -392,6 +392,23 @@ final class DownloadManagerDialog {
                 Toast.makeText(activity, "جارٍ إلغاء التنزيل…", Toast.LENGTH_SHORT).show();
                 render();
             });
+        } else if ("failed".equals(status)) {
+            Button removeFailed = new Button(activity);
+            removeFailed.setText("إزالة التنزيل الفاشل من السجل");
+            removeFailed.setAllCaps(false);
+            removeFailed.setTextSize(12);
+            removeFailed.setTextColor(Color.WHITE);
+            removeFailed.setMinHeight(0);
+            removeFailed.setMinimumHeight(0);
+            removeFailed.setPadding(dp(12), 0, dp(12), 0);
+            removeFailed.setBackground(rounded(Color.rgb(139, 48, 58), dp(10), Color.rgb(194, 82, 92)));
+            LinearLayout.LayoutParams removeParams = params(-1, dp(42));
+            removeParams.topMargin = dp(9);
+            card.addView(removeFailed, removeParams);
+            removeFailed.setOnClickListener(v -> {
+                remove(item, false);
+                Toast.makeText(activity, "تمت إزالة التنزيل الفاشل من السجل", Toast.LENGTH_SHORT).show();
+            });
         }
 
         TextView date = text(formatDate(item.optLong("created", item.optLong("id", 0))),
@@ -421,16 +438,41 @@ final class DownloadManagerDialog {
             options.add("عرض التفاصيل");
             options.add("إزالة من القائمة");
         }
-        new AlertDialog.Builder(activity, R.style.ModernDialogTheme).setTitle(item.optString("title", "التنزيل"))
-                .setItems(options.toArray(new String[0]), (d, which) -> {
-                    String choice = options.get(which);
-                    if ("فتح الملف".equals(choice)) openFile(item);
-                    else if ("مشاركة الملف".equals(choice)) shareFile(item);
-                    else if ("حذف الملف من الجهاز والقائمة".equals(choice)) remove(item, true);
-                    else if ("إزالة من القائمة".equals(choice)) remove(item, false);
-                    else if ("إعادة المحاولة".equals(choice)) retry(item);
-                    else showDetails(item);
-                }).setNegativeButton("إلغاء", null).show();
+        LinearLayout menuBox = new LinearLayout(activity);
+        menuBox.setOrientation(LinearLayout.VERTICAL);
+        menuBox.setPadding(dp(18), dp(16), dp(18), dp(10));
+        menuBox.setBackground(rounded(BG, dp(18), Color.rgb(55, 75, 103)));
+        TextView menuTitle = text(item.optString("title", "التنزيل"), 17, Color.WHITE, true);
+        menuTitle.setPadding(dp(4), dp(4), dp(4), dp(12));
+        menuBox.addView(menuTitle, params(-1, -2));
+        AlertDialog actionsDialog = new AlertDialog.Builder(activity, R.style.ModernDialogTheme)
+                .setView(menuBox).setNegativeButton("إغلاق", null).create();
+        for (String choice : options) {
+            TextView action = text(choice, 14, Color.WHITE, true);
+            action.setGravity(Gravity.CENTER_VERTICAL);
+            action.setPadding(dp(14), dp(13), dp(14), dp(13));
+            action.setBackground(rounded(CARD, dp(11), Color.rgb(65, 85, 112)));
+            LinearLayout.LayoutParams actionParams = params(-1, -2);
+            actionParams.bottomMargin = dp(8);
+            menuBox.addView(action, actionParams);
+            action.setOnClickListener(v -> {
+                actionsDialog.dismiss();
+                if ("فتح الملف".equals(choice)) openFile(item);
+                else if ("مشاركة الملف".equals(choice)) shareFile(item);
+                else if ("حذف الملف من الجهاز والقائمة".equals(choice)) remove(item, true);
+                else if ("إزالة من القائمة".equals(choice)) remove(item, false);
+                else if ("إعادة المحاولة".equals(choice)) retry(item);
+                else showDetails(item);
+            });
+        }
+        actionsDialog.show();
+        actionsDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Color.WHITE);
+        Window actionWindow = actionsDialog.getWindow();
+        if (actionWindow != null) {
+            actionWindow.setBackgroundDrawableResource(android.R.color.transparent);
+            actionWindow.setLayout(Math.min(dp(390), activity.getResources().getDisplayMetrics().widthPixels - dp(36)),
+                    WindowManager.LayoutParams.WRAP_CONTENT);
+        }
     }
 
     private void openFile(JSONObject item) {
@@ -513,8 +555,14 @@ final class DownloadManagerDialog {
                 + "\nالمرحلة: " + item.optString("stage", "—")
                 + "\nتاريخ الإضافة: " + formatDate(item.optLong("created", item.optLong("id", 0)))
                 + (item.optString("error", "").isEmpty() ? "" : "\nسبب الفشل: " + item.optString("error"));
-        new AlertDialog.Builder(activity, R.style.ModernDialogTheme).setTitle("تفاصيل التنزيل").setMessage(details)
-                .setPositiveButton("حسنًا", null).show();
+        TextView detailText = text(details, 13, Color.WHITE, false);
+        detailText.setPadding(dp(18), dp(16), dp(18), dp(16));
+        detailText.setBackground(rounded(BG, dp(14), Color.rgb(55, 75, 103)));
+        AlertDialog detailDialog = new AlertDialog.Builder(activity, R.style.ModernDialogTheme)
+                .setTitle("تفاصيل التنزيل").setView(detailText)
+                .setPositiveButton("حسنًا", null).create();
+        detailDialog.show();
+        detailDialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(Color.WHITE);
     }
 
     private void loadThumbnail(String url, ImageView target) {
