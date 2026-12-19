@@ -418,7 +418,7 @@ final class SocialMediaDownloadFlow {
                         showAudioQualityChooser(activity, referer, audioOptions);
                     }
                     @Override public void onError(String reason) {
-                        DownloadDiagnostics.recordExtraction(activity, null,
+                        DownloadDiagnostics.recordExtraction(activity, referer,
                                 "استخراج جودات MP3: " + reason);
                         Toast.makeText(activity, reason, Toast.LENGTH_LONG).show();
                     }
