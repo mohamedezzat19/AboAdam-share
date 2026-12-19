@@ -261,6 +261,7 @@ final class BrowserFileDownloader {
                 String sourcePage = failedItem == null ? finalReferer
                         : failedItem.optString("source_url", finalReferer);
                 boolean tiktokPage = isTikTokPageUrl(sourcePage);
+                boolean youtubeRefresh = maybeRefreshYouTubeAfter403(activity, sourcePage, failureReason);
                 boolean hiddenTikTokFallback = tikTokMedia && tiktokPage
                         && failureReason.contains("403") && activity != null
                         && !activity.isFinishing();
@@ -269,10 +270,10 @@ final class BrowserFileDownloader {
                     // transition and only opens the quality chooser after validation.
                     activity.runOnUiThread(() ->
                             SocialMediaDownloadFlow.startTikTokBrowserCapture(activity, sourcePage));
-                } else if (activity != null && !tikTokMedia) {
+                } else if (activity != null && !tikTokMedia && !youtubeRefresh) {
                     activity.runOnUiThread(() -> DownloadDiagnostics.showLatest(activity));
                 }
-                if (activity != null && !hiddenTikTokFallback) {
+                if (activity != null && !hiddenTikTokFallback && !youtubeRefresh) {
                     String message = error.getMessage() == null ? "فشل التنزيل" : error.getMessage();
                     activity.runOnUiThread(() ->
                             Toast.makeText(activity, "لم يكتمل التنزيل: " + message, Toast.LENGTH_LONG).show());
@@ -622,7 +623,7 @@ final class BrowserFileDownloader {
                 boolean refreshYouTube = maybeRefreshYouTubeAfter403(activity, sourcePage, message);
                 if (activity != null && !refreshYouTube)
                     activity.runOnUiThread(() -> DownloadDiagnostics.showLatest(activity));
-                if (activity != null && !maybeRefreshYouTubeAfter403(activity, pageReferer, message))
+                if (activity != null && !refreshYouTube)
                     activity.runOnUiThread(() ->
                         Toast.makeText(activity, "تعذر إنشاء فيديو بصوت وصورة: " + message, Toast.LENGTH_LONG).show());
             } finally {
