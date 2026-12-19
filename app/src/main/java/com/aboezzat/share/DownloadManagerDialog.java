@@ -364,6 +364,7 @@ final class DownloadManagerDialog {
         String progressLine;
         if (total > 0) {
             progressLine = formatSize(received) + " من " + formatSize(total)
+                    + "  •  باقي " + formatSize(Math.max(0L, total - received))
                     + (progressValue >= 0 ? "  •  " + progressValue + "%" : "");
         } else {
             progressLine = "تم استلام " + formatSize(received)
