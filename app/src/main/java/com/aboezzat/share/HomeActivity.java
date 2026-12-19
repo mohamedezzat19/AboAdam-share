@@ -636,6 +636,10 @@ public final class HomeActivity extends Activity {
     private void startReceiver() {
         SharedPreferences prefs = getSharedPreferences("transfer_service_state", MODE_PRIVATE);
         if (prefs.getBoolean("running", false)) {
+            if (TransferForegroundService.isTransferActive(this)) {
+                toast("لا يمكن إيقاف بوابة الاستقبال أثناء نقل الملفات. ستتوقف تلقائيًا بعد اكتمال النقل.");
+                return;
+            }
             TransferForegroundService.stop(this);
             setConnection("جارٍ إيقاف الاستقبال…", false);
             return;
