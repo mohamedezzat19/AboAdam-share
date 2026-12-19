@@ -673,8 +673,23 @@ final class SocialMediaDownloadFlow {
                 if (qualities != null) for (YoutubeDirectExtractor.QualityOption q : qualities)
                     if (q != null && q.videoUrl != null && !q.videoUrl.trim().isEmpty())
                         options.add(new Option(q.quality, q.videoUrl, q.audioUrl, q.title));
-                addPendingOptions(pageUrl, options);
-                tryInstagramFastFallback(activity, pageUrl, loading);
+                WORKER.execute(() -> {
+                    ArrayList<Option> verified = new ArrayList<>();
+                    for (Option option : options) {
+                        Map<String, String> headers = new LinkedHashMap<>();
+                        headers.put("Referer", pageUrl);
+                        if (MediaStreamVerifier.isPlayableMedia(option.video, headers)) verified.add(option);
+                        else DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                                "استُبعد خيار NewPipe لأنه ليس ملف فيديو/قائمة تشغيل صالحة: " + option.label);
+                    }
+                    MAIN.post(() -> {
+                        if (activity.isFinishing() || !loading.isShowing()) return;
+                        addPendingOptions(pageUrl, verified);
+                        DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                                "تحقق NewPipe من " + verified.size() + " خيار صالح من أصل " + options.size() + ".");
+                        tryInstagramFastFallback(activity, pageUrl, loading);
+                    });
+                });
             }
             @Override public void onError(String reason) {
                 if (!newPipeDone.compareAndSet(false, true)) return;
@@ -706,21 +721,30 @@ final class SocialMediaDownloadFlow {
                 if (activity.isFinishing() || !loading.isShowing()) return;
                 WORKER.execute(() -> {
                     ArrayList<Option> options = new ArrayList<>();
-                    List<HlsVariantExtractor.Variant> variants =
-                            HlsVariantExtractor.extract(videoUrl, null);
-                    if (!variants.isEmpty()) {
-                        for (int i = variants.size() - 1; i >= 0; i--) {
-                            HlsVariantExtractor.Variant v = variants.get(i);
-                            options.add(new Option(v.label, v.url, v.audioUrl, "Instagram"));
+                    Map<String, String> headers = new LinkedHashMap<>();
+                    headers.put("Referer", pageUrl);
+                    if (MediaStreamVerifier.isPlayableMedia(videoUrl, headers)) {
+                        List<HlsVariantExtractor.Variant> variants =
+                                HlsVariantExtractor.extract(videoUrl, headers);
+                        if (!variants.isEmpty()) {
+                            for (int i = variants.size() - 1; i >= 0; i--) {
+                                HlsVariantExtractor.Variant v = variants.get(i);
+                                if (MediaStreamVerifier.isPlayableMedia(v.url, headers)) {
+                                    options.add(new Option(v.label, v.url, v.audioUrl, "Instagram", headers));
+                                }
+                            }
+                        } else {
+                            options.add(new Option("جودة المصدر الأصلية", videoUrl, audioUrl, "Instagram", headers));
                         }
-                    } else if (videoUrl != null && !videoUrl.trim().isEmpty()) {
-                        options.add(new Option("جودة المصدر الأصلية", videoUrl, audioUrl, "Instagram"));
+                    } else {
+                        DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                                "أعاد FastMediaExtractor رابطاً غير صالح كوسائط قابلة للتشغيل؛ تم رفضه قبل عرضه.");
                     }
                     MAIN.post(() -> {
                         if (activity.isFinishing() || !loading.isShowing()) return;
                         addPendingOptions(pageUrl, options);
                         DownloadDiagnostics.recordExtraction(activity, pageUrl,
-                                "اكتملت الطريقة 3 (FastMediaExtractor)؛ عدد النتائج الجديدة: " + options.size() + ".");
+                                "اكتملت الطريقة 3 (FastMediaExtractor)؛ عدد النتائج التي اجتازت فحص الوسائط: " + options.size() + ".");
                         finishPendingOptions(activity, pageUrl, loading, "Instagram");
                     });
                 });
