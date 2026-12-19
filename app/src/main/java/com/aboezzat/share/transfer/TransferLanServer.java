@@ -21,6 +21,7 @@ import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.ServerSocket;
+import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.URI;
 import java.net.URLDecoder;
@@ -82,8 +83,12 @@ public final class TransferLanServer implements AutoCloseable {
         String localIp = findPrivateWifiIpv4();
         if (localIp == null) throw new IOException("اتصل بشبكة Wi‑Fi محلية أولاً");
         byte[] secret = TransferCrypto.newPairingSecret();
-        ServerSocket socket = new ServerSocket(0, 8, InetAddress.getByName(localIp));
-        socket.setReuseAddress(false);
+        // Listen on every local interface. The advertised host remains the selected
+        // Wi-Fi IPv4 address, but binding only to that address can leave the receiver
+        // unreachable after Android switches between Wi-Fi/hotspot interfaces.
+        ServerSocket socket = new ServerSocket();
+        socket.setReuseAddress(true);
+        socket.bind(new InetSocketAddress(0), 16);
         this.pairingSecret = secret;
         this.host = localIp;
         this.port = socket.getLocalPort();
