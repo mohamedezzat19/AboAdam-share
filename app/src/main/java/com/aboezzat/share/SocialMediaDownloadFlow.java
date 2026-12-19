@@ -111,8 +111,9 @@ final class SocialMediaDownloadFlow {
                     if (activity.isFinishing()) return;
                     loading.dismiss();
                     ArrayList<Option> options = new ArrayList<>();
+                    Map<String, String> youtubeHeaders = youtubeMediaHeaders();
                     for (YoutubeDirectExtractor.QualityOption q : qualities) {
-                        options.add(new Option(q.quality, q.videoUrl, q.audioUrl, q.title));
+                        options.add(new Option(q.quality, q.videoUrl, q.audioUrl, q.title, youtubeHeaders));
                     }
                     showChooser(activity, pageUrl, options, "YouTube");
                 }
@@ -636,6 +637,17 @@ final class SocialMediaDownloadFlow {
         }
     }
 
+    private static Map<String, String> youtubeMediaHeaders() {
+        LinkedHashMap<String, String> headers = new LinkedHashMap<>();
+        String agent = YoutubeDirectExtractor.getStreamUserAgent();
+        if (agent != null && !agent.trim().isEmpty()) headers.put("user-agent", agent.trim());
+        headers.put("referer", "https://www.youtube.com/");
+        headers.put("origin", "https://www.youtube.com");
+        headers.put("accept", "*/*");
+        headers.put("accept-language", "en-US,en;q=0.9");
+        return headers;
+    }
+
     private static void showAudioQualityChooser(Activity activity, String referer,
             List<YoutubeDirectExtractor.QualityOption> audioOptions) {
         if (audioOptions == null || audioOptions.isEmpty()) {
@@ -647,7 +659,8 @@ final class SocialMediaDownloadFlow {
         for (int i = 0; i < audioOptions.size(); i++) labels[i] = "MP3  •  " + audioOptions.get(i).quality;
         new AlertDialog.Builder(activity).setTitle("اختر جودة الصوت")
                 .setItems(labels, (d, index) -> BrowserFileDownloader.startMp3(activity,
-                        audioOptions.get(index).videoUrl, referer, audioOptions.get(index).title))
+                        audioOptions.get(index).videoUrl, referer, audioOptions.get(index).title,
+                        youtubeMediaHeaders()))
                 .setNegativeButton("إغلاق", null).show();
     }
 
@@ -658,7 +671,8 @@ final class SocialMediaDownloadFlow {
         if (adaptive) {
             BrowserFileDownloader.startAdaptiveVideo(activity, option.video, referer, option.title);
         } else if (option.audio != null && !option.audio.trim().isEmpty()) {
-            BrowserFileDownloader.startMux(activity, option.video, option.audio, referer, option.title);
+            BrowserFileDownloader.startMux(activity, option.video, option.audio, referer, option.title,
+                    null, option.headers);
         } else {
             BrowserFileDownloader.start(activity, option.video, "video", "video/mp4",
                     referer, option.title, null, option.headers);
