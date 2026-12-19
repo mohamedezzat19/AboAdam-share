@@ -334,8 +334,7 @@ final class SocialMediaDownloadFlow {
     private static void tryUniversalExtractorFallback(Activity activity, String pageUrl,
                                                        AlertDialog loading, int attempt) {
         if (activity.isFinishing() || !loading.isShowing()) return;
-        updateExtractionAttempt(loading, attempt, 3,
-                attempt == 2 ? "الطريقة 2: مستخرج المنصة" : "الطريقة 3: المستخرج العام");
+        updateExtractionAttempt(loading, 2, 3, "الطريقة 2: مستخرج المنصة");
         boolean youtube = false;
         try {
             String host = Uri.parse(pageUrl).getHost();
@@ -350,8 +349,7 @@ final class SocialMediaDownloadFlow {
             if (!done.compareAndSet(false, true) || activity.isFinishing() || !loading.isShowing()) return;
             DownloadDiagnostics.recordExtraction(activity, pageUrl,
                     "انتهت مهلة الطريقة " + attempt + "؛ الانتقال إلى المستخرج العام.");
-            if (attempt == 2) tryUniversalExtractorFallback(activity, pageUrl, loading, 3);
-            else tryUniversalFastFallback(activity, pageUrl, loading);
+            tryUniversalFastFallback(activity, pageUrl, loading);
         };
         MAIN.postDelayed(timeout, 25000L);
         YoutubeDirectExtractor.QualityCallback callback = new YoutubeDirectExtractor.QualityCallback() {
@@ -364,22 +362,19 @@ final class SocialMediaDownloadFlow {
                     if (q != null && q.videoUrl != null && !q.videoUrl.trim().isEmpty())
                         options.add(new Option(q.quality, q.videoUrl, q.audioUrl, q.title));
                 addPendingOptions(pageUrl, options);
-                if (attempt == 2) tryUniversalFastFallback(activity, pageUrl, loading);
-                else finishPendingOptions(activity, pageUrl, loading, useYoutube ? "YouTube" : "NewPipe");
+                tryUniversalFastFallback(activity, pageUrl, loading);
             }
             @Override public void onError(String reason) {
                 if (!done.compareAndSet(false, true)) return;
                 MAIN.removeCallbacks(timeout);
                 DownloadDiagnostics.recordExtraction(activity, pageUrl,
                         "فشلت الطريقة " + attempt + ": " + reason);
-                if (attempt == 2) tryUniversalExtractorFallback(activity, pageUrl, loading, 3);
-                else tryUniversalFastFallback(activity, pageUrl, loading);
+                tryUniversalFastFallback(activity, pageUrl, loading);
             }
         };
         if (useYoutube) YoutubeDirectExtractor.extractAvailableQualities(pageUrl, callback);
         else if (NewPipeDirectExtractor.supportsUrl(pageUrl))
             NewPipeDirectExtractor.extractAvailableQualities(pageUrl, false, callback);
-        else if (attempt == 2) tryUniversalExtractorFallback(activity, pageUrl, loading, 3);
         else tryUniversalFastFallback(activity, pageUrl, loading);
     }
 
