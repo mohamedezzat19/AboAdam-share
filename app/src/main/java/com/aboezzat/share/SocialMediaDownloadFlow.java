@@ -323,41 +323,123 @@ final class SocialMediaDownloadFlow {
     // then pass the exact headers to the downloader.
     static void startTikTokBrowserCapture(Activity activity, String pageUrl) {
         if (activity == null || activity.isFinishing() || pageUrl == null || pageUrl.trim().isEmpty()) return;
-        TikTokBrowserCapture.show(activity, pageUrl, (videoUrls, headersList) -> {
-            if (activity.isFinishing() || videoUrls == null || videoUrls.isEmpty()) return;
-            WORKER.execute(() -> {
-                ArrayList<Option> captured = new ArrayList<>();
-                for (int i = 0; i < videoUrls.size(); i++) {
-                    String videoUrl = videoUrls.get(i);
-                    Map<String, String> headers = headersList != null && i < headersList.size()
-                            ? headersList.get(i) : null;
-                    if (videoUrl == null || videoUrl.trim().isEmpty()) continue;
-                    List<HlsVariantExtractor.Variant> variants =
-                            HlsVariantExtractor.extract(videoUrl, headers);
-                    if (!variants.isEmpty()) {
-                        // Present every real master-playlist rendition from lower to higher quality.
-                        for (int v = variants.size() - 1; v >= 0; v--) {
-                            HlsVariantExtractor.Variant variant = variants.get(v);
-                            captured.add(new Option(variant.label, variant.url,
-                                    variant.audioUrl, "TikTok", headers));
+        final AlertDialog loading = showExtractionLoading(activity);
+        TikTokBrowserCapture.show(activity, pageUrl, new TikTokBrowserCapture.Callback() {
+            @Override public void onProgress(int attempt, int total, String label) {
+                // Intermediate failures stay in diagnostics; only the current stage is shown.
+            }
+            @Override public void onCaptured(List<String> videoUrls, List<Map<String, String>> headersList) {
+                if (activity.isFinishing() || videoUrls == null || videoUrls.isEmpty()) return;
+                WORKER.execute(() -> {
+                    ArrayList<Option> captured = new ArrayList<>();
+                    for (int i = 0; i < videoUrls.size(); i++) {
+                        String videoUrl = videoUrls.get(i);
+                        Map<String, String> headers = headersList != null && i < headersList.size()
+                                ? headersList.get(i) : null;
+                        if (videoUrl == null || videoUrl.trim().isEmpty()) continue;
+                        List<HlsVariantExtractor.Variant> variants =
+                                HlsVariantExtractor.extract(videoUrl, headers);
+                        if (!variants.isEmpty()) {
+                            for (int v = variants.size() - 1; v >= 0; v--) {
+                                HlsVariantExtractor.Variant variant = variants.get(v);
+                                captured.add(new Option(variant.label, variant.url,
+                                        variant.audioUrl, "TikTok", headers));
+                            }
+                        } else {
+                            captured.add(new Option(inferCapturedQuality(videoUrl, i, videoUrls.size()),
+                                    videoUrl, null, "TikTok", headers));
                         }
-                    } else {
-                        captured.add(new Option(inferCapturedQuality(videoUrl, i, videoUrls.size()),
-                                videoUrl, null, "TikTok", headers));
                     }
-                }
-                LinkedHashMap<String, Option> unique = new LinkedHashMap<>();
-                for (Option option : captured) unique.put(option.video, option);
-                ArrayList<Option> finalOptions = new ArrayList<>(unique.values());
+                    LinkedHashMap<String, Option> unique = new LinkedHashMap<>();
+                    for (Option option : captured) unique.put(option.video, option);
+                    ArrayList<Option> finalOptions = new ArrayList<>(unique.values());
+                    MAIN.post(() -> {
+                        if (activity.isFinishing()) return;
+                        loading.dismiss();
+                        if (finalOptions.isEmpty()) {
+                            showFailure(activity, pageUrl, "لم يعثر الالتقاط المخفي على جودة فيديو قابلة للتنزيل");
+                        } else {
+                            showChooser(activity, pageUrl, finalOptions, "TikTok");
+                        }
+                    });
+                });
+            }
+            @Override public void onFailed(String hiddenError) {
+                if (activity.isFinishing()) return;
+                DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                        "فشلت الطريقة 1 (المتصفح المخفي): " + hiddenError);
                 MAIN.post(() -> {
-                    if (activity.isFinishing()) return;
-                    if (finalOptions.isEmpty()) {
-                        showFailure(activity, pageUrl, "لم يعثر الالتقاط المخفي على جودة فيديو قابلة للتنزيل");
-                    } else {
-                        showChooser(activity, pageUrl, finalOptions, "TikTok");
+                    if (!activity.isFinishing() && loading.isShowing()) {
+                        // Silent fallback: keep the same progress surface, no browser launch or error toast.
+                        Toast.makeText(activity, "جارٍ تجربة طريقة الاستخراج التالية", Toast.LENGTH_SHORT).show();
                     }
                 });
-            });
+                tryTikTokNewPipeFallback(activity, pageUrl, loading);
+            }
+        });
+    }
+
+    private static void tryTikTokNewPipeFallback(Activity activity, String pageUrl, AlertDialog loading) {
+        YoutubeDirectExtractor.initialize();
+        if (!NewPipeDirectExtractor.supportsUrl(pageUrl)) {
+            tryTikTokFastFallback(activity, pageUrl, loading);
+            return;
+        }
+        NewPipeDirectExtractor.extractAvailableQualities(pageUrl, false,
+                new YoutubeDirectExtractor.QualityCallback() {
+            @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> qualities) {
+                if (activity.isFinishing() || !loading.isShowing()) return;
+                ArrayList<Option> options = new ArrayList<>();
+                for (YoutubeDirectExtractor.QualityOption q : qualities)
+                    options.add(new Option(q.quality, q.videoUrl, q.audioUrl, q.title));
+                loading.dismiss();
+                if (options.isEmpty()) tryTikTokFastFallback(activity, pageUrl, loading);
+                else showChooser(activity, pageUrl, options, "TikTok • NewPipe");
+            }
+            @Override public void onError(String reason) {
+                DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                        "فشلت الطريقة 2 (NewPipe): " + reason);
+                tryTikTokFastFallback(activity, pageUrl, loading);
+            }
+        });
+    }
+
+    private static void tryTikTokFastFallback(Activity activity, String pageUrl, AlertDialog loading) {
+        if (activity.isFinishing() || !loading.isShowing()) return;
+        DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                "جارٍ تنفيذ الطريقة 3 (FastMediaExtractor) بعد تعذر الطريقتين السابقتين.");
+        FastMediaExtractor.extractDirectMedia(pageUrl, new FastMediaExtractor.ExtractorCallback() {
+            @Override public void onSuccess(String videoUrl, String audioUrl, String platform) {
+                if (activity.isFinishing() || !loading.isShowing()) return;
+                WORKER.execute(() -> {
+                    ArrayList<Option> options = new ArrayList<>();
+                    List<HlsVariantExtractor.Variant> variants =
+                            HlsVariantExtractor.extract(videoUrl, null);
+                    if (!variants.isEmpty()) {
+                        for (int i = variants.size() - 1; i >= 0; i--) {
+                            HlsVariantExtractor.Variant v = variants.get(i);
+                            options.add(new Option(v.label, v.url, v.audioUrl, "TikTok"));
+                        }
+                    } else if (videoUrl != null && !videoUrl.trim().isEmpty()) {
+                        options.add(new Option("جودة المصدر الأصلية", videoUrl, audioUrl, "TikTok"));
+                    }
+                    MAIN.post(() -> {
+                        if (activity.isFinishing() || !loading.isShowing()) return;
+                        loading.dismiss();
+                        if (options.isEmpty()) showFailure(activity, pageUrl,
+                                "فشلت طرق الاستخراج الثلاث؛ راجع تقرير التشخيص لمعرفة السبب.");
+                        else showChooser(activity, pageUrl, options, "TikTok");
+                    });
+                });
+            }
+            @Override public void onError(String reason) {
+                DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                        "فشلت الطريقة 3 (FastMediaExtractor): " + reason);
+                if (activity.isFinishing() || !loading.isShowing()) return;
+                loading.dismiss();
+                showFailure(activity, pageUrl,
+                        "تعذر استخراج الفيديو بعد تجربة الطرق الثلاث. تم حفظ تفاصيل المحاولات في التقارير.");
+            }
         });
     }
 
