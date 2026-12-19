@@ -131,7 +131,7 @@ final class SocialMediaDownloadFlow {
         return;
     }
 
-    // Modern extraction overlay with an elapsed-time counter.
+    // Extraction overlay with live phase, attempt counter and active extractor.
     private static AlertDialog showExtractionLoading(Activity activity) {
         final int bg = Color.rgb(17, 24, 39);
         final int panel = Color.rgb(28, 39, 58);
@@ -367,54 +367,94 @@ final class SocialMediaDownloadFlow {
     private static void tryUniversalExtractorFallback(Activity activity, String pageUrl,
                                                        AlertDialog loading, int attempt) {
         if (activity.isFinishing() || !loading.isShowing()) return;
-        boolean youtube = false;
-        try {
-            String host = Uri.parse(pageUrl).getHost();
-            youtube = host != null && (host.equalsIgnoreCase("youtu.be")
-                    || host.equalsIgnoreCase("youtube.com") || host.toLowerCase(Locale.ROOT).endsWith(".youtube.com")
-                    || host.equalsIgnoreCase("youtube-nocookie.com"));
-        } catch (Exception ignored) { }
-        updateExtractionAttempt(loading, 2, 3,
-                youtube ? "الطريقة 2: YouTubeDirectExtractor" : "الطريقة 2: NewPipe");
+        boolean youtube = isYoutubeUrl(pageUrl);
+        updateExtractionAttempt(loading, 2, youtube ? 4 : 3, "الطريقة 2: NewPipe");
         YoutubeDirectExtractor.initialize();
-        final boolean useYoutube = youtube;
         final java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean(false);
-        final Runnable timeout = () -> {
-            if (!done.compareAndSet(false, true) || activity.isFinishing() || !loading.isShowing()) return;
-            DownloadDiagnostics.recordExtraction(activity, pageUrl,
-                    "انتهت مهلة الطريقة " + attempt + "؛ الانتقال إلى المستخرج العام.");
-            tryUniversalFastFallback(activity, pageUrl, loading);
+        final Runnable next = () -> {
+            if (activity.isFinishing() || !loading.isShowing()) return;
+            if (youtube) tryUniversalYoutubeFallback(activity, pageUrl, loading);
+            else tryUniversalFastFallback(activity, pageUrl, loading, 3, 3);
         };
+        final Runnable timeout = () -> {
+            if (!done.compareAndSet(false, true)) return;
+            DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                    "انتهت مهلة الطريقة 2 (NewPipe)؛ الانتقال للمستخرج التالي.");
+            next.run();
+        };
+        if (!NewPipeDirectExtractor.supportsUrl(pageUrl)) {
+            done.set(true);
+            next.run();
+            return;
+        }
         MAIN.postDelayed(timeout, 25000L);
-        YoutubeDirectExtractor.QualityCallback callback = new YoutubeDirectExtractor.QualityCallback() {
+        NewPipeDirectExtractor.extractAvailableQualities(pageUrl, false,
+                new YoutubeDirectExtractor.QualityCallback() {
             @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> qualities) {
                 if (!done.compareAndSet(false, true)) return;
                 MAIN.removeCallbacks(timeout);
-                if (activity.isFinishing() || !loading.isShowing()) return;
-                ArrayList<Option> options = new ArrayList<>();
-                if (qualities != null) for (YoutubeDirectExtractor.QualityOption q : qualities)
-                    if (q != null && q.videoUrl != null && !q.videoUrl.trim().isEmpty())
-                        options.add(new Option(q.quality, q.videoUrl, q.audioUrl, q.title));
-                addPendingOptions(pageUrl, options);
-                tryUniversalFastFallback(activity, pageUrl, loading);
+                if (qualities != null) {
+                    ArrayList<Option> options = new ArrayList<>();
+                    for (YoutubeDirectExtractor.QualityOption q : qualities)
+                        if (q != null && q.videoUrl != null && !q.videoUrl.trim().isEmpty())
+                            options.add(new Option(q.quality, q.videoUrl, q.audioUrl, q.title));
+                    addPendingOptions(pageUrl, options);
+                }
+                MAIN.post(next);
             }
             @Override public void onError(String reason) {
                 if (!done.compareAndSet(false, true)) return;
                 MAIN.removeCallbacks(timeout);
                 DownloadDiagnostics.recordExtraction(activity, pageUrl,
-                        "فشلت الطريقة " + attempt + ": " + reason);
-                tryUniversalFastFallback(activity, pageUrl, loading);
+                        "فشلت الطريقة 2 (NewPipe): " + reason);
+                MAIN.post(next);
             }
+        });
+    }
+
+    private static void tryUniversalYoutubeFallback(Activity activity, String pageUrl, AlertDialog loading) {
+        if (activity.isFinishing() || !loading.isShowing()) return;
+        updateExtractionAttempt(loading, 3, 4, "الطريقة 3: YouTube Direct Extractor");
+        final java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean(false);
+        final Runnable timeout = () -> {
+            if (!done.compareAndSet(false, true)) return;
+            DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                    "انتهت مهلة الطريقة 3 (YouTube Direct Extractor)؛ الانتقال إلى FastMediaExtractor.");
+            tryUniversalFastFallback(activity, pageUrl, loading, 4, 4);
         };
-        if (useYoutube) YoutubeDirectExtractor.extractAvailableQualities(pageUrl, callback);
-        else if (NewPipeDirectExtractor.supportsUrl(pageUrl))
-            NewPipeDirectExtractor.extractAvailableQualities(pageUrl, false, callback);
-        else tryUniversalFastFallback(activity, pageUrl, loading);
+        MAIN.postDelayed(timeout, 25000L);
+        YoutubeDirectExtractor.extractAvailableQualities(pageUrl,
+                new YoutubeDirectExtractor.QualityCallback() {
+            @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> qualities) {
+                if (!done.compareAndSet(false, true)) return;
+                MAIN.removeCallbacks(timeout);
+                if (qualities != null) {
+                    ArrayList<Option> options = new ArrayList<>();
+                    for (YoutubeDirectExtractor.QualityOption q : qualities)
+                        if (q != null && q.videoUrl != null && !q.videoUrl.trim().isEmpty())
+                            options.add(new Option(q.quality, q.videoUrl, q.audioUrl, q.title));
+                    addPendingOptions(pageUrl, options);
+                }
+                MAIN.post(() -> tryUniversalFastFallback(activity, pageUrl, loading, 4, 4));
+            }
+            @Override public void onError(String reason) {
+                if (!done.compareAndSet(false, true)) return;
+                MAIN.removeCallbacks(timeout);
+                DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                        "فشلت الطريقة 3 (YouTube Direct Extractor): " + reason);
+                MAIN.post(() -> tryUniversalFastFallback(activity, pageUrl, loading, 4, 4));
+            }
+        });
     }
 
     private static void tryUniversalFastFallback(Activity activity, String pageUrl, AlertDialog loading) {
+        tryUniversalFastFallback(activity, pageUrl, loading, 3, 3);
+    }
+
+    private static void tryUniversalFastFallback(Activity activity, String pageUrl,
+                                                  AlertDialog loading, int attempt, int total) {
         if (activity.isFinishing() || !loading.isShowing()) return;
-        updateExtractionAttempt(loading, 3, 3, "الطريقة 3: FastMediaExtractor");
+        updateExtractionAttempt(loading, attempt, total, "الطريقة " + attempt + ": FastMediaExtractor");
         FastMediaExtractor.extractDirectMedia(pageUrl, new FastMediaExtractor.ExtractorCallback() {
             @Override public void onSuccess(String videoUrl, String audioUrl, String platform) {
                 if (activity.isFinishing() || !loading.isShowing()) return;
@@ -435,7 +475,7 @@ final class SocialMediaDownloadFlow {
             }
             @Override public void onError(String reason) {
                 DownloadDiagnostics.recordExtraction(activity, pageUrl,
-                        "فشلت الطريقة 3 (FastMediaExtractor): " + reason);
+                        "فشلت الطريقة " + attempt + " (FastMediaExtractor): " + reason);
                 if (activity.isFinishing() || !loading.isShowing()) return;
                 finishPendingOptions(activity, pageUrl, loading, "وسائط");
             }
@@ -871,7 +911,8 @@ final class SocialMediaDownloadFlow {
     private static void startAudioExtraction(Activity activity, String referer, List<Option> videoOptions) {
         if (activity == null || activity.isFinishing()) return;
         final AlertDialog loading = showExtractionLoading(activity);
-        updateExtractionAttempt(loading, 1, 3, "الطريقة 1: الصوت الملتقط من جلسة المتصفح");
+        updateExtractionAttempt(loading, 1, isYoutubeUrl(referer) ? 4 : 3,
+                "الطريقة 1: الصوت الملتقط من جلسة المتصفح");
         final ArrayList<YoutubeDirectExtractor.QualityOption> found = new ArrayList<>();
         final java.util.HashSet<String> seen = new java.util.HashSet<>();
         if (videoOptions != null) for (Option option : videoOptions) {
@@ -887,7 +928,8 @@ final class SocialMediaDownloadFlow {
     private static void extractAudioWithNewPipe(Activity activity, String referer, AlertDialog loading,
             ArrayList<YoutubeDirectExtractor.QualityOption> found, java.util.Set<String> seen, Runnable next) {
         if (!NewPipeDirectExtractor.supportsUrl(referer)) { next.run(); return; }
-        updateExtractionAttempt(loading, 2, 3, "الطريقة 2: NewPipe Audio Extractor");
+        updateExtractionAttempt(loading, 2, isYoutubeUrl(referer) ? 4 : 3,
+                "الطريقة 2: NewPipe Audio Extractor");
         final java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean(false);
         final Runnable timeout = () -> {
             if (done.compareAndSet(false, true)) next.run();
@@ -916,7 +958,7 @@ final class SocialMediaDownloadFlow {
     private static void extractAudioWithYoutube(Activity activity, String referer, AlertDialog loading,
             ArrayList<YoutubeDirectExtractor.QualityOption> found, java.util.Set<String> seen, Runnable next) {
         if (!isYoutubeUrl(referer)) { next.run(); return; }
-        updateExtractionAttempt(loading, 2, 3, "الطريقة 2: YouTube Direct Audio Extractor");
+        updateExtractionAttempt(loading, 3, 4, "الطريقة 3: YouTube Direct Audio Extractor");
         final java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean(false);
         final Runnable timeout = () -> {
             if (done.compareAndSet(false, true)) next.run();
@@ -946,7 +988,8 @@ final class SocialMediaDownloadFlow {
     private static void extractAudioWithFastMedia(Activity activity, String referer, AlertDialog loading,
             ArrayList<YoutubeDirectExtractor.QualityOption> found, java.util.Set<String> seen) {
         if (activity.isFinishing() || !loading.isShowing()) return;
-        updateExtractionAttempt(loading, 3, 3, "الطريقة 3: FastMediaExtractor Audio");
+        updateExtractionAttempt(loading, isYoutubeUrl(referer) ? 4 : 3,
+                isYoutubeUrl(referer) ? 4 : 3, "FastMediaExtractor Audio");
         FastMediaExtractor.extractDirectMedia(referer, new FastMediaExtractor.ExtractorCallback() {
             @Override public void onSuccess(String videoUrl, String audioUrl, String platform) {
                 if (audioUrl != null && !audioUrl.trim().isEmpty() && seen.add(audioUrl))
