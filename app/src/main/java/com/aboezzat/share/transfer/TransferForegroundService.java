@@ -236,8 +236,8 @@ public final class TransferForegroundService extends Service {
             info.setServiceName("AboAdam-" + android.os.Build.MODEL.replaceAll("[^A-Za-z0-9_-]", ""));
             info.setServiceType("_aboadamshare._tcp.");
             info.setPort(port);
-            info.setAttribute("invite", invite.getBytes(StandardCharsets.UTF_8));
-            info.setAttribute("device", android.os.Build.MODEL.getBytes(StandardCharsets.UTF_8));
+            info.setAttribute("invite", invite);
+            info.setAttribute("device", android.os.Build.MODEL);
             registrationListener = new NsdManager.RegistrationListener() {
                 @Override public void onServiceRegistered(NsdServiceInfo serviceInfo) { }
                 @Override public void onRegistrationFailed(NsdServiceInfo serviceInfo, int errorCode) { }
