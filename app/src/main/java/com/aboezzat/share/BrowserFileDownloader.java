@@ -298,6 +298,7 @@ final class BrowserFileDownloader {
         final long id = System.currentTimeMillis();
         final String safeTitle = title == null || title.trim().isEmpty() ? "صوت" : title.trim();
         final String fileName = safeFileBase(safeTitle) + "_" + id + ".mp3";
+        final String pageReferer = referer == null ? "" : referer;
         JSONObject record = new JSONObject();
         try {
             record.put("id", id); record.put("title", safeTitle); record.put("file", fileName);
@@ -308,7 +309,6 @@ final class BrowserFileDownloader {
             saveItem(activity, record);
         } catch (Exception ignored) {}
         Toast.makeText(activity, "بدأ استخراج الصوت وتحويله إلى MP3", Toast.LENGTH_SHORT).show();
-        final String pageReferer = referer == null ? "" : referer;
         final String userAgent = WebSettings.getDefaultUserAgent(activity);
         AsyncTask.execute(() -> {
             File input = null, output = null;
