@@ -432,7 +432,7 @@ final class SocialMediaDownloadFlow {
         final AlertDialog loading = showExtractionLoading(activity);
         UniversalBrowserCapture.show(activity, pageUrl, new UniversalBrowserCapture.Callback() {
             @Override public void onProgress(int attempt, int total, String label) {
-                updateExtractionAttempt(loading, attempt, total, label);
+                updateExtractionAttempt(loading, attempt, isYoutubeUrl(pageUrl) ? 4 : total, label);
             }
             @Override public void onCaptured(List<String> videoUrls, List<Map<String, String>> headersList,
                                              List<String> audioUrls, List<Map<String, String>> audioHeadersList) {
