@@ -606,6 +606,7 @@ final class SocialMediaDownloadFlow {
                 if (host != null && (host.equalsIgnoreCase("instagram.com")
                         || host.toLowerCase(Locale.ROOT).endsWith(".instagram.com"))) {
                     resolvedPageUrl[0] = resolvedUrl;
+                    DownloadDiagnostics.setResolvedExtractionUrl(activity, pageUrl, resolvedUrl);
                     if (!resolvedUrl.equals(pageUrl)) {
                         DownloadDiagnostics.recordExtraction(activity, pageUrl,
                                 "تم حل رابط المشاركة المختصر إلى صفحة Instagram النهائية (" + host + ").");
