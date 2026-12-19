@@ -483,6 +483,7 @@ final class SocialMediaDownloadFlow {
     private static void tryInstagramFastFallback(Activity activity, String pageUrl, AlertDialog loading) {
         if (activity.isFinishing() || !loading.isShowing()) return;
         updateExtractionAttempt(loading, 3, 3, "الطريقة 3: FastMediaExtractor");
+        updateExtractionAttempt(loading, 3, 3, "الطريقة 3: FastMediaExtractor");
         DownloadDiagnostics.recordExtraction(activity, pageUrl,
                 "جارٍ تنفيذ الطريقة 3 (FastMediaExtractor) بعد تعذر الطريقتين السابقتين.");
         FastMediaExtractor.extractDirectMedia(pageUrl, new FastMediaExtractor.ExtractorCallback() {
@@ -525,7 +526,7 @@ final class SocialMediaDownloadFlow {
         final AlertDialog loading = showExtractionLoading(activity);
         TikTokBrowserCapture.show(activity, pageUrl, new TikTokBrowserCapture.Callback() {
             @Override public void onProgress(int attempt, int total, String label) {
-                // Intermediate failures stay in diagnostics; only the current stage is shown.
+                updateExtractionAttempt(loading, attempt, total, label);
             }
             @Override public void onCaptured(List<String> videoUrls, List<Map<String, String>> headersList) {
                 if (activity.isFinishing() || videoUrls == null || videoUrls.isEmpty()) return;
@@ -574,6 +575,7 @@ final class SocialMediaDownloadFlow {
     }
 
     private static void tryTikTokNewPipeFallback(Activity activity, String pageUrl, AlertDialog loading) {
+        updateExtractionAttempt(loading, 2, 3, "الطريقة 2: NewPipe");
         YoutubeDirectExtractor.initialize();
         if (!NewPipeDirectExtractor.supportsUrl(pageUrl)) {
             tryTikTokFastFallback(activity, pageUrl, loading);
@@ -615,6 +617,7 @@ final class SocialMediaDownloadFlow {
 
     private static void tryTikTokFastFallback(Activity activity, String pageUrl, AlertDialog loading) {
         if (activity.isFinishing() || !loading.isShowing()) return;
+        updateExtractionAttempt(loading, 3, 3, "الطريقة 3: FastMediaExtractor");
         DownloadDiagnostics.recordExtraction(activity, pageUrl,
                 "جارٍ تنفيذ الطريقة 3 (FastMediaExtractor) بعد تعذر الطريقتين السابقتين.");
         FastMediaExtractor.extractDirectMedia(pageUrl, new FastMediaExtractor.ExtractorCallback() {
