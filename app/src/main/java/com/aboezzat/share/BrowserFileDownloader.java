@@ -46,7 +46,7 @@ final class BrowserFileDownloader {
     private static final String KEY = "in_app_download_items";
     private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
             .connectTimeout(60, TimeUnit.SECONDS)
-            .readTimeout(90, TimeUnit.SECONDS)
+            .readTimeout(180, TimeUnit.SECONDS)
             .callTimeout(2, TimeUnit.HOURS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .followRedirects(true)
@@ -216,7 +216,7 @@ final class BrowserFileDownloader {
                     try (InputStream input = body.byteStream();
                          OutputStream output = app.getContentResolver().openOutputStream(destination, "w")) {
                         if (output == null) throw new java.io.IOException("تعذر فتح ملف التنزيل للكتابة");
-                        byte[] buffer = new byte[64 * 1024];
+                        byte[] buffer = new byte[256 * 1024];
                         int count;
                         long lastUpdate = 0L;
                         while ((count = input.read(buffer)) != -1) {
