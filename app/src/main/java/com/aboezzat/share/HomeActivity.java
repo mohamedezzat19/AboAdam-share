@@ -1161,8 +1161,57 @@ public final class HomeActivity extends Activity {
                         || entry.mime.toLowerCase(Locale.ROOT).contains(query)) filtered.add(entry);
             }
             int countToShow = Math.min(visibleCount[0], filtered.size());
-            boolean listMode = !grid[0] || groupByDate[0];
+            boolean listMode = !grid[0];
             if (!listMode) {
+                if (groupByDate[0]) {
+                    java.util.LinkedHashMap<String, ArrayList<MediaEntry>> byDay = new java.util.LinkedHashMap<>();
+                    for (int i = 0; i < countToShow; i++) {
+                        MediaEntry entry = filtered.get(i);
+                        String day = String.valueOf(android.text.format.DateFormat.format(
+                                "yyyy/MM/dd", entry.modified * 1000L));
+                        if (!byDay.containsKey(day)) byDay.put(day, new ArrayList<>());
+                        byDay.get(day).add(entry);
+                    }
+                    int widthDp = (int) (getResources().getDisplayMetrics().widthPixels
+                            / getResources().getDisplayMetrics().density);
+                    int columns = Math.max(2, Math.min(5, (widthDp - 40) / 92));
+                    for (java.util.Map.Entry<String, ArrayList<MediaEntry>> group : byDay.entrySet()) {
+                        TextView heading = text(group.getKey(), 13, CYAN, true);
+                        heading.setPadding(dp(8), dp(12), dp(8), dp(5));
+                        holder.addView(heading);
+                        GridLayout cells = new GridLayout(this);
+                        cells.setColumnCount(columns);
+                        cells.setUseDefaultMargins(false);
+                        int index = 0;
+                        for (MediaEntry entry : group.getValue()) {
+                            GridLayout.LayoutParams cellLp = new GridLayout.LayoutParams(
+                                    GridLayout.spec(index / columns), GridLayout.spec(index % columns, 1f));
+                            cellLp.width = 0; cellLp.height = -2;
+                            cellLp.setMargins(dp(3), dp(3), dp(3), dp(3));
+                            cells.addView(mediaEntryView(entry, chosen, count, false), cellLp);
+                            index++;
+                        }
+                        holder.addView(cells, new LinearLayout.LayoutParams(-1, -2));
+                    }
+                } else {
+                    int widthDp = (int) (getResources().getDisplayMetrics().widthPixels
+                            / getResources().getDisplayMetrics().density);
+                    int columns = Math.max(2, Math.min(5, (widthDp - 40) / 92));
+                    GridLayout cells = new GridLayout(this);
+                    cells.setColumnCount(columns);
+                    cells.setUseDefaultMargins(false);
+                    for (int i = 0; i < countToShow; i++) {
+                        int row = i / columns, col = i % columns;
+                        GridLayout.LayoutParams cellLp = new GridLayout.LayoutParams(
+                                GridLayout.spec(row), GridLayout.spec(col, 1f));
+                        cellLp.width = 0; cellLp.height = -2;
+                        cellLp.setMargins(dp(3), dp(3), dp(3), dp(3));
+                        cells.addView(mediaEntryView(filtered.get(i), chosen, count, false), cellLp);
+                    }
+                    holder.addView(cells, new LinearLayout.LayoutParams(-1, -2));
+                }
+                layoutToggle.setText("عرض قائمة");
+            } else {
                 int widthDp = (int) (getResources().getDisplayMetrics().widthPixels
                         / getResources().getDisplayMetrics().density);
                 int columns = Math.max(2, Math.min(5, (widthDp - 40) / 92));
