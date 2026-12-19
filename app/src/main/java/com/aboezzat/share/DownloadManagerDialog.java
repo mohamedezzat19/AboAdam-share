@@ -296,7 +296,7 @@ final class DownloadManagerDialog {
         ImageView thumb = new ImageView(activity);
         thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
         thumb.setBackground(rounded(Color.rgb(40, 54, 73), dp(10), 0));
-        LinearLayout.LayoutParams thumbP = params(dp(76), dp(76));
+        LinearLayout.LayoutParams thumbP = params(dp(58), dp(58));
         top.addView(thumb, thumbP);
         String poster = item.optString("poster", item.optString("thumbnail", ""));
         if (!poster.isEmpty()) loadThumbnail(poster, thumb);
