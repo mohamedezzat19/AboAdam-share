@@ -31,6 +31,8 @@ final class SocialMediaDownloadFlow {
     private static final ExecutorService WORKER = Executors.newFixedThreadPool(2);
     private static final Map<AlertDialog, TextView> EXTRACTION_COUNTERS =
             java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+    private static final Map<AlertDialog, TextView> EXTRACTION_STAGES =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
     private static final class Option {
         final String label, video, audio, title;
@@ -112,103 +114,6 @@ final class SocialMediaDownloadFlow {
         // Site-specific and generic extractors are silent fallbacks; only final qualities are shown.
         startUniversalBrowserCapture(activity, pageUrl);
         return;
-        // Write a fresh report before starting any asynchronous extractor.
-        DownloadDiagnostics.recordExtraction(activity, pageUrl,
-                "بدأت محاولة استخراج صفحة المنصة؛ جارٍ فحص الرابط ومصادر الوسائط.");
-        final AlertDialog loading = showExtractionLoading(activity);
-        boolean youtube = host != null && (host.equalsIgnoreCase("youtu.be")
-                || host.toLowerCase(Locale.ROOT).endsWith("youtube.com")
-                || host.equalsIgnoreCase("youtube-nocookie.com"));
-        if (youtube) {
-            YoutubeDirectExtractor.extractAvailableQualities(pageUrl, new YoutubeDirectExtractor.QualityCallback() {
-                @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> qualities) {
-                    if (activity.isFinishing()) return;
-                    loading.dismiss();
-                    ArrayList<Option> options = new ArrayList<>();
-                    Map<String, String> youtubeHeaders = youtubeMediaHeaders(pageUrl);
-                    for (YoutubeDirectExtractor.QualityOption q : qualities) {
-                        options.add(new Option(q.quality, q.videoUrl, q.audioUrl, q.title, youtubeHeaders));
-                    }
-                    showChooser(activity, pageUrl, options, "YouTube");
-                }
-                @Override public void onError(String reason) {
-                    if (activity.isFinishing()) return;
-                    loading.dismiss();
-                    showFailure(activity, pageUrl, reason);
-                }
-            });
-            return;
-        }
-
-        // Initialize the same NewPipe registry used by Receiver, then expose
-        // every real rendition for services it supports (other than YouTube).
-        YoutubeDirectExtractor.initialize();
-        if (NewPipeDirectExtractor.supportsUrl(pageUrl)
-                && (host == null || !(host.equalsIgnoreCase("tiktok.com") || host.toLowerCase(Locale.ROOT).endsWith(".tiktok.com")))) {
-            // NewPipe may stall on an unavailable social endpoint. Always turn
-            // a missing callback into a useful, current diagnostic.
-            final Runnable extractionTimeout = () -> {
-                if (activity.isFinishing() || !loading.isShowing()) return;
-                loading.dismiss();
-                showFailure(activity, pageUrl,
-                        "انتهت مهلة استخراج TikTok عبر NewPipe؛ لم يصل رد من مصدر الوسائط خلال 35 ثانية.");
-            };
-            MAIN.postDelayed(extractionTimeout, 35000);
-            NewPipeDirectExtractor.extractAvailableQualities(pageUrl, false,
-                    new YoutubeDirectExtractor.QualityCallback() {
-                @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> qualities) {
-                    MAIN.removeCallbacks(extractionTimeout);
-                    if (activity.isFinishing() || !loading.isShowing()) return;
-                    loading.dismiss();
-                    ArrayList<Option> options = new ArrayList<>();
-                    for (YoutubeDirectExtractor.QualityOption q : qualities)
-                        options.add(new Option(q.quality, q.videoUrl, q.audioUrl, q.title));
-                    showChooser(activity, pageUrl, options, "NewPipe");
-                }
-                @Override public void onError(String reason) {
-                    MAIN.removeCallbacks(extractionTimeout);
-                    if (activity.isFinishing() || !loading.isShowing()) return;
-                    loading.dismiss();
-                    showFailure(activity, pageUrl, reason);
-                }
-            });
-            return;
-        }
-
-        FastMediaExtractor.extractDirectMedia(pageUrl, new FastMediaExtractor.ExtractorCallback() {
-            @Override public void onSuccess(String videoUrl, String audioUrl, String platform) {
-                if (videoUrl == null || videoUrl.trim().isEmpty()) {
-                    if (!activity.isFinishing()) { loading.dismiss(); showFailure(activity, pageUrl, "لم يتم العثور على رابط فيديو صالح"); }
-                    return;
-                }
-                WORKER.execute(() -> {
-                    ArrayList<Option> options = new ArrayList<>();
-                    String title = platform == null ? "وسائط" : platform;
-                    if (videoUrl.toLowerCase(Locale.ROOT).contains(".m3u8")) {
-                        List<HlsVariantExtractor.Variant> variants = HlsVariantExtractor.extract(videoUrl, null);
-                        for (HlsVariantExtractor.Variant variant : variants) {
-                            options.add(new Option(variant.label, variant.url,
-                                    variant.audioUrl == null ? audioUrl : variant.audioUrl, title));
-                        }
-                    }
-                    if (options.isEmpty()) {
-                        String quality = videoUrl.toLowerCase(Locale.ROOT).contains(".mpd")
-                                ? "جودة تلقائية • DASH" : "أفضل جودة متاحة";
-                        options.add(new Option(quality, videoUrl, audioUrl, title));
-                    }
-                    MAIN.post(() -> {
-                        if (activity.isFinishing()) return;
-                        loading.dismiss();
-                        showChooser(activity, pageUrl, options, title);
-                    });
-                });
-            }
-            @Override public void onError(String error) {
-                if (activity.isFinishing()) return;
-                loading.dismiss();
-                showFailure(activity, pageUrl, error);
-            }
-        });
     }
 
     // Modern extraction overlay with an elapsed-time counter.
@@ -302,9 +207,13 @@ final class SocialMediaDownloadFlow {
         AlertDialog dialog = new AlertDialog.Builder(activity).setView(root).create();
         dialog.setCancelable(false);
         dialog.setCanceledOnTouchOutside(false);
-        dialog.setOnDismissListener(d -> EXTRACTION_COUNTERS.remove(dialog));
+        dialog.setOnDismissListener(d -> {
+            EXTRACTION_COUNTERS.remove(dialog);
+            EXTRACTION_STAGES.remove(dialog);
+        });
         dialog.show();
         EXTRACTION_COUNTERS.put(dialog, attemptCounter);
+        EXTRACTION_STAGES.put(dialog, stage);
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawableResource(android.R.color.transparent);
@@ -318,14 +227,9 @@ final class SocialMediaDownloadFlow {
         if (dialog == null || !dialog.isShowing()) return;
         TextView counter = EXTRACTION_COUNTERS.get(dialog);
         if (counter != null) counter.setText("محاولة " + attempt + " / " + total);
-        if (label != null && !label.trim().isEmpty()) {
-            try {
-                android.view.View view = dialog.findViewById(android.R.id.content);
-                if (view instanceof android.view.ViewGroup) {
-                    // Keep the visible stage concise; detailed engine failures remain in diagnostics.
-                }
-            } catch (Exception ignored) { }
-        }
+        TextView stage = EXTRACTION_STAGES.get(dialog);
+        if (stage != null && label != null && !label.trim().isEmpty())
+            stage.setText(label);
     }
 
     private static LinearLayout.LayoutParams centeredParams() {
