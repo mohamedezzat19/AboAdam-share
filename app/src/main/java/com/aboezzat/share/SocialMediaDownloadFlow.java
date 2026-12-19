@@ -29,6 +29,8 @@ import java.util.concurrent.Executors;
 final class SocialMediaDownloadFlow {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ExecutorService WORKER = Executors.newFixedThreadPool(2);
+    private static final Map<AlertDialog, TextView> EXTRACTION_COUNTERS =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
     private static final class Option {
         final String label, video, audio, title;
@@ -281,12 +283,12 @@ final class SocialMediaDownloadFlow {
         stage.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         status.addView(stage, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        TextView elapsed = new TextView(activity);
-        elapsed.setText("00:00");
-        elapsed.setTextColor(accent);
-        elapsed.setTextSize(13);
-        elapsed.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        status.addView(elapsed);
+        TextView attemptCounter = new TextView(activity);
+        attemptCounter.setText("محاولة 1 / 3");
+        attemptCounter.setTextColor(accent);
+        attemptCounter.setTextSize(12);
+        attemptCounter.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        status.addView(attemptCounter);
 
         TextView footer = new TextView(activity);
         footer.setText("ستظهر خيارات الفيديو وMP3 تلقائيًا عند اكتمال الاستخراج");
@@ -300,25 +302,30 @@ final class SocialMediaDownloadFlow {
         AlertDialog dialog = new AlertDialog.Builder(activity).setView(root).create();
         dialog.setCancelable(false);
         dialog.setCanceledOnTouchOutside(false);
-        final long started = android.os.SystemClock.elapsedRealtime();
-        final Runnable tick = new Runnable() {
-            @Override public void run() {
-                if (!dialog.isShowing()) return;
-                long seconds = Math.max(0, (android.os.SystemClock.elapsedRealtime() - started) / 1000);
-                elapsed.setText(String.format(Locale.US, "%02d:%02d", seconds / 60, seconds % 60));
-                MAIN.postDelayed(this, 1000);
-            }
-        };
-        dialog.setOnDismissListener(d -> MAIN.removeCallbacks(tick));
+        dialog.setOnDismissListener(d -> EXTRACTION_COUNTERS.remove(dialog));
         dialog.show();
+        EXTRACTION_COUNTERS.put(dialog, attemptCounter);
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawableResource(android.R.color.transparent);
             window.setLayout(Math.min(dp(activity, 360), activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 36)),
                     WindowManager.LayoutParams.WRAP_CONTENT);
         }
-        MAIN.post(tick);
         return dialog;
+    }
+
+    private static void updateExtractionAttempt(AlertDialog dialog, int attempt, int total, String label) {
+        if (dialog == null || !dialog.isShowing()) return;
+        TextView counter = EXTRACTION_COUNTERS.get(dialog);
+        if (counter != null) counter.setText("محاولة " + attempt + " / " + total);
+        if (label != null && !label.trim().isEmpty()) {
+            try {
+                android.view.View view = dialog.findViewById(android.R.id.content);
+                if (view instanceof android.view.ViewGroup) {
+                    // Keep the visible stage concise; detailed engine failures remain in diagnostics.
+                }
+            } catch (Exception ignored) { }
+        }
     }
 
     private static LinearLayout.LayoutParams centeredParams() {
@@ -480,7 +487,7 @@ final class SocialMediaDownloadFlow {
         final AlertDialog loading = showExtractionLoading(activity);
         InstagramBrowserCapture.show(activity, pageUrl, new InstagramBrowserCapture.Callback() {
             @Override public void onProgress(int attempt, int total, String label) {
-                // Intermediate failures stay in diagnostics; only the current stage is shown.
+                updateExtractionAttempt(loading, attempt, total, label);
             }
             @Override public void onCaptured(List<String> videoUrls, List<Map<String, String>> headersList) {
                 if (activity.isFinishing() || videoUrls == null || videoUrls.isEmpty()) return;
@@ -529,6 +536,7 @@ final class SocialMediaDownloadFlow {
     }
 
     private static void tryInstagramNewPipeFallback(Activity activity, String pageUrl, AlertDialog loading) {
+        updateExtractionAttempt(loading, 2, 3, "الطريقة 2: NewPipe");
         YoutubeDirectExtractor.initialize();
         if (!NewPipeDirectExtractor.supportsUrl(pageUrl)) {
             tryInstagramFastFallback(activity, pageUrl, loading);
@@ -570,6 +578,7 @@ final class SocialMediaDownloadFlow {
 
     private static void tryInstagramFastFallback(Activity activity, String pageUrl, AlertDialog loading) {
         if (activity.isFinishing() || !loading.isShowing()) return;
+        updateExtractionAttempt(loading, 3, 3, "الطريقة 3: FastMediaExtractor");
         DownloadDiagnostics.recordExtraction(activity, pageUrl,
                 "جارٍ تنفيذ الطريقة 3 (FastMediaExtractor) بعد تعذر الطريقتين السابقتين.");
         FastMediaExtractor.extractDirectMedia(pageUrl, new FastMediaExtractor.ExtractorCallback() {
