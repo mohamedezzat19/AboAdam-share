@@ -62,6 +62,16 @@ final class BrowserFileDownloader {
 
     private BrowserFileDownloader() {}
 
+    private static void openDownloadManager(Activity activity, String referer) {
+        if (activity == null || activity.isFinishing()) return;
+        activity.runOnUiThread(() -> {
+            if (!activity.isFinishing() && !DownloadManagerDialog.isShowing()) {
+                DownloadManagerDialog.show(activity, "all", referer == null ? "" : referer);
+            }
+        });
+    }
+
+
     private static void reportImmediateFailure(Activity activity, String url, String reason) {
         if (activity == null) return;
         DownloadDiagnostics.recordExtraction(activity, url, reason);
@@ -128,6 +138,7 @@ final class BrowserFileDownloader {
             item.put("created", System.currentTimeMillis());
             saveItem(activity, item);
         } catch (Exception ignored) {}
+        openDownloadManager(activity, referer);
 
         final String finalName = fileName;
         final String finalMime = mime;
@@ -293,6 +304,7 @@ final class BrowserFileDownloader {
             record.put("progress", -1); record.put("created", System.currentTimeMillis());
             record.put("operation", "adaptive-video"); saveItem(activity, record);
         } catch (Exception ignored) { }
+        openDownloadManager(activity, pageReferer);
         Toast.makeText(activity, "بدأ تنزيل الفيديو المتكيف ودمج الصوت والصورة", Toast.LENGTH_SHORT).show();
         final String ua = WebSettings.getDefaultUserAgent(activity);
         AsyncTask.execute(() -> {
@@ -390,6 +402,7 @@ final class BrowserFileDownloader {
             record.put("created", System.currentTimeMillis()); record.put("operation", "mp3");
             saveItem(activity, record);
         } catch (Exception ignored) {}
+        openDownloadManager(activity, pageReferer);
         Toast.makeText(activity, "بدأ استخراج الصوت وتحويله إلى MP3", Toast.LENGTH_SHORT).show();
         AsyncTask.execute(() -> {
             File input = null, output = null;
@@ -518,7 +531,7 @@ final class BrowserFileDownloader {
             if (posterUrl != null && (posterUrl.startsWith("http://") || posterUrl.startsWith("https://"))) record.put("poster", posterUrl);
             saveItem(activity, record);
         } catch (Exception ignored) {}
-
+        openDownloadManager(activity, referer);
         Toast.makeText(activity, "بدأ تنزيل مسار الفيديو والصوت ودمجهما في ملف واحد", Toast.LENGTH_LONG).show();
         final Context app = activity.getApplicationContext();
         final String pageReferer = referer == null ? "" : referer;
