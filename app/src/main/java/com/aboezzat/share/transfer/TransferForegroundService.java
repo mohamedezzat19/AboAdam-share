@@ -85,7 +85,7 @@ public final class TransferForegroundService extends Service {
             stopForeground(true);
             stopSelf(startId);
         }
-        return START_NOT_STICKY;
+        return START_STICKY;
     }
 
     private String publishReceivedFile(String relativePath, long size) {
