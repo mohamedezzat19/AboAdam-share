@@ -21,6 +21,8 @@ final class TransferProgressDialog {
     private final TextView heading, detail, metrics;
     private final ProgressBar progress;
     private final long startedAt = android.os.SystemClock.elapsedRealtime();
+    private final Runnable action;
+    private boolean finished;
 
     static TransferProgressDialog show(Activity activity, String title, String initial,
                                        String action, Runnable onAction) {
@@ -53,6 +55,7 @@ final class TransferProgressDialog {
     private TransferProgressDialog(Activity activity, String title, String initial,
                                    String action, Runnable onAction) {
         this.activity = activity;
+        this.action = onAction;
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -93,8 +96,7 @@ final class TransferProgressDialog {
 
         AlertDialog.Builder builder = new AlertDialog.Builder(activity, R.style.ModernDialogTheme)
                 .setView(box).setCancelable(false);
-        if (onAction != null) builder.setNegativeButton(action, (d, w) -> onAction.run());
-        else builder.setNegativeButton(action, (d, w) -> d.dismiss());
+        builder.setNegativeButton(action, null);
         dialog = builder.create();
         dialog.show();
         Window window = dialog.getWindow();
@@ -110,6 +112,10 @@ final class TransferProgressDialog {
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(
                 onAction == null ? Color.rgb(82, 190, 255) : Color.rgb(255, 190, 75));
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextSize(14);
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
+            if (finished || this.action == null) dialog.dismiss();
+            else this.action.run();
+        });
     }
 
     boolean isShowing() { return dialog != null && dialog.isShowing(); }
@@ -129,6 +135,7 @@ final class TransferProgressDialog {
         String eta = speed > 0 && total > done ? " • متبقّي " + duration((total - done) / speed) : "";
         metrics.setText(percent + "%  •  " + speedText + eta);
         if (complete) {
+            finished = true;
             progress.setIndeterminate(false);
             boolean failed = state != null && (state.contains("تعذّر") || state.contains("فشل"));
             if (!failed) progress.setProgress(1000);
