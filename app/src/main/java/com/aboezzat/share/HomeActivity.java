@@ -1212,24 +1212,6 @@ public final class HomeActivity extends Activity {
                 }
                 layoutToggle.setText("عرض قائمة");
             } else {
-                int widthDp = (int) (getResources().getDisplayMetrics().widthPixels
-                        / getResources().getDisplayMetrics().density);
-                int columns = Math.max(2, Math.min(5, (widthDp - 40) / 92));
-                GridLayout cells = new GridLayout(this);
-                cells.setColumnCount(columns);
-                cells.setUseDefaultMargins(false);
-                for (int i = 0; i < countToShow; i++) {
-                    int row = i / columns, col = i % columns;
-                    GridLayout.LayoutParams cellLp = new GridLayout.LayoutParams(
-                            GridLayout.spec(row), GridLayout.spec(col, 1f));
-                    cellLp.width = 0;
-                    cellLp.height = -2;
-                    cellLp.setMargins(dp(3), dp(3), dp(3), dp(3));
-                    cells.addView(mediaEntryView(filtered.get(i), chosen, count, false), cellLp);
-                }
-                holder.addView(cells, new LinearLayout.LayoutParams(-1, -2));
-                layoutToggle.setText("عرض قائمة");
-            } else {
                 String lastDay = "";
                 for (int i = 0; i < countToShow; i++) {
                     MediaEntry entry = filtered.get(i);
