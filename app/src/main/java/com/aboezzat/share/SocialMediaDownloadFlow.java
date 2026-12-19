@@ -465,7 +465,7 @@ final class SocialMediaDownloadFlow {
                 Option first = options.get(0);
                 String audioUrl = first.audio == null || first.audio.trim().isEmpty()
                         ? first.video : first.audio;
-                BrowserFileDownloader.startMp3(activity, audioUrl, referer, first.title);
+                BrowserFileDownloader.startMp3(activity, audioUrl, referer, first.title, first.headers);
             }
         });
 
