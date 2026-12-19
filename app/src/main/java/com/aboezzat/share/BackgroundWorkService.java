@@ -34,6 +34,10 @@ public final class BackgroundWorkService extends Service {
     }
 
     public static void update(Context context, String id, String detail) {
+        Set<String> active = context.getApplicationContext()
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getStringSet(KEY_IDS, new HashSet<>());
+        if (active == null || !active.contains(id)) return;
         Intent intent = new Intent(context, BackgroundWorkService.class).setAction(ACTION_UPDATE)
                 .putExtra(EXTRA_ID, id).putExtra(EXTRA_DETAIL, detail);
         launch(context, intent);
@@ -42,7 +46,10 @@ public final class BackgroundWorkService extends Service {
     public static void finish(Context context, String id) {
         Intent intent = new Intent(context, BackgroundWorkService.class).setAction(ACTION_FINISH)
                 .putExtra(EXTRA_ID, id);
-        launch(context, intent);
+        try { context.getApplicationContext().startService(intent); }
+        catch (RuntimeException error) {
+            android.util.Log.e("AboAdamWork", "Unable to finish background work", error);
+        }
     }
 
     private static void launch(Context context, Intent intent) {
@@ -57,11 +64,13 @@ public final class BackgroundWorkService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
-        NotificationChannel channel = new NotificationChannel(CHANNEL,
-                "التنزيلات والعمليات بالخلفية", NotificationManager.IMPORTANCE_LOW);
-        channel.setDescription("حالة تنزيل الملفات وتحديث التطبيق ونقل البيانات");
-        NotificationManager manager = getSystemService(NotificationManager.class);
-        if (manager != null) manager.createNotificationChannel(channel);
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel channel = new NotificationChannel(CHANNEL,
+                    "التنزيلات والعمليات بالخلفية", NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription("حالة تنزيل الملفات وتحديث التطبيق ونقل البيانات");
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) manager.createNotificationChannel(channel);
+        }
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -99,8 +108,9 @@ public final class BackgroundWorkService extends Service {
         PendingIntent pending = PendingIntent.getActivity(this, 4813, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23
                         ? PendingIntent.FLAG_IMMUTABLE : 0));
-        Notification.Builder builder = new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.stat_sys_download)
+        Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
+        builder.setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentTitle(title).setContentText(detail)
                 .setStyle(new Notification.BigTextStyle().bigText(detail))
                 .setContentIntent(pending).setOngoing(true)
