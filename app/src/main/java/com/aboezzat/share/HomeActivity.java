@@ -107,6 +107,7 @@ public final class HomeActivity extends Activity {
     private TextView connectionText;
     private TextView transferText;
     private ProgressBar transferProgress;
+    private AlertDialog transferDialog;
     private TextView selectedText;
     private final ArrayList<Uri> selectedUris = new ArrayList<>();
     private final ArrayList<String> selectedNames = new ArrayList<>();
@@ -130,7 +131,8 @@ public final class HomeActivity extends Activity {
                 long done = intent.getLongExtra("received", 0);
                 long total = intent.getLongExtra("total", 0);
                 String path = intent.getStringExtra("detail");
-                updateProgress(done, total, path == null ? "جارٍ استقبال الملفات" : "استقبال: " + path);
+                boolean complete = intent.getBooleanExtra("complete", false);
+                updateProgress(done, total, path == null ? "جارٍ استقبال الملفات" : "استقبال: " + path, complete);
             } else if ("error".equals(type)) {
                 String message = intent.getStringExtra("detail");
                 setConnection(message == null ? "تعذّر تشغيل الاستقبال" : message, false);
@@ -1576,9 +1578,10 @@ public final class HomeActivity extends Activity {
         transferProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         transferProgress.setMax(1000);
         box.addView(transferProgress, params(-1, dp(8), 0, 15, 0, 10));
-        new AlertDialog.Builder(this).setTitle("نقل الملفات").setView(box)
+        transferDialog = new AlertDialog.Builder(this).setTitle("جارٍ إرسال الملفات").setView(box)
                 .setNegativeButton("إلغاء النقل", (d, w) -> { if (sender != null) sender.cancel(); })
-                .setCancelable(false).show();
+                .setCancelable(false).create();
+        transferDialog.show();
         sender.send(this, invite, files, Build.MODEL, new TransferLanClient.Listener() {
             @Override public void onProgress(String path, long fileBytes, long fileSize, long totalSent, long total) {
                 main.post(() -> {
@@ -1587,9 +1590,11 @@ public final class HomeActivity extends Activity {
                         long elapsed = Math.max(1L, SystemClock.elapsedRealtime() - transferStartedAt);
                         long speed = totalSent * 1000L / elapsed;
                         long remaining = speed > 0 ? Math.max(0L, (total - totalSent) / speed) : -1L;
-                        transferText.setText("جارٍ إرسال " + path + "\n"
-                                + human(totalSent) + " من " + human(total) + "  •  "
-                                + human(speed) + "/ث" + (remaining >= 0 ? "  •  متبقّي " + duration(remaining) : ""));
+                        int percent = total <= 0 ? 0 : (int) Math.min(100, totalSent * 100L / total);
+                        transferText.setText("جارٍ إرسال " + path + "  •  " + percent + "%\\n"
+                                + human(totalSent) + " تم إرساله من " + human(total)
+                                + "  •  متبقّي " + human(Math.max(0L, total - totalSent))
+                                + "\\n" + human(speed) + "/ث" + (remaining >= 0 ? "  •  متبقّي " + duration(remaining) : ""));
                     }
                 });
             }
@@ -1597,6 +1602,7 @@ public final class HomeActivity extends Activity {
                 saveHistory("إرسال", count + " ملف • " + human(totalBytes));
                 main.post(() -> {
                     if (transferText != null) transferText.setText("اكتمل إرسال " + count + " ملف • " + human(totalBytes));
+                    if (transferProgress != null) transferProgress.setProgress(1000);
                     toast("تم إرسال الملفات بنجاح");
                     selectedUris.clear();
                     selectedNames.clear();
@@ -1795,8 +1801,34 @@ public final class HomeActivity extends Activity {
                 }).show();
     }
 
-    private void updateProgress(long done, long total, String label) {
-        if (transferText != null) transferText.setText(label + " • " + human(done) + " / " + human(total));
+    private void updateProgress(long done, long total, String label, boolean complete) {
+        if (isFinishing()) return;
+        if (transferDialog == null || !transferDialog.isShowing()) {
+            LinearLayout box = dialogContent();
+            transferText = text("جارٍ استقبال الملفات…", 14, TEXT, true);
+            box.addView(transferText);
+            transferProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            transferProgress.setMax(1000);
+            box.addView(transferProgress, params(-1, dp(9), 0, 15, 0, 10));
+            transferDialog = new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                    .setTitle("جارٍ استقبال الملفات").setView(box)
+                    .setNegativeButton("إخفاء", (d, w) -> { }).create();
+            transferDialog.setCancelable(true);
+            transferDialog.show();
+        }
+        int percent = total <= 0 ? 0 : (int) Math.min(100, done * 100L / total);
+        if (transferProgress != null) {
+            transferProgress.setIndeterminate(total <= 0 && !complete);
+            transferProgress.setProgress(complete ? 1000 : (total <= 0 ? 0 : (int) (1000L * done / total)));
+        }
+        if (transferText != null) {
+            long remaining = Math.max(0L, total - done);
+            transferText.setText((complete ? "اكتمل الاستقبال" : label) + "  •  "
+                    + (complete ? 100 : percent) + "%\\n"
+                    + human(done) + " تم استلامه من " + human(total)
+                    + (complete ? "" : "  •  متبقّي " + human(remaining)));
+        }
+        if (complete && transferDialog != null) transferDialog.setTitle("اكتمل استقبال الملفات");
     }
 
     private void setConnection(String message, boolean active) {
