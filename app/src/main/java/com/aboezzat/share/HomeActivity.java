@@ -1560,6 +1560,11 @@ public final class HomeActivity extends Activity {
     private void handlePairIntent(Intent intent) {
         if (intent == null || intent.getData() == null) return;
         Uri data = intent.getData();
+        if ("aboadamshare".equalsIgnoreCase(data.getScheme())
+                && "open".equalsIgnoreCase(data.getHost())) {
+            switchHomeMode(false);
+            return;
+        }
         String invite = data.toString();
         if ("http".equalsIgnoreCase(data.getScheme()) && "/pair".equals(data.getPath())) {
             String encoded = data.getQueryParameter("invite");
