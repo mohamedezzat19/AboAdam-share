@@ -340,6 +340,7 @@ final class SocialMediaDownloadFlow {
         hintParams.topMargin = dp(activity, 4);
         root.addView(hint, hintParams);
 
+        final AlertDialog[] chooserHolder = new AlertDialog[1];
         for (int i = 0; i < options.size(); i++) {
             final Option option = options.get(i);
             LinearLayout item = new LinearLayout(activity);
@@ -380,7 +381,7 @@ final class SocialMediaDownloadFlow {
             LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(-1, -2);
             itemParams.topMargin = dp(activity, 9);
             root.addView(item, itemParams);
-            item.setOnClickListener(v -> downloadVideo(activity, referer, option));
+            item.setOnClickListener(v -> { if (chooserHolder[0] != null) chooserHolder[0].dismiss(); downloadVideo(activity, referer, option); });
         }
 
         TextView audio = new TextView(activity);
@@ -440,6 +441,7 @@ final class SocialMediaDownloadFlow {
         manage.setOnClickListener(v -> DownloadManagerDialog.show(activity, "all", referer));
 
         AlertDialog dialog = new AlertDialog.Builder(activity).setView(root).create();
+        chooserHolder[0] = dialog;
         dialog.setCanceledOnTouchOutside(true);
         dialog.show();
         Window window = dialog.getWindow();
