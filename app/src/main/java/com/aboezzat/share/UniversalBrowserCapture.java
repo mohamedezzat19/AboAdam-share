@@ -302,7 +302,8 @@ final class UniversalBrowserCapture {
             boolean hls = mime.contains("mpegurl") || mime.contains("vnd.apple")
                     || prefix.startsWith("#EXTM3U");
             boolean dash = mime.contains("dash+xml") || prefix.contains("<MPD");
-            if (mime.startsWith("audio/")) return "audio";
+            if (mime.startsWith("audio/") || (isAudioCandidate(mediaUrl) && !mime.startsWith("video/")))
+                return "audio";
             if (mp4 || mime.startsWith("video/") || hls || dash) return "video";
             return null;
         } catch (Exception ignored) {
