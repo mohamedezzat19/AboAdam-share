@@ -18,6 +18,7 @@ import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.UUID;
 import java.util.Locale;
 
 final class DownloadDiagnostics {
@@ -31,8 +32,22 @@ final class DownloadDiagnostics {
         try {
             JSONObject report = new JSONObject();
             report.put("time", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(new Date()));
+            report.put("report_id", UUID.randomUUID().toString());
             report.put("app", "AboAdam Share");
+            report.put("package", context.getPackageName());
             report.put("version", version(context));
+            report.put("build_config_version_name", BuildConfig.VERSION_NAME);
+            report.put("build_config_version_code", BuildConfig.VERSION_CODE);
+            try {
+                PackageInfo installed = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+                report.put("installed_version_name", installed.versionName);
+                report.put("installed_version_code", Build.VERSION.SDK_INT >= 28
+                        ? installed.getLongVersionCode() : installed.versionCode);
+                report.put("first_install_time", installed.firstInstallTime);
+                report.put("last_update_time", installed.lastUpdateTime);
+            } catch (Exception versionError) {
+                report.put("version_lookup_error", versionError.toString());
+            }
             report.put("device", Build.MANUFACTURER + " " + Build.MODEL);
             report.put("android", Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")");
             report.put("phase", phase == null ? "تنزيل الوسائط" : phase);
@@ -48,18 +63,25 @@ final class DownloadDiagnostics {
             report.put("total_bytes", item == null ? -1 : item.optLong("total", -1));
             report.put("network", network(context));
             report.put("diagnosis", diagnose(reason));
+            report.put("thread", Thread.currentThread().getName());
+            report.put("app_data_dir", context.getApplicationInfo().dataDir);
+            report.put("locale", Locale.getDefault().toLanguageTag());
+            report.put("timezone", java.util.TimeZone.getDefault().getID());
             String text = format(report);
             android.content.SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             // Commit the latest report before any caller reads it; apply() could leave
             // the previous build's report visible for a short time.
-            prefs.edit().putString(LATEST, text).commit();
+            boolean saved = prefs.edit().putString(LATEST, text).commit();
+            if (!saved) android.util.Log.e("AboAdamDiagnostics", "Failed to commit latest diagnostic report");
             JSONArray old;
             try { old = new JSONArray(prefs.getString(HISTORY, "[]")); } catch (Exception e) { old = new JSONArray(); }
             JSONArray next = new JSONArray();
             next.put(text);
             for (int i = 0; i < old.length() && i < 9; i++) next.put(old.optString(i));
             prefs.edit().putString(HISTORY, next.toString()).apply();
-        } catch (Exception ignored) {}
+        } catch (Exception error) {
+            android.util.Log.e("AboAdamDiagnostics", "Could not create diagnostic report", error);
+        }
     }
 
     static void recordExtraction(Context context, String pageUrl, String reason) {
@@ -72,7 +94,16 @@ final class DownloadDiagnostics {
     static void showLatest(Activity activity) {
         if (activity == null || activity.isFinishing()) return;
         String report = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(LATEST, "");
+        String installedVersion = version(activity);
         if (report.isEmpty()) return;
+        // Never silently present a report created by a different installed build.
+        String recordedVersion = "";
+        for (String line : report.split("\\n")) {
+            if (line.startsWith("version: ")) { recordedVersion = line.substring(9).trim(); break; }
+        }
+        if (!installedVersion.equals(recordedVersion)) {
+            android.util.Log.w("AboAdamDiagnostics", "Stored report version mismatch. stored="
+                    + recordedVersion + ", installed=" + installedVersion);
         new AlertDialog.Builder(activity)
                 .setTitle("تقرير فشل التنزيل")
                 .setMessage("تم حفظ تقرير التشخيص. يمكنك نسخه أو مشاركته لإرسال سبب المشكلة.")
@@ -142,7 +173,11 @@ final class DownloadDiagnostics {
     }
 
     private static String format(JSONObject r) {
-        String[] keys = {"time","app","version","device","android","phase","reason","diagnosis","title","type","operation","source_url","media_url","referer","file","received_bytes","total_bytes","network"};
+        String[] keys = {"time","report_id","app","package","version","build_config_version_name",
+                "build_config_version_code","installed_version_name","installed_version_code",
+                "first_install_time","last_update_time","device","android","phase","reason","diagnosis",
+                "title","type","operation","source_url","media_url","referer","file","received_bytes",
+                "total_bytes","network","thread","app_data_dir","locale","timezone","version_lookup_error"};
         StringBuilder out = new StringBuilder("AboAdam Share • Download Diagnostic\n");
         for (String key : keys) out.append(key).append(": ").append(r.optString(key, "")).append('\n');
         return out.toString();
