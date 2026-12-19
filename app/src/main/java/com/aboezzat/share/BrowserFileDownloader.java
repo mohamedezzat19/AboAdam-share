@@ -288,6 +288,11 @@ final class BrowserFileDownloader {
 
     /** Downloads an HLS/DASH master or rendition and remuxes it into a playable MP4. */
     static void startAdaptiveVideo(Activity activity, String sourceUrl, String referer, String title) {
+        startAdaptiveVideo(activity, sourceUrl, referer, title, null);
+    }
+
+    static void startAdaptiveVideo(Activity activity, String sourceUrl, String referer, String title,
+                                   Map<String, String> capturedHeaders) {
         if (activity == null || !isHttpUrl(sourceUrl)) {
             reportImmediateFailure(activity, sourceUrl, "رابط الفيديو المتكيف غير صالح");
             return;
@@ -310,7 +315,11 @@ final class BrowserFileDownloader {
         openDownloadManager(activity, pageReferer);
         BackgroundWorkService.start(activity, "download:" + id, "جارٍ تنزيل الفيديو ودمج الصوت والصورة");
         Toast.makeText(activity, "بدأ تنزيل الفيديو المتكيف ودمج الصوت والصورة", Toast.LENGTH_SHORT).show();
-        final String ua = WebSettings.getDefaultUserAgent(activity);
+        final Map<String, String> adaptiveHeaders = capturedHeaders == null
+                ? java.util.Collections.emptyMap() : new java.util.LinkedHashMap<>(capturedHeaders);
+        String capturedAgent = headerValue(adaptiveHeaders, "user-agent");
+        final String ua = capturedAgent == null || capturedAgent.trim().isEmpty()
+                ? WebSettings.getDefaultUserAgent(activity) : capturedAgent.trim();
         AsyncTask.execute(() -> {
             File output = null;
             Uri destination = null;
@@ -319,10 +328,20 @@ final class BrowserFileDownloader {
                 File work = new File(app.getCacheDir(), "media_downloads");
                 if (!work.exists() && !work.mkdirs()) throw new java.io.IOException("تعذر إنشاء مجلد العمل");
                 output = File.createTempFile("adaptive_video_", ".mp4", work);
-                String cookie = CookieManager.getInstance().getCookie(source);
                 StringBuilder headers = new StringBuilder();
-                if (isHttpUrl(pageReferer)) headers.append("Referer: ").append(pageReferer).append("\r\n");
+                String capturedReferer = headerValue(adaptiveHeaders, "referer");
+                String requestReferer = capturedReferer == null || capturedReferer.trim().isEmpty()
+                        ? pageReferer : capturedReferer.trim();
+                if (isHttpUrl(requestReferer)) headers.append("Referer: ").append(requestReferer).append("\r\n");
+                String cookie = headerValue(adaptiveHeaders, "cookie");
+                if (cookie == null || cookie.isEmpty()) cookie = CookieManager.getInstance().getCookie(source);
                 if (cookie != null && !cookie.isEmpty()) headers.append("Cookie: ").append(cookie).append("\r\n");
+                String origin = headerValue(adaptiveHeaders, "origin");
+                if (origin != null && !origin.isEmpty()) headers.append("Origin: ").append(origin).append("\r\n");
+                String accept = headerValue(adaptiveHeaders, "accept");
+                if (accept != null && !accept.isEmpty()) headers.append("Accept: ").append(accept).append("\r\n");
+                String language = headerValue(adaptiveHeaders, "accept-language");
+                if (language != null && !language.isEmpty()) headers.append("Accept-Language: ").append(language).append("\r\n");
                 String headerArg = headers.length() == 0 ? "" : " -headers " + ffmpegQuote(headers.toString());
                 updateProgressStage(app, id, 0L, "قراءة جودة الفيديو ودمج المسارات");
                 String command = "-y -user_agent " + ffmpegQuote(ua) + headerArg
@@ -336,6 +355,9 @@ final class BrowserFileDownloader {
                             + (details == null || details.trim().isEmpty()
                             ? String.valueOf(session.getReturnCode()) : details));
                 }
+                // FFmpeg can exit successfully after receiving only a playlist fragment.
+                // Never publish an invalid or trackless MP4 as a completed download.
+                verifySourceTrack(output, "video/", "ملف HLS/DASH الناتج");
                 long bytes = output.length();
                 updateProgressStage(app, id, bytes, "حفظ الفيديو في مجلد التنزيلات");
                 destination = createDestination(app, fileName, "video/mp4");
