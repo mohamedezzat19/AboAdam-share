@@ -1591,10 +1591,10 @@ public final class HomeActivity extends Activity {
                         long speed = totalSent * 1000L / elapsed;
                         long remaining = speed > 0 ? Math.max(0L, (total - totalSent) / speed) : -1L;
                         int percent = total <= 0 ? 0 : (int) Math.min(100, totalSent * 100L / total);
-                        transferText.setText("جارٍ إرسال " + path + "  •  " + percent + "%\\n"
+                        transferText.setText("جارٍ إرسال " + path + "  •  " + percent + "%\n"
                                 + human(totalSent) + " تم إرساله من " + human(total)
                                 + "  •  متبقّي " + human(Math.max(0L, total - totalSent))
-                                + "\\n" + human(speed) + "/ث" + (remaining >= 0 ? "  •  متبقّي " + duration(remaining) : ""));
+                                + "\n" + human(speed) + "/ث" + (remaining >= 0 ? "  •  متبقّي " + duration(remaining) : ""));
                     }
                 });
             }
@@ -1824,7 +1824,7 @@ public final class HomeActivity extends Activity {
         if (transferText != null) {
             long remaining = Math.max(0L, total - done);
             transferText.setText((complete ? "اكتمل الاستقبال" : label) + "  •  "
-                    + (complete ? 100 : percent) + "%\\n"
+                    + (complete ? 100 : percent) + "%\n"
                     + human(done) + " تم استلامه من " + human(total)
                     + (complete ? "" : "  •  متبقّي " + human(remaining)));
         }
