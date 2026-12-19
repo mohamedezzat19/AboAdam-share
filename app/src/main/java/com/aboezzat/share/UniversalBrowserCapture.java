@@ -39,7 +39,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class UniversalBrowserCapture {
     interface Callback {
         void onProgress(int attempt, int total, String label);
-        void onCaptured(List<String> videoUrls, List<Map<String, String>> headersList);
+        void onCaptured(List<String> videoUrls, List<Map<String, String>> headersList,
+                        List<String> audioUrls, List<Map<String, String>> audioHeadersList);
         void onFailed(String reason);
     }
 
@@ -54,6 +55,7 @@ final class UniversalBrowserCapture {
         final LinkedHashMap<String, Map<String, String>> candidates = new LinkedHashMap<>();
         final Set<String> checked = new HashSet<>();
         final LinkedHashMap<String, Map<String, String>> verifiedCandidates = new LinkedHashMap<>();
+        final LinkedHashMap<String, Map<String, String>> verifiedAudioCandidates = new LinkedHashMap<>();
         final AtomicBoolean finishScheduled = new AtomicBoolean(false);
         final Object lock = new Object();
         final AtomicBoolean validating = new AtomicBoolean(false);
@@ -119,6 +121,7 @@ final class UniversalBrowserCapture {
             });
             new Thread(() -> {
                 final LinkedHashMap<String, Map<String, String>> newlyVerified = new LinkedHashMap<>();
+                final LinkedHashMap<String, Map<String, String>> newlyVerifiedAudio = new LinkedHashMap<>();
                 for (Map.Entry<String, Map<String, String>> entry : snapshot) {
                     Map<String, String> headers = new LinkedHashMap<>(entry.getValue());
                     if (header(headers, "user-agent") == null) headers.put("User-Agent", fallbackAgent);
@@ -138,16 +141,21 @@ final class UniversalBrowserCapture {
                             headers.put("Origin", source.getScheme() + "://" + source.getHost());
                         } catch (Exception ignored) { }
                     }
-                    if (verify(entry.getKey(), headers)) newlyVerified.put(entry.getKey(), headers);
+                    String mediaType = verifyMediaType(entry.getKey(), headers);
+                    if ("audio".equals(mediaType)) newlyVerifiedAudio.put(entry.getKey(), headers);
+                    else if ("video".equals(mediaType)) newlyVerified.put(entry.getKey(), headers);
                 }
                 MAIN.post(() -> {
                     validating.set(false);
                     if (finished.get() || activity.isFinishing()) return;
                     synchronized (lock) {
                         for (Map.Entry<String, Map<String, String>> entry : newlyVerified.entrySet()) {
-                            if (verifiedCandidates.size() < 32 && !verifiedCandidates.containsKey(entry.getKey())) {
+                            if (verifiedCandidates.size() < 32 && !verifiedCandidates.containsKey(entry.getKey()))
                                 verifiedCandidates.put(entry.getKey(), new LinkedHashMap<>(entry.getValue()));
-                            }
+                        }
+                        for (Map.Entry<String, Map<String, String>> entry : newlyVerifiedAudio.entrySet()) {
+                            if (verifiedAudioCandidates.size() < 24 && !verifiedAudioCandidates.containsKey(entry.getKey()))
+                                verifiedAudioCandidates.put(entry.getKey(), new LinkedHashMap<>(entry.getValue()));
                         }
                     }
                     // Keep the hidden session alive briefly after the first valid stream
@@ -159,14 +167,20 @@ final class UniversalBrowserCapture {
                             MAIN.removeCallbacks(timeout);
                             ArrayList<String> urls = new ArrayList<>();
                             ArrayList<Map<String, String>> capturedHeaders = new ArrayList<>();
+                            ArrayList<String> audioUrls = new ArrayList<>();
+                            ArrayList<Map<String, String>> audioHeaders = new ArrayList<>();
                             synchronized (lock) {
                                 for (Map.Entry<String, Map<String, String>> entry : verifiedCandidates.entrySet()) {
                                     urls.add(entry.getKey());
                                     capturedHeaders.add(new LinkedHashMap<>(entry.getValue()));
                                 }
+                                for (Map.Entry<String, Map<String, String>> entry : verifiedAudioCandidates.entrySet()) {
+                                    audioUrls.add(entry.getKey());
+                                    audioHeaders.add(new LinkedHashMap<>(entry.getValue()));
+                                }
                             }
                             cleanupHiddenWebView(decor, webView);
-                            callback.onCaptured(urls, capturedHeaders);
+                            callback.onCaptured(urls, capturedHeaders, audioUrls, audioHeaders);
                         }, 4500L);
                     }
                 });
@@ -195,7 +209,7 @@ final class UniversalBrowserCapture {
                     WebView view, WebResourceRequest request) {
                 if (request == null || request.getUrl() == null) return super.shouldInterceptRequest(view, request);
                 String candidate = request.getUrl().toString();
-                if (isVideoCandidate(candidate)) {
+                if (isVideoCandidate(candidate) || isAudioCandidate(candidate)) {
                     LinkedHashMap<String, String> headers = new LinkedHashMap<>();
                     Map<String, String> source = request.getRequestHeaders();
                     if (source != null) {
@@ -244,7 +258,7 @@ final class UniversalBrowserCapture {
         });
     }
 
-    private static boolean verify(String mediaUrl, Map<String, String> headers) {
+    private static String verifyMediaType(String mediaUrl, Map<String, String> headers) {
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL(mediaUrl).openConnection();
@@ -254,7 +268,7 @@ final class UniversalBrowserCapture {
             connection.setInstanceFollowRedirects(true);
             connection.setRequestProperty("Range", "bytes=0-2047");
             connection.setRequestProperty("Accept",
-                    "video/*,application/vnd.apple.mpegurl,application/dash+xml,*/*;q=0.5");
+                    "video/*,audio/*,application/vnd.apple.mpegurl,application/dash+xml,*/*;q=0.5");
             for (Map.Entry<String, String> entry : headers.entrySet()) {
                 String key = entry.getKey(), value = entry.getValue();
                 if (key == null || value == null || value.isEmpty()
@@ -267,10 +281,10 @@ final class UniversalBrowserCapture {
                 }
             }
             int code = connection.getResponseCode();
-            if (code != 200 && code != 206) return false;
+            if (code != 200 && code != 206) return null;
             String type = connection.getContentType();
             if (type != null && (type.toLowerCase(Locale.ROOT).contains("text/html")
-                    || type.toLowerCase(Locale.ROOT).contains("application/json"))) return false;
+                    || type.toLowerCase(Locale.ROOT).contains("application/json"))) return null;
             byte[] data = new byte[2048];
             int count = 0;
             try (InputStream input = connection.getInputStream()) {
@@ -287,12 +301,27 @@ final class UniversalBrowserCapture {
             boolean hls = mime.contains("mpegurl") || mime.contains("vnd.apple")
                     || prefix.startsWith("#EXTM3U");
             boolean dash = mime.contains("dash+xml") || prefix.contains("<MPD");
-            return mp4 || mime.startsWith("video/") || hls || dash;
+            if (mime.startsWith("audio/")) return "audio";
+            if (mp4 || mime.startsWith("video/") || hls || dash) return "video";
+            return null;
         } catch (Exception ignored) {
-            return false;
+            return null;
         } finally {
             if (connection != null) connection.disconnect();
         }
+    }
+
+    private static boolean isAudioCandidate(String value) {
+        try {
+            Uri uri = Uri.parse(value);
+            String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
+            String lower = value.toLowerCase(Locale.ROOT);
+            return path.endsWith(".m4a") || path.endsWith(".mp3") || path.endsWith(".aac")
+                    || path.endsWith(".opus") || path.endsWith(".ogg") || path.endsWith(".oga")
+                    || path.endsWith(".weba") || path.endsWith(".flac")
+                    || lower.contains("mime_type=audio") || lower.contains("mime=audio")
+                    || lower.contains("format=mp3") || lower.contains("contenttype=audio");
+        } catch (Exception ignored) { return false; }
     }
 
     private static boolean isVideoCandidate(String value) {
