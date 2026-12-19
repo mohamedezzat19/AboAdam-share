@@ -105,8 +105,6 @@ public final class HomeActivity extends Activity {
     private final LruCache<String, Bitmap> thumbnailCache = new LruCache<>(32);
     private final Set<String> thumbnailLoading = ConcurrentHashMap.newKeySet();
     private TextView connectionText;
-    private TextView transferText;
-    private ProgressBar transferProgress;
     private TransferProgressDialog senderTransferDialog;
     private TransferProgressDialog receiverTransferDialog;
     private TextView selectedText;
@@ -116,7 +114,6 @@ public final class HomeActivity extends Activity {
     private TransferLanClient sender;
     private WebShareServer webShareServer;
     private boolean receiverRegistered;
-    private long transferStartedAt;
 
     private final BroadcastReceiver transferEvents = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
@@ -1572,28 +1569,14 @@ public final class HomeActivity extends Activity {
             catch (Exception error) { toast("اسم ملف غير صالح: " + name); return; }
         }
         sender = new TransferLanClient();
-        transferStartedAt = SystemClock.elapsedRealtime();
-        LinearLayout box = dialogContent();
-        transferText = text("جارٍ تجهيز الملفات وفحص سلامتها…", 14, TEXT, true);
-        box.addView(transferText);
-        transferProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        transferProgress.setMax(1000);
-        box.addView(transferProgress, params(-1, dp(8), 0, 15, 0, 10));
         senderTransferDialog = TransferProgressDialog.show(this, "إرسال الملفات",
                 "جارٍ تجهيز الملفات وفحص سلامتها…", "إلغاء النقل",
                 () -> { if (sender != null) sender.cancel(); });
         sender.send(this, invite, files, Build.MODEL, new TransferLanClient.Listener() {
             @Override public void onProgress(String path, long fileBytes, long fileSize, long totalSent, long total) {
                 main.post(() -> {
-                    if (transferProgress != null) transferProgress.setProgress(total <= 0 ? 1000 : (int) (1000L * totalSent / total));
-                    if (transferText != null) {
-                        long elapsed = Math.max(1L, SystemClock.elapsedRealtime() - transferStartedAt);
-                        long speed = totalSent * 1000L / elapsed;
-                        long remaining = speed > 0 ? Math.max(0L, (total - totalSent) / speed) : -1L;
-                        int percent = total <= 0 ? 0 : (int) Math.min(100, totalSent * 100L / total);
-                        if (senderTransferDialog != null) senderTransferDialog.update(
-                                "جارٍ إرسال " + path, totalSent, total, false);
-                    }
+                    if (senderTransferDialog != null) senderTransferDialog.update(
+                            "جارٍ إرسال " + path, totalSent, total, false);
                 });
             }
             @Override public void onComplete(int count, long totalBytes) {
