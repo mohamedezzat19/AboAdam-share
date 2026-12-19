@@ -116,8 +116,10 @@ final class BrowserFileDownloader {
             item.put("type", type);
             item.put("mime", mime);
             item.put("url", target);
-            item.put("source_url", referer == null ? target : referer);
-            item.put("referer", referer == null ? "" : referer);
+            String savedReferer = referer == null || referer.trim().isEmpty()
+                    ? (isTikTokMediaHost(target) ? "https://www.tiktok.com/" : "") : referer.trim();
+            item.put("source_url", savedReferer.isEmpty() ? target : savedReferer);
+            item.put("referer", savedReferer);
             if (posterUrl != null && (posterUrl.startsWith("http://") || posterUrl.startsWith("https://"))) item.put("poster", posterUrl);
             item.put("status", "downloading");
             item.put("bytes", 0L);
@@ -132,8 +134,9 @@ final class BrowserFileDownloader {
         final String finalMime = mime;
         final long recordId = id;
         final String finalType = type;
-        final String finalReferer = referer == null ? "" : referer;
         final boolean tikTokMedia = isTikTokMediaHost(target);
+        final String finalReferer = referer == null || referer.trim().isEmpty()
+                ? (tikTokMedia ? "https://www.tiktok.com/" : "") : referer.trim();
         final Map<String, String> mediaHeaders = capturedHeaders == null
                 ? java.util.Collections.emptyMap() : new LinkedHashMap<>(capturedHeaders);
         String cookieValue = headerValue(mediaHeaders, "cookie");
@@ -152,7 +155,9 @@ final class BrowserFileDownloader {
                 ? capturedReferer : finalReferer;
         final String acceptHeader = headerValue(mediaHeaders, "accept");
         final String languageHeader = headerValue(mediaHeaders, "accept-language");
-        final String originHeader = headerValue(mediaHeaders, "origin");
+        final String capturedOrigin = headerValue(mediaHeaders, "origin");
+        final String originHeader = capturedOrigin != null && !capturedOrigin.isEmpty()
+                ? capturedOrigin : (tikTokMedia ? "https://www.tiktok.com" : null);
         final Context app = activity.getApplicationContext();
 
         AsyncTask.execute(() -> {
