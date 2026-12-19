@@ -241,6 +241,12 @@ public final class AppUpdater {
                         + " • " + formatBytes(speed) + "/ث");
     }
 
+    private String formatDuration(long seconds) {
+        if (seconds < 60) return seconds + " ث";
+        if (seconds < 3600) return (seconds / 60) + " د " + (seconds % 60) + " ث";
+        return (seconds / 3600) + " س " + ((seconds % 3600) / 60) + " د";
+    }
+
     private void closeProgress() {
         MAIN.post(() -> {
             if (progressDialog != null && progressDialog.isShowing()) progressDialog.dismiss();
