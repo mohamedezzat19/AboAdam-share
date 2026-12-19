@@ -25,7 +25,7 @@ final class MediaStreamVerifier {
                 for (Map.Entry<String, String> entry : headers.entrySet()) {
                     String key = entry.getKey(), value = entry.getValue();
                     if (key == null || value == null || value.isEmpty() || value.length() > 8192
-                            || value.indexOf('\\r') >= 0 || value.indexOf('\\n') >= 0) continue;
+                            || value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0) continue;
                     String lower = key.toLowerCase(java.util.Locale.ROOT);
                     if ("user-agent".equals(lower) || "referer".equals(lower) || "origin".equals(lower)
                             || "cookie".equals(lower) || "accept".equals(lower)
