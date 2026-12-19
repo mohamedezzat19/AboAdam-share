@@ -92,8 +92,18 @@ final class InstagramBrowserCapture {
             if (finished.compareAndSet(false, true)) {
                 MAIN.removeCallbacks(poll[0]);
                 cleanupHiddenWebView(decor, webView);
+                int capturedCandidates;
+                int checkedCandidates;
+                int verifiedCount;
+                synchronized (lock) {
+                    capturedCandidates = candidates.size();
+                    checkedCandidates = checked.size();
+                    verifiedCount = verifiedCandidates.size();
+                }
                 DownloadDiagnostics.recordExtraction(activity, resolvedPageUrl.get(),
-                        "انتهت مهلة الالتقاط المخفي دون العثور على مسار فيديو صالح من جلسة Instagram.");
+                        "انتهت مهلة الالتقاط المخفي دون العثور على مسار فيديو صالح من جلسة Instagram."
+                                + " إحصائيات الالتقاط: requests=" + capturedCandidates
+                                + ", verified=" + checkedCandidates + ", playable=" + verifiedCount + ".");
                 callback.onFailed("انتهت مهلة الالتقاط المخفي دون العثور على مسار فيديو صالح من جلسة Instagram");
             }
         };
