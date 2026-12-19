@@ -50,7 +50,9 @@ final class DownloadDiagnostics {
             report.put("diagnosis", diagnose(reason));
             String text = format(report);
             android.content.SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-            prefs.edit().putString(LATEST, text).apply();
+            // Commit the latest report before any caller reads it; apply() could leave
+            // the previous build's report visible for a short time.
+            prefs.edit().putString(LATEST, text).commit();
             JSONArray old;
             try { old = new JSONArray(prefs.getString(HISTORY, "[]")); } catch (Exception e) { old = new JSONArray(); }
             JSONArray next = new JSONArray();
