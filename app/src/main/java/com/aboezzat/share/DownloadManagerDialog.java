@@ -44,6 +44,7 @@ import java.util.Locale;
 import java.util.Map;
 
 final class DownloadManagerDialog {
+    private static DownloadManagerDialog activeDialog;
     private static final String PREFS = "AboEzzatSharePrefs";
     private static final String KEY = "in_app_download_items";
     private static final int BG = Color.rgb(10, 16, 29);
@@ -78,7 +79,15 @@ final class DownloadManagerDialog {
 
     static void show(Activity activity, String initialCategory, String referer) {
         if (activity == null || activity.isFinishing()) return;
+        if (activeDialog != null && activeDialog.dialog != null && activeDialog.dialog.isShowing()) {
+            activeDialog.render();
+            return;
+        }
         new DownloadManagerDialog(activity, initialCategory, referer).open();
+    }
+
+    static boolean isShowing() {
+        return activeDialog != null && activeDialog.dialog != null && activeDialog.dialog.isShowing();
     }
 
     private DownloadManagerDialog(Activity activity, String initialCategory, String referer) {
@@ -164,10 +173,14 @@ final class DownloadManagerDialog {
 
         dialog = new AlertDialog.Builder(activity, R.style.ModernDialogTheme).setView(root)
                 .setNegativeButton("إغلاق", null).create();
-        dialog.setOnDismissListener(d -> HANDLER.removeCallbacks(refreshTask));
+        dialog.setOnDismissListener(d -> {
+            HANDLER.removeCallbacks(refreshTask);
+            if (activeDialog == this) activeDialog = null;
+        });
     }
 
     private void open() {
+        activeDialog = this;
         dialog.show();
         Window window = dialog.getWindow();
         if (window != null) {
