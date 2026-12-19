@@ -56,7 +56,11 @@ public final class TransferForegroundService extends Service {
                 updateNotification("الاستقبال يعمل على " + host + ":" + port);
             }
             @Override public void onProgress(String path, long received, long total, boolean complete) {
-                if (complete) saveHistory("استقبال", path + " • " + human(total));
+                if (complete) {
+                    String publicUri = publishReceivedFile(path, total);
+                    saveReceivedItem(path, total, publicUri);
+                    saveHistory("استقبال", path + " • " + human(total));
+                }
                 sendEvent("progress", null, 0, null, path, received, total, complete);
                 updateNotification(complete ? "اكتمل استقبال " + path : "جارٍ استقبال " + path);
             }
@@ -76,6 +80,73 @@ public final class TransferForegroundService extends Service {
             stopSelf(startId);
         }
         return START_NOT_STICKY;
+    }
+
+    private String publishReceivedFile(String relativePath, long size) {
+        java.io.File source = new java.io.File(getFilesDir(),
+                "received-transfers/" + relativePath.replace("/", java.io.File.separator));
+        if (!source.isFile()) return "";
+        String name = source.getName();
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        String mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(
+                android.webkit.MimeTypeMap.getFileExtensionFromUrl(name));
+        if (mime == null) mime = "application/octet-stream";
+        android.net.Uri collection;
+        String relative;
+        if (mime.startsWith("image/")) {
+            collection = android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+            relative = android.os.Environment.DIRECTORY_PICTURES + "/AboAdam Share/";
+        } else if (mime.startsWith("video/")) {
+            collection = android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+            relative = android.os.Environment.DIRECTORY_MOVIES + "/AboAdam Share/";
+        } else if (mime.startsWith("audio/")) {
+            collection = android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+            relative = android.os.Environment.DIRECTORY_MUSIC + "/AboAdam Share/";
+        } else {
+            collection = android.provider.MediaStore.Downloads.getContentUri(
+                    android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY);
+            relative = android.os.Environment.DIRECTORY_DOWNLOADS + "/AboAdam Share/";
+        }
+        android.content.ContentValues values = new android.content.ContentValues();
+        values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+        values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
+        if (android.os.Build.VERSION.SDK_INT >= 29)
+            values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, relative);
+        android.net.Uri target = null;
+        try {
+            target = getContentResolver().insert(collection, values);
+            if (target == null) return "";
+            try (java.io.InputStream in = new java.io.FileInputStream(source);
+                 java.io.OutputStream out = getContentResolver().openOutputStream(target, "w")) {
+                if (out == null) throw new java.io.IOException("Cannot open public media destination");
+                byte[] buffer = new byte[64 * 1024];
+                int count;
+                while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                out.flush();
+            }
+            return target.toString();
+        } catch (Exception failure) {
+            if (target != null) try { getContentResolver().delete(target, null, null); }
+            catch (Exception ignored) { }
+            return "";
+        }
+    }
+
+    private void saveReceivedItem(String path, long size, String publicUri) {
+        try {
+            org.json.JSONArray items = new org.json.JSONArray(
+                    getSharedPreferences("received_items", MODE_PRIVATE).getString("items", "[]"));
+            org.json.JSONObject item = new org.json.JSONObject();
+            item.put("name", new java.io.File(path).getName());
+            item.put("path", path);
+            item.put("size", size);
+            item.put("time", System.currentTimeMillis());
+            item.put("uri", publicUri == null ? "" : publicUri);
+            org.json.JSONArray updated = new org.json.JSONArray();
+            updated.put(item);
+            for (int i = 0; i < items.length() && i < 199; i++) updated.put(items.getJSONObject(i));
+            getSharedPreferences("received_items", MODE_PRIVATE).edit().putString("items", updated.toString()).apply();
+        } catch (Exception ignored) { }
     }
 
     private void saveHistory(String type, String details) {
