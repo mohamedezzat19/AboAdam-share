@@ -332,10 +332,12 @@ final class SocialMediaDownloadFlow {
                     Map<String, String> headers = headersList != null && i < headersList.size()
                             ? headersList.get(i) : null;
                     if (videoUrl == null || videoUrl.trim().isEmpty()) continue;
-                    if (videoUrl.toLowerCase(Locale.ROOT).contains(".m3u8")) {
-                        List<HlsVariantExtractor.Variant> variants =
-                                HlsVariantExtractor.extract(videoUrl, headers);
-                        for (HlsVariantExtractor.Variant variant : variants) {
+                    List<HlsVariantExtractor.Variant> variants =
+                            HlsVariantExtractor.extract(videoUrl, headers);
+                    if (!variants.isEmpty()) {
+                        // Present every real master-playlist rendition from lower to higher quality.
+                        for (int v = variants.size() - 1; v >= 0; v--) {
+                            HlsVariantExtractor.Variant variant = variants.get(v);
                             captured.add(new Option(variant.label, variant.url,
                                     variant.audioUrl, "TikTok", headers));
                         }
