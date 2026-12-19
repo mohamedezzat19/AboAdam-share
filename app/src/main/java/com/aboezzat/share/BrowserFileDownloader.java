@@ -49,7 +49,13 @@ final class BrowserFileDownloader {
             .followSslRedirects(true)
             .build();
 
-    private BrowserFileDownloader() {}\n\n    private static void reportImmediateFailure(Activity activity, String url, String reason) {\n        if (activity == null) return;\n        DownloadDiagnostics.recordExtraction(activity, url, reason);\n        activity.runOnUiThread(() -> DownloadDiagnostics.showLatest(activity));\n    }
+    private BrowserFileDownloader() {}
+
+    private static void reportImmediateFailure(Activity activity, String url, String reason) {
+        if (activity == null) return;
+        DownloadDiagnostics.recordExtraction(activity, url, reason);
+        activity.runOnUiThread(() -> DownloadDiagnostics.showLatest(activity));
+    }
 
     static void start(Activity activity, String url, String type, String hintedMime, String referer) {
         start(activity, url, type, hintedMime, referer, null, null);
@@ -93,7 +99,9 @@ final class BrowserFileDownloader {
             item.put("file", fileName);
             item.put("type", type);
             item.put("mime", mime);
-            item.put("url", target);\n            item.put("source_url", referer == null ? target : referer);\n            item.put("referer", referer == null ? "" : referer);
+            item.put("url", target);
+            item.put("source_url", referer == null ? target : referer);
+            item.put("referer", referer == null ? "" : referer);
             if (posterUrl != null && (posterUrl.startsWith("http://") || posterUrl.startsWith("https://"))) item.put("poster", posterUrl);
             item.put("status", "downloading");
             item.put("bytes", 0L);
@@ -208,7 +216,8 @@ final class BrowserFileDownloader {
         JSONObject record = new JSONObject();
         try {
             record.put("id", id); record.put("title", safeTitle); record.put("file", fileName);
-            record.put("type", "video"); record.put("mime", "video/mp4"); record.put("url", source);\n            record.put("source_url", pageReferer.isEmpty() ? source : pageReferer); record.put("referer", pageReferer);
+            record.put("type", "video"); record.put("mime", "video/mp4"); record.put("url", source);
+            record.put("source_url", pageReferer.isEmpty() ? source : pageReferer); record.put("referer", pageReferer);
             record.put("status", "downloading"); record.put("bytes", 0L); record.put("total", -1L);
             record.put("progress", -1); record.put("created", System.currentTimeMillis());
             record.put("operation", "adaptive-video"); saveItem(activity, record);
