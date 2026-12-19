@@ -651,8 +651,10 @@ public final class HomeActivity extends Activity {
                         : "audio".equals(kind) ? Manifest.permission.READ_MEDIA_AUDIO
                         : Manifest.permission.READ_EXTERNAL_STORAGE;
                 granted = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
-                        || (Build.VERSION.SDK_INT >= 34 && checkSelfPermission(
-                        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED") == PackageManager.PERMISSION_GRANTED);
+                        || (Build.VERSION.SDK_INT >= 34
+                        && ("image".equals(kind) || "video".equals(kind))
+                        && checkSelfPermission("android.permission.READ_MEDIA_VISUAL_USER_SELECTED")
+                        == PackageManager.PERMISSION_GRANTED);
             }
             if (granted && kind != null && !kind.isEmpty()) showMediaLibrary(kind);
             else toast("لازم تسمح بالوصول للملفات علشان نعرضها");
