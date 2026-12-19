@@ -25,7 +25,21 @@ final class DownloadDiagnostics {
     private static final String PREFS = "AboEzzatSharePrefs";
     private static final String LATEST = "latest_download_diagnostic";
     private static final String HISTORY = "download_diagnostic_history";
+    private static final String EXTRACTION_SOURCE = "active_extraction_source";
+    private static final String EXTRACTION_ATTEMPTS = "active_extraction_attempts";
     private DownloadDiagnostics() {}
+
+    static void beginExtraction(Context context, String pageUrl) {
+        if (context == null) return;
+        try {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putString(EXTRACTION_SOURCE, pageUrl == null ? "" : pageUrl)
+                    .putString(EXTRACTION_ATTEMPTS, "[]").commit();
+            recordExtraction(context, pageUrl, "بدأت جلسة استخراج جديدة.");
+        } catch (Exception error) {
+            android.util.Log.w("AboAdamDiagnostics", "Could not start extraction log", error);
+        }
+    }
 
     static void record(Context context, JSONObject item, String phase, String reason) {
         if (context == null) return;
@@ -61,6 +75,19 @@ final class DownloadDiagnostics {
             report.put("total_bytes", item == null ? -1 : item.optLong("total", -1));
             report.put("network", network(context));
             report.put("diagnosis", diagnose(reason));
+            if ("page-extraction".equals(report.optString("operation", ""))) {
+                android.content.SharedPreferences extractionPrefs =
+                        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                String source = report.optString("source_url", "");
+                String activeSource = extractionPrefs.getString(EXTRACTION_SOURCE, "");
+                if (!source.isEmpty() && source.equals(activeSource)) {
+                    try {
+                        JSONArray attempts = new JSONArray(extractionPrefs.getString(EXTRACTION_ATTEMPTS, "[]"));
+                        report.put("attempts_count", attempts.length());
+                        report.put("attempts_detail", attempts);
+                    } catch (Exception ignored) { }
+                }
+            }
             report.put("thread", Thread.currentThread().getName());
             report.put("app_data_dir", context.getApplicationInfo().dataDir);
             report.put("locale", Locale.getDefault().toLanguageTag());
@@ -87,10 +114,33 @@ final class DownloadDiagnostics {
     }
 
     static void recordExtraction(Context context, String pageUrl, String reason) {
-        JSONObject item = new JSONObject();
-        try { item.put("source_url", pageUrl); item.put("url", ""); item.put("type", "video"); item.put("operation", "page-extraction"); }
-        catch (Exception ignored) {}
-        record(context, item, "استخراج رابط الفيديو من الصفحة", reason);
+        if (context == null) return;
+        try {
+            android.content.SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            String source = pageUrl == null ? "" : pageUrl;
+            String activeSource = prefs.getString(EXTRACTION_SOURCE, "");
+            if (!source.isEmpty() && source.equals(activeSource)) {
+                JSONArray attempts;
+                try { attempts = new JSONArray(prefs.getString(EXTRACTION_ATTEMPTS, "[]")); }
+                catch (Exception ignored) { attempts = new JSONArray(); }
+                JSONObject event = new JSONObject();
+                event.put("time", new SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(new Date()));
+                event.put("detail", reason == null ? "سبب غير محدد" : reason);
+                attempts.put(event);
+                JSONArray bounded = new JSONArray();
+                int start = Math.max(0, attempts.length() - 30);
+                for (int i = start; i < attempts.length(); i++) bounded.put(attempts.get(i));
+                prefs.edit().putString(EXTRACTION_ATTEMPTS, bounded.toString()).commit();
+            }
+            JSONObject item = new JSONObject();
+            item.put("source_url", source);
+            item.put("url", "");
+            item.put("type", "video");
+            item.put("operation", "page-extraction");
+            record(context, item, "استخراج رابط الفيديو من الصفحة", reason);
+        } catch (Exception error) {
+            android.util.Log.w("AboAdamDiagnostics", "Could not append extraction attempt", error);
+        }
     }
 
     static void showLatest(Activity activity) {
@@ -192,7 +242,7 @@ final class DownloadDiagnostics {
                 "installed_version_name","installed_version_code",
                 "first_install_time","last_update_time","device","android","phase","reason","diagnosis",
                 "title","type","operation","source_url","media_url","referer","file","received_bytes",
-                "total_bytes","network","thread","app_data_dir","locale","timezone","version_lookup_error"};
+                "total_bytes","network","attempts_count","attempts_detail","thread","app_data_dir","locale","timezone","version_lookup_error"};
         StringBuilder out = new StringBuilder("AboAdam Share • Download Diagnostic\n");
         for (String key : keys) out.append(key).append(": ").append(r.optString(key, "")).append('\n');
         return out.toString();
