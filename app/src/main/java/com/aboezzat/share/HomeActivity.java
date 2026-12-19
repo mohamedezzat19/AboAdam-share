@@ -2070,9 +2070,10 @@ public final class HomeActivity extends Activity {
                 String receivedName = item.optString("details", "");
                 int split = receivedName.indexOf(" • ");
                 if (split >= 0) receivedName = receivedName.substring(0, split);
-                org.json.JSONArray received = new org.json.JSONArray(getSharedPreferences(
-                        "received_items", MODE_PRIVATE).getString("items", "[]"));
-                for (int ri = 0; ri < received.length(); ri++) {
+                try {
+                    org.json.JSONArray received = new org.json.JSONArray(getSharedPreferences(
+                            "received_items", MODE_PRIVATE).getString("items", "[]"));
+                    for (int ri = 0; ri < received.length(); ri++) {
                     org.json.JSONObject saved = received.optJSONObject(ri);
                     if (saved == null || !receivedName.equals(saved.optString("path"))
                             && !receivedName.equals(saved.optString("name"))) continue;
@@ -2092,8 +2093,9 @@ public final class HomeActivity extends Activity {
                             main.post(() -> { if (loaded != null && !isFinishing()) preview.setImageBitmap(loaded); });
                         });
                     }
-                    break;
-                }
+                        break;
+                    }
+                } catch (org.json.JSONException ignored) { }
             }
             LinearLayout details = new LinearLayout(this);
             details.setOrientation(LinearLayout.VERTICAL);
