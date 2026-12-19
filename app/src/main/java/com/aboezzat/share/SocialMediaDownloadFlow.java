@@ -483,8 +483,9 @@ final class SocialMediaDownloadFlow {
                 MAIN.removeCallbacks(newPipeTimeout);
                 if (activity.isFinishing() || !loading.isShowing()) return;
                 ArrayList<Option> options = new ArrayList<>();
-                for (YoutubeDirectExtractor.QualityOption q : qualities)
-                    options.add(new Option(q.quality, q.videoUrl, q.audioUrl, q.title));
+                if (qualities != null) for (YoutubeDirectExtractor.QualityOption q : qualities)
+                    if (q != null && q.videoUrl != null && !q.videoUrl.trim().isEmpty())
+                        options.add(new Option(q.quality, q.videoUrl, q.audioUrl, q.title));
                 addPendingOptions(pageUrl, options);
                 tryInstagramFastFallback(activity, pageUrl, loading);
             }
@@ -500,7 +501,6 @@ final class SocialMediaDownloadFlow {
 
     private static void tryInstagramFastFallback(Activity activity, String pageUrl, AlertDialog loading) {
         if (activity.isFinishing() || !loading.isShowing()) return;
-        updateExtractionAttempt(loading, 3, 3, "الطريقة 3: FastMediaExtractor");
         updateExtractionAttempt(loading, 3, 3, "الطريقة 3: FastMediaExtractor");
         DownloadDiagnostics.recordExtraction(activity, pageUrl,
                 "جارٍ تنفيذ الطريقة 3 (FastMediaExtractor) بعد تعذر الطريقتين السابقتين.");
