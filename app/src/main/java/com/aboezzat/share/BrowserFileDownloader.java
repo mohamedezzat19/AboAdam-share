@@ -152,6 +152,7 @@ final class BrowserFileDownloader {
                 ? capturedReferer : finalReferer;
         final String acceptHeader = headerValue(mediaHeaders, "accept");
         final String languageHeader = headerValue(mediaHeaders, "accept-language");
+        final String originHeader = headerValue(mediaHeaders, "origin");
         final Context app = activity.getApplicationContext();
 
         AsyncTask.execute(() -> {
@@ -172,6 +173,9 @@ final class BrowserFileDownloader {
                 }
                 if (languageHeader != null && !languageHeader.isEmpty()) {
                     requestBuilder.header("Accept-Language", languageHeader);
+                }
+                if (originHeader != null && !originHeader.isEmpty()) {
+                    requestBuilder.header("Origin", originHeader);
                 }
 
                 Call activeCall = CLIENT.newCall(requestBuilder.build());
