@@ -108,16 +108,20 @@ public final class TransferForegroundService extends Service {
         } else if (mime.startsWith("audio/")) {
             collection = android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
             relative = android.os.Environment.DIRECTORY_MUSIC + "/AboAdam Share/";
-        } else {
+        } else if (android.os.Build.VERSION.SDK_INT >= 29) {
             collection = android.provider.MediaStore.Downloads.getContentUri(
                     android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY);
             relative = android.os.Environment.DIRECTORY_DOWNLOADS + "/AboAdam Share/";
+        } else {
+            return "";
         }
         android.content.ContentValues values = new android.content.ContentValues();
         values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
         values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
-        if (android.os.Build.VERSION.SDK_INT >= 29)
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
             values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, relative);
+            values.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1);
+        }
         android.net.Uri target = null;
         try {
             target = getContentResolver().insert(collection, values);
@@ -129,6 +133,11 @@ public final class TransferForegroundService extends Service {
                 int count;
                 while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
                 out.flush();
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                android.content.ContentValues ready = new android.content.ContentValues();
+                ready.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0);
+                getContentResolver().update(target, ready, null, null);
             }
             return target.toString();
         } catch (Exception failure) {
