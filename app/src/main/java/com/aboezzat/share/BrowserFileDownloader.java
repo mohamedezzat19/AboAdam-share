@@ -140,6 +140,7 @@ final class BrowserFileDownloader {
             saveItem(activity, item);
         } catch (Exception ignored) {}
         openDownloadManager(activity, referer);
+        BackgroundWorkService.start(activity, "download:" + id, "جارٍ تنزيل الملف");
 
         final String finalName = fileName;
         final String finalMime = mime;
@@ -307,6 +308,7 @@ final class BrowserFileDownloader {
             record.put("operation", "adaptive-video"); saveItem(activity, record);
         } catch (Exception ignored) { }
         openDownloadManager(activity, pageReferer);
+        BackgroundWorkService.start(activity, "download:" + id, "جارٍ تنزيل الفيديو ودمج الصوت والصورة");
         Toast.makeText(activity, "بدأ تنزيل الفيديو المتكيف ودمج الصوت والصورة", Toast.LENGTH_SHORT).show();
         final String ua = WebSettings.getDefaultUserAgent(activity);
         AsyncTask.execute(() -> {
@@ -405,6 +407,7 @@ final class BrowserFileDownloader {
             saveItem(activity, record);
         } catch (Exception ignored) {}
         openDownloadManager(activity, pageReferer);
+        BackgroundWorkService.start(activity, "download:" + id, "جارٍ استخراج الصوت وتنزيله");
         Toast.makeText(activity, "بدأ استخراج الصوت وتحويله إلى MP3", Toast.LENGTH_SHORT).show();
         AsyncTask.execute(() -> {
             File input = null, output = null;
@@ -541,6 +544,7 @@ final class BrowserFileDownloader {
             saveItem(activity, record);
         } catch (Exception ignored) {}
         openDownloadManager(activity, referer);
+        BackgroundWorkService.start(activity, "download:" + recordId, "جارٍ تنزيل الفيديو والصوت ودمجهما");
         Toast.makeText(activity, "بدأ تنزيل مسار الفيديو والصوت ودمجهما في ملف واحد", Toast.LENGTH_LONG).show();
         final Context app = activity.getApplicationContext();
         final String pageReferer = referer == null ? "" : referer.trim();
@@ -863,6 +867,8 @@ final class BrowserFileDownloader {
             item.put("progress", total > 0 ? (int) Math.min(99, bytes * 100L / total) : -1);
             item.put("status", "downloading");
             saveItem(context, item);
+            BackgroundWorkService.update(context, "download:" + id,
+                    total > 0 ? humanBytes(bytes) + " من " + humanBytes(total) : humanBytes(bytes) + " تم تنزيلها");
         } catch (Exception ignored) {}
     }
 
@@ -876,6 +882,8 @@ final class BrowserFileDownloader {
             item.put("stage", stage == null ? "جارٍ العمل" : stage);
             item.put("status", "downloading");
             saveItem(context, item);
+            BackgroundWorkService.update(context, "download:" + id,
+                    (stage == null ? "جارٍ تجهيز الملف" : stage) + " • " + humanBytes(bytes));
         } catch (Exception ignored) {}
     }
 
@@ -889,6 +897,7 @@ final class BrowserFileDownloader {
             item.put("progress", 100);
             item.put("status", "complete");
             saveItem(context, item);
+            BackgroundWorkService.finish(context, "download:" + id);
         } catch (Exception ignored) {}
     }
 
@@ -900,7 +909,17 @@ final class BrowserFileDownloader {
             item.put("error", error);
             item.put("progress", 0);
             saveItem(context, item);
+            BackgroundWorkService.finish(context, "download:" + id);
         } catch (Exception ignored) {}
+    }
+
+    private static String humanBytes(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        double value = bytes;
+        String[] units = {"KB", "MB", "GB"};
+        int index = -1;
+        do { value /= 1024.0; index++; } while (value >= 1024 && index < units.length - 1);
+        return String.format(Locale.US, "%.1f %s", value, units[index]);
     }
 
     private static synchronized JSONObject findItem(Context context, long id) {
