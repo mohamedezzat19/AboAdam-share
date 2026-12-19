@@ -281,6 +281,77 @@ final class SocialMediaDownloadFlow {
         }
     }
 
+    private static String mediaIdentity(String mediaUrl) {
+        if (mediaUrl == null) return "";
+        try {
+            Uri uri = Uri.parse(mediaUrl);
+            String[] keys = {"video_id", "videoid", "aweme_id", "item_id", "media_id",
+                    "clip_id", "story_id", "reel_id", "v", "id"};
+            for (String key : keys) {
+                String value = uri.getQueryParameter(key);
+                if (value != null && value.trim().length() >= 5) return value.trim();
+            }
+            String path = uri.getPath();
+            if (path != null) {
+                java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
+                        "(?i)/(?:video|videos|clip|reel|watch)/([A-Za-z0-9_-]{5,})").matcher(path);
+                if (matcher.find()) return matcher.group(1);
+            }
+        } catch (Exception ignored) { }
+        return "";
+    }
+
+    private static Map<String, String> mergeCompatibleMediaHeaders(Map<String, String> video,
+                                                                    Map<String, String> audio) {
+        LinkedHashMap<String, String> merged = new LinkedHashMap<>();
+        if (video != null) merged.putAll(video);
+        if (audio == null) return merged;
+        String[] sensitive = {"cookie", "user-agent", "referer", "origin"};
+        for (String key : sensitive) {
+            String left = null, right = null;
+            if (video != null) for (Map.Entry<String, String> entry : video.entrySet())
+                if (key.equalsIgnoreCase(entry.getKey())) left = entry.getValue();
+            for (Map.Entry<String, String> entry : audio.entrySet())
+                if (key.equalsIgnoreCase(entry.getKey())) right = entry.getValue();
+            if (left != null && right != null && !left.equals(right)) return null;
+        }
+        for (Map.Entry<String, String> entry : audio.entrySet()) {
+            boolean exists = false;
+            for (String key : merged.keySet()) if (key.equalsIgnoreCase(entry.getKey())) { exists = true; break; }
+            if (!exists) merged.put(entry.getKey(), entry.getValue());
+        }
+        return merged;
+    }
+
+    private static ArrayList<Option> attachOnlyIdentityMatchedAudio(String pageUrl, List<Option> videoOptions) {
+        ArrayList<Option> result = new ArrayList<>();
+        ArrayList<YoutubeDirectExtractor.QualityOption> audioOptions = PENDING_CAPTURED_AUDIO.get(pageUrl);
+        Map<String, Map<String, String>> audioHeaders = PENDING_AUDIO_HEADERS.get(pageUrl);
+        if (videoOptions == null) return result;
+        for (Option video : videoOptions) {
+            if (video == null || video.audio != null) { result.add(video); continue; }
+            String videoId = mediaIdentity(video.video);
+            YoutubeDirectExtractor.QualityOption match = null;
+            int matches = 0;
+            if (!videoId.isEmpty() && audioOptions != null) {
+                for (YoutubeDirectExtractor.QualityOption audio : audioOptions) {
+                    if (audio == null || audio.videoUrl == null) continue;
+                    if (videoId.equals(mediaIdentity(audio.videoUrl))) { match = audio; matches++; }
+                }
+            }
+            if (matches == 1) {
+                Map<String, String> audioHeader = audioHeaders == null ? null : audioHeaders.get(match.videoUrl);
+                Map<String, String> merged = mergeCompatibleMediaHeaders(video.headers, audioHeader);
+                if (merged != null) {
+                    result.add(new Option(video.label, video.video, match.videoUrl, video.title, merged));
+                    continue;
+                }
+            }
+            result.add(video);
+        }
+        return result;
+    }
+
     private static void addPendingOptions(String pageUrl, List<Option> options) {
         if (pageUrl == null || options == null || options.isEmpty()) return;
         ArrayList<Option> bucket = PENDING_OPTIONS.computeIfAbsent(pageUrl,
@@ -385,7 +456,8 @@ final class SocialMediaDownloadFlow {
                     }
                     LinkedHashMap<String, Option> unique = new LinkedHashMap<>();
                     for (Option option : options) unique.put(option.video, option);
-                    ArrayList<Option> finalOptions = new ArrayList<>(unique.values());
+                    ArrayList<Option> finalOptions = attachOnlyIdentityMatchedAudio(
+                            pageUrl, new ArrayList<>(unique.values()));
                     MAIN.post(() -> {
                         if (activity.isFinishing() || !loading.isShowing()) return;
                         if (!finalOptions.isEmpty()) addPendingOptions(pageUrl, finalOptions);
