@@ -107,6 +107,7 @@ public final class HomeActivity extends Activity {
     private TextView connectionText;
     private TransferProgressDialog senderTransferDialog;
     private TransferProgressDialog receiverTransferDialog;
+    private AlertDialog receiveQrDialog;
     private TextView selectedText;
     private final ArrayList<Uri> selectedUris = new ArrayList<>();
     private final ArrayList<String> selectedNames = new ArrayList<>();
@@ -130,6 +131,8 @@ public final class HomeActivity extends Activity {
                 long total = intent.getLongExtra("total", 0);
                 String path = intent.getStringExtra("detail");
                 boolean complete = intent.getBooleanExtra("complete", false);
+                if (receiveQrDialog != null && receiveQrDialog.isShowing()) receiveQrDialog.dismiss();
+                activeInvite = "";
                 updateProgress(done, total, path == null ? "جارٍ استقبال الملفات" : "استقبال: " + path, complete);
             } else if ("error".equals(type)) {
                 String message = intent.getStringExtra("detail");
@@ -711,11 +714,15 @@ public final class HomeActivity extends Activity {
             openWebSharePicker();
         });
         content.addView(webShare, params(-1, -2, 0, 12, 0, 0));
-        AlertDialog dialog = new AlertDialog.Builder(this).setView(content)
+        receiveQrDialog = new AlertDialog.Builder(this, R.style.ModernDialogTheme).setView(content)
                 .setNegativeButton("إيقاف الاستقبال", (d, w) -> TransferForegroundService.stop(this))
-                .setPositiveButton("تم", null).create();
-        dialog.show();
-        dialog.getWindow().setBackgroundDrawable(round(SURFACE, 22, SURFACE));
+                .setPositiveButton("إخفاء الرمز", null).create();
+        receiveQrDialog.setOnDismissListener(d -> receiveQrDialog = null);
+        receiveQrDialog.show();
+        if (receiveQrDialog.getWindow() != null) {
+            receiveQrDialog.getWindow().setBackgroundDrawable(round(SURFACE, 22, SURFACE));
+            receiveQrDialog.getWindow().setLayout(-1, -2);
+        }
     }
 
     private Bitmap makeQr(String value) {
@@ -1676,8 +1683,161 @@ public final class HomeActivity extends Activity {
     }
 
     private void showReceivedFolder() {
-        java.io.File folder = new java.io.File(getFilesDir(), "received-transfers");
-        toast(folder.exists() ? "الملفات المستلمة محفوظة داخل مساحة التطبيق." : "لا توجد ملفات مستلمة بعد.");
+        org.json.JSONArray items;
+        try {
+            items = new org.json.JSONArray(getSharedPreferences("received_items", MODE_PRIVATE)
+                    .getString("items", "[]"));
+        } catch (Exception ignored) { items = new org.json.JSONArray(); }
+        LinearLayout content = dialogContent();
+        content.setPadding(dp(16), dp(14), dp(16), dp(12));
+        content.addView(text("ملفاتك المستلمة", 21, TEXT, true));
+        content.addView(text("افتح الملف أو شاركه أو احذفه. الصور والفيديوهات تُحفظ أيضًا في المعرض.",
+                11, MUTED, false), params(-1, -2, 0, 5, 0, 12));
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list);
+        content.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        AlertDialog dialog = new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                .setView(content).setPositiveButton("إغلاق", null).create();
+        if (items.length() == 0) {
+            TextView empty = text("لا توجد ملفات مستلمة حتى الآن", 14, MUTED, true);
+            empty.setGravity(Gravity.CENTER);
+            list.addView(empty, new LinearLayout.LayoutParams(-1, dp(140)));
+        }
+        for (int i = 0; i < items.length(); i++) {
+            org.json.JSONObject item = items.optJSONObject(i);
+            if (item == null) continue;
+            final String name = item.optString("name", "ملف مستلم");
+            final String storedUri = item.optString("uri", "");
+            final String privatePath = item.optString("path", "");
+            final long size = item.optLong("size", 0);
+            final long time = item.optLong("time", 0);
+            final int itemIndex = i;
+            Uri fileUri = receivedUri(storedUri, privatePath);
+            String mime = getReceivedMime(name);
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.HORIZONTAL);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setPadding(dp(9), dp(9), dp(9), dp(9));
+            card.setBackground(round(SURFACE_2, 15, Color.rgb(48, 67, 96)));
+            ImageView thumb = new ImageView(this);
+            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            thumb.setImageResource(receivedIcon(mime));
+            if (fileUri != null && (mime.startsWith("image/") || mime.startsWith("video/"))) {
+                final Uri thumbUri = fileUri;
+                mediaExecutor.execute(() -> {
+                    Bitmap bitmap = null;
+                    try { bitmap = getContentResolver().loadThumbnail(thumbUri,
+                            new android.util.Size(dp(144), dp(144)), null); }
+                    catch (Exception ignored) { }
+                    final Bitmap loaded = bitmap;
+                    main.post(() -> { if (loaded != null && !isFinishing()) thumb.setImageBitmap(loaded); });
+                });
+            }
+            card.addView(thumb, params(68, 68, 0, 0, 10, 0));
+            LinearLayout details = new LinearLayout(this);
+            details.setOrientation(LinearLayout.VERTICAL);
+            TextView title = text(name, 13, TEXT, true);
+            title.setMaxLines(2);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            details.addView(title);
+            details.addView(text(human(size) + " • " +
+                    android.text.format.DateFormat.format("yyyy/MM/dd HH:mm", time), 10, MUTED, false));
+            card.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
+            card.setOnClickListener(v -> openReceivedFile(storedUri, privatePath, name));
+            list.addView(card, params(-1, -2, 0, 0, 0, 7));
+            LinearLayout actions = new LinearLayout(this);
+            actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            Button open = new Button(this); open.setText("فتح");
+            open.setOnClickListener(v -> openReceivedFile(storedUri, privatePath, name));
+            Button share = new Button(this); share.setText("مشاركة");
+            share.setOnClickListener(v -> shareReceivedFile(storedUri, privatePath, name));
+            Button delete = new Button(this); delete.setText("حذف");
+            delete.setOnClickListener(v -> new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                    .setTitle("حذف الملف؟").setMessage(name)
+                    .setNegativeButton("إلغاء", null)
+                    .setPositiveButton("حذف", (d, w) -> {
+                        deleteReceivedFile(storedUri, privatePath);
+                        removeReceivedRecord(itemIndex);
+                        dialog.dismiss();
+                        showReceivedFolder();
+                    }).show());
+            actions.addView(open); actions.addView(share); actions.addView(delete);
+            list.addView(actions, params(-1, 48, 0, 0, 0, 8));
+        }
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(round(SURFACE, 20, SURFACE));
+            dialog.getWindow().setLayout(-1, -1);
+        }
+    }
+
+    private Uri receivedUri(String publicUri, String privatePath) {
+        try { if (publicUri != null && !publicUri.isEmpty()) return Uri.parse(publicUri); }
+        catch (Exception ignored) { }
+        try {
+            java.io.File file = new java.io.File(getFilesDir(), "received-transfers/" +
+                    (privatePath == null ? "" : privatePath.replace("/", java.io.File.separator)));
+            if (file.isFile()) return androidx.core.content.FileProvider.getUriForFile(
+                    this, getPackageName() + ".fileprovider", file);
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    private String getReceivedMime(String name) {
+        String ext = android.webkit.MimeTypeMap.getFileExtensionFromUrl(name);
+        String mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(
+                ext == null ? "" : ext.toLowerCase(Locale.ROOT));
+        return mime == null ? "application/octet-stream" : mime;
+    }
+
+    private int receivedIcon(String mime) {
+        return mime.startsWith("video/") ? R.drawable.ic_share_video
+                : mime.startsWith("image/") ? R.drawable.ic_share_photos
+                : mime.startsWith("audio/") ? R.drawable.ic_share_music : R.drawable.ic_share_documents;
+    }
+
+    private void openReceivedFile(String publicUri, String privatePath, String name) {
+        Uri uri = receivedUri(publicUri, privatePath);
+        if (uri == null) { toast("الملف غير متاح"); return; }
+        Intent view = new Intent(Intent.ACTION_VIEW);
+        view.setDataAndType(uri, getReceivedMime(name));
+        view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try { startActivity(Intent.createChooser(view, "فتح الملف")); }
+        catch (Exception error) { toast("لا يوجد تطبيق مناسب لفتح هذا الملف"); }
+    }
+
+    private void shareReceivedFile(String publicUri, String privatePath, String name) {
+        Uri uri = receivedUri(publicUri, privatePath);
+        if (uri == null) { toast("الملف غير متاح"); return; }
+        Intent share = new Intent(Intent.ACTION_SEND);
+        share.setType(getReceivedMime(name));
+        share.putExtra(Intent.EXTRA_STREAM, uri);
+        share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivity(Intent.createChooser(share, "مشاركة الملف"));
+    }
+
+    private void deleteReceivedFile(String publicUri, String privatePath) {
+        try {
+            if (publicUri != null && !publicUri.isEmpty())
+                getContentResolver().delete(Uri.parse(publicUri), null, null);
+        } catch (Exception ignored) { }
+        try {
+            java.io.File file = new java.io.File(getFilesDir(), "received-transfers/" +
+                    (privatePath == null ? "" : privatePath.replace("/", java.io.File.separator)));
+            if (file.isFile()) file.delete();
+        } catch (Exception ignored) { }
+    }
+
+    private void removeReceivedRecord(int index) {
+        try {
+            org.json.JSONArray old = new org.json.JSONArray(getSharedPreferences("received_items", MODE_PRIVATE)
+                    .getString("items", "[]"));
+            org.json.JSONArray next = new org.json.JSONArray();
+            for (int i = 0; i < old.length(); i++) if (i != index) next.put(old.getJSONObject(i));
+            getSharedPreferences("received_items", MODE_PRIVATE).edit().putString("items", next.toString()).apply();
+        } catch (Exception ignored) { }
     }
 
     private void saveHistory(String type, String details) {
@@ -1703,24 +1863,49 @@ public final class HomeActivity extends Activity {
             items = new org.json.JSONArray(getSharedPreferences("transfer_history", MODE_PRIVATE)
                     .getString("items", "[]"));
         } catch (Exception ignored) { items = new org.json.JSONArray(); }
+        LinearLayout content = dialogContent();
+        content.addView(text("سجل عمليات النقل", 20, TEXT, true));
+        content.addView(text("آخر عمليات الإرسال والاستقبال", 11, MUTED, false),
+                params(-1, -2, 0, 4, 0, 12));
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list);
+        content.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
         if (items.length() == 0) {
-            new AlertDialog.Builder(this).setTitle("سجل النقل")
-                    .setMessage("لسه مفيش عمليات نقل مكتملة.")
-                    .setPositiveButton("حسنًا", null).show();
-            return;
+            TextView empty = text("لسه مفيش عمليات نقل مكتملة", 14, MUTED, true);
+            empty.setGravity(Gravity.CENTER);
+            list.addView(empty, new LinearLayout.LayoutParams(-1, dp(130)));
         }
-        StringBuilder history = new StringBuilder();
         java.text.SimpleDateFormat format = new java.text.SimpleDateFormat("yyyy/MM/dd  HH:mm",
                 java.util.Locale.getDefault());
         for (int i = 0; i < items.length(); i++) {
             org.json.JSONObject item = items.optJSONObject(i);
             if (item == null) continue;
-            history.append(item.optString("type")).append("  •  ")
-                    .append(item.optString("details")).append("\n")
-                    .append(format.format(new java.util.Date(item.optLong("time")))).append("\n\n");
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(12), dp(11), dp(12), dp(11));
+            row.setBackground(round(SURFACE_2, 14, Color.rgb(48, 67, 96)));
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(item.optString("type").contains("استقبال")
+                    ? R.drawable.ic_share_receive : R.drawable.ic_share_send);
+            row.addView(icon, params(34, 34, 0, 0, 10, 0));
+            LinearLayout details = new LinearLayout(this);
+            details.setOrientation(LinearLayout.VERTICAL);
+            details.addView(text(item.optString("details"), 12, TEXT, true));
+            details.addView(text(item.optString("type") + " • " +
+                    format.format(new java.util.Date(item.optLong("time"))), 10, MUTED, false));
+            row.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
+            list.addView(row, params(-1, -2, 0, 0, 0, 7));
         }
-        new AlertDialog.Builder(this).setTitle("سجل آخر عمليات النقل")
-                .setMessage(history.toString()).setPositiveButton("إغلاق", null).show();
+        AlertDialog dialog = new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                .setView(content).setPositiveButton("إغلاق", null).create();
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(round(SURFACE, 20, SURFACE));
+            dialog.getWindow().setLayout(-1, -1);
+        }
     }
 
     private void handleIncomingFiles(Intent intent) {
