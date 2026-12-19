@@ -58,7 +58,7 @@ final class TikTokBrowserCapture {
         final Object lock = new Object();
         final AtomicBoolean validating = new AtomicBoolean(false);
         final AtomicBoolean finished = new AtomicBoolean(false);
-        final String fallbackAgent = WebSettings.getDefaultUserAgent(activity);
+        final String fallbackAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
         final WebView webView = new WebView(activity);
         final android.view.ViewGroup decor = (android.view.ViewGroup) activity.getWindow().getDecorView();
 
