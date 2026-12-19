@@ -129,7 +129,6 @@ final class BrowserFileDownloader {
             saveItem(activity, item);
         } catch (Exception ignored) {}
 
-        Toast.makeText(activity, "بدأ تنزيل الملف داخل متصفح AboEzzat", Toast.LENGTH_SHORT).show();
         final String finalName = fileName;
         final String finalMime = mime;
         final long recordId = id;
@@ -250,20 +249,22 @@ final class BrowserFileDownloader {
                 String sourcePage = failedItem == null ? finalReferer
                         : failedItem.optString("source_url", finalReferer);
                 boolean tiktokPage = isTikTokPageUrl(sourcePage);
-                if (tikTokMedia && tiktokPage && failureReason.contains("403")
-                        && activity != null && !activity.isFinishing()) {
-                    activity.runOnUiThread(() -> {
-                        Toast.makeText(activity,
-                                "TikTok رفض الرابط المباشر؛ جاري فتح جلسة المتصفح لالتقاط المسار الصحيح",
-                                Toast.LENGTH_LONG).show();
-                        SocialMediaDownloadFlow.startTikTokBrowserCapture(activity, sourcePage);
-                    });
-                } else if (activity != null) {
+                boolean hiddenTikTokFallback = tikTokMedia && tiktokPage
+                        && failureReason.contains("403") && activity != null
+                        && !activity.isFinishing();
+                if (hiddenTikTokFallback) {
+                    // Keep the retry entirely silent; the hidden capture owns the next UI
+                    // transition and only opens the quality chooser after validation.
+                    activity.runOnUiThread(() ->
+                            SocialMediaDownloadFlow.startTikTokBrowserCapture(activity, sourcePage));
+                } else if (activity != null && !tikTokMedia) {
                     activity.runOnUiThread(() -> DownloadDiagnostics.showLatest(activity));
                 }
-                String message = error.getMessage() == null ? "فشل التنزيل" : error.getMessage();
-                if (activity != null) activity.runOnUiThread(() ->
-                        Toast.makeText(activity, "لم يكتمل التنزيل: " + message, Toast.LENGTH_LONG).show());
+                if (activity != null && !hiddenTikTokFallback) {
+                    String message = error.getMessage() == null ? "فشل التنزيل" : error.getMessage();
+                    activity.runOnUiThread(() ->
+                            Toast.makeText(activity, "لم يكتمل التنزيل: " + message, Toast.LENGTH_LONG).show());
+                }
             } finally {
                 ACTIVE_CALLS.remove(recordId);
             }
