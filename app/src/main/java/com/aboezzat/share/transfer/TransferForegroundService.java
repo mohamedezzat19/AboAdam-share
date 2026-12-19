@@ -10,6 +10,9 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.IBinder;
+import android.net.nsd.NsdManager;
+import android.net.nsd.NsdServiceInfo;
+import java.nio.charset.StandardCharsets;
 
 import com.aboezzat.share.HomeActivity;
 import com.aboezzat.share.R;
@@ -24,6 +27,8 @@ public final class TransferForegroundService extends Service {
     private static final int NOTIFICATION_ID = 4812;
     private static final String PREFS = "transfer_service_state";
     private TransferLanServer server;
+    private NsdManager nsdManager;
+    private NsdManager.RegistrationListener registrationListener;
 
     public static void start(Context context) {
         Intent intent = new Intent(context, TransferForegroundService.class).setAction(ACTION_START);
@@ -53,6 +58,7 @@ public final class TransferForegroundService extends Service {
                 prefs.edit().putBoolean("running", true).putString("host", host)
                         .putInt("port", port).putString("invite", invitePayload).apply();
                 sendEvent("started", host, port, invitePayload, null, 0, 0, false);
+                advertiseReceiver(host, port, invitePayload);
                 updateNotification("الاستقبال يعمل على " + host + ":" + port);
             }
             @Override public void onProgress(String path, long received, long total, boolean complete) {
@@ -213,7 +219,37 @@ public final class TransferForegroundService extends Service {
         }
     }
 
+    private void advertiseReceiver(String host, int port, String invite) {
+        try {
+            nsdManager = (NsdManager) getSystemService(NSD_SERVICE);
+            if (nsdManager == null) return;
+            NsdServiceInfo info = new NsdServiceInfo();
+            info.setServiceName("AboAdam-" + android.os.Build.MODEL.replaceAll("[^A-Za-z0-9_-]", ""));
+            info.setServiceType("_aboadamshare._tcp.");
+            info.setPort(port);
+            info.setAttribute("invite", invite.getBytes(StandardCharsets.UTF_8));
+            info.setAttribute("device", android.os.Build.MODEL.getBytes(StandardCharsets.UTF_8));
+            registrationListener = new NsdManager.RegistrationListener() {
+                @Override public void onServiceRegistered(NsdServiceInfo serviceInfo) { }
+                @Override public void onRegistrationFailed(NsdServiceInfo serviceInfo, int errorCode) { }
+                @Override public void onServiceUnregistered(NsdServiceInfo serviceInfo) { }
+                @Override public void onUnregistrationFailed(NsdServiceInfo serviceInfo, int errorCode) { }
+            };
+            nsdManager.registerService(info, NsdManager.PROTOCOL_DNS_SD, registrationListener);
+        } catch (Exception ignored) { }
+    }
+
+    private void stopAdvertising() {
+        try {
+            if (nsdManager != null && registrationListener != null)
+                nsdManager.unregisterService(registrationListener);
+        } catch (Exception ignored) { }
+        registrationListener = null;
+        nsdManager = null;
+    }
+
     private void stopReceiver() {
+        stopAdvertising();
         if (server != null) { server.close(); server = null; }
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().clear().apply();
         sendEvent("stopped", null, 0, null, null, 0, 0, false);
