@@ -628,8 +628,12 @@ final class SocialMediaDownloadFlow {
                     ArrayList<Option> finalOptions = new ArrayList<>(unique.values());
                     MAIN.post(() -> {
                         if (activity.isFinishing()) return;
-                        loading.dismiss();
+                        // Keep the progress dialog alive: both fallback extractors
+                        // require it to remain showing and finishPendingOptions owns dismissal.
                         if (!finalOptions.isEmpty()) addPendingOptions(pageUrl, finalOptions);
+                        DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                                "انتهى التقاط المتصفح المخفي؛ تم العثور على " + finalOptions.size()
+                                        + " خيار فيديو. الانتقال للتحقق عبر NewPipe ثم FastMediaExtractor."); 
                         tryInstagramNewPipeFallback(activity, pageUrl, loading);
                     });
                 });
@@ -683,12 +687,22 @@ final class SocialMediaDownloadFlow {
     }
 
     private static void tryInstagramFastFallback(Activity activity, String pageUrl, AlertDialog loading) {
-        if (activity.isFinishing() || !loading.isShowing()) return;
+        if (activity.isFinishing() || loading == null || !loading.isShowing()) return;
         updateExtractionAttempt(loading, 3, 3, "الطريقة 3: FastMediaExtractor");
         DownloadDiagnostics.recordExtraction(activity, pageUrl,
-                "جارٍ تنفيذ الطريقة 3 (FastMediaExtractor) بعد تعذر الطريقتين السابقتين.");
+                "جارٍ تنفيذ الطريقة 3 (FastMediaExtractor) بعد التحقق من نتائج المتصفح المخفي وNewPipe.");
+        final java.util.concurrent.atomic.AtomicBoolean fastDone = new java.util.concurrent.atomic.AtomicBoolean(false);
+        final Runnable fastTimeout = () -> {
+            if (!fastDone.compareAndSet(false, true) || activity.isFinishing()) return;
+            DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                    "انتهت مهلة الطريقة 3 (FastMediaExtractor) دون رد؛ سيتم عرض أي نتائج جُمعت أو إظهار تقرير فشل.");
+            finishPendingOptions(activity, pageUrl, loading, "Instagram");
+        };
+        MAIN.postDelayed(fastTimeout, 25000L);
         FastMediaExtractor.extractDirectMedia(pageUrl, new FastMediaExtractor.ExtractorCallback() {
             @Override public void onSuccess(String videoUrl, String audioUrl, String platform) {
+                if (!fastDone.compareAndSet(false, true)) return;
+                MAIN.removeCallbacks(fastTimeout);
                 if (activity.isFinishing() || !loading.isShowing()) return;
                 WORKER.execute(() -> {
                     ArrayList<Option> options = new ArrayList<>();
@@ -705,11 +719,15 @@ final class SocialMediaDownloadFlow {
                     MAIN.post(() -> {
                         if (activity.isFinishing() || !loading.isShowing()) return;
                         addPendingOptions(pageUrl, options);
+                        DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                                "اكتملت الطريقة 3 (FastMediaExtractor)؛ عدد النتائج الجديدة: " + options.size() + ".");
                         finishPendingOptions(activity, pageUrl, loading, "Instagram");
                     });
                 });
             }
             @Override public void onError(String reason) {
+                if (!fastDone.compareAndSet(false, true)) return;
+                MAIN.removeCallbacks(fastTimeout);
                 DownloadDiagnostics.recordExtraction(activity, pageUrl,
                         "فشلت الطريقة 3 (FastMediaExtractor): " + reason);
                 if (activity.isFinishing() || !loading.isShowing()) return;
