@@ -1395,7 +1395,7 @@ public final class HomeActivity extends Activity {
             if (selectedUris.isEmpty()) {
                 toast("لم يتم اختيار فيديو");
             } else if (activeInvite != null && !activeInvite.isEmpty()) {
-                beginSend(activeInvite);
+                confirmAndBeginSend(activeInvite, "الجهاز المستقبِل");
             } else {
                 showInviteEntry();
             }
@@ -1434,7 +1434,8 @@ public final class HomeActivity extends Activity {
             for (int i = 0; i < clip.getItemCount(); i++) addSelectedUri(clip.getItemAt(i).getUri(), data);
         } else if (data.getData() != null) addSelectedUri(data.getData(), data);
         if (selectedUris.isEmpty()) return;
-        if (activeInvite != null && !activeInvite.isEmpty()) beginSend(activeInvite);
+        if (activeInvite != null && !activeInvite.isEmpty())
+            confirmAndBeginSend(activeInvite, "الجهاز المستقبِل");
         else showInviteEntry();
     }
 
@@ -1724,9 +1725,21 @@ public final class HomeActivity extends Activity {
             toast("رمز الاقتران غير صالح");
             return;
         }
-        activeInvite = invite;
-        if (selectedUris.isEmpty()) openFilePicker();
-        else beginSend(invite);
+        if (selectedUris.isEmpty()) {
+            activeInvite = invite;
+            openFilePicker();
+        } else {
+            confirmAndBeginSend(invite, "الجهاز المستقبِل");
+        }
+    }
+
+    private void confirmAndBeginSend(String invite, String deviceName) {
+        new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                .setTitle("تأكيد الإرسال")
+                .setMessage("هل تريد إرسال " + selectedUris.size() + " ملف إلى " + deviceName + "؟")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("إرسال الآن", (d, w) -> beginSend(invite))
+                .show();
     }
 
     private void beginSend(String invite) {
