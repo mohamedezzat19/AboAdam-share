@@ -4,7 +4,12 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -102,52 +107,112 @@ public final class AppUpdater {
         catch (Exception e) { return 1; }
     }
 
+    private int dp(float value) {
+        return (int) (value * activity.getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private GradientDrawable rounded(int color, int strokeColor, int radiusDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radiusDp));
+        if (strokeColor != Color.TRANSPARENT) d.setStroke(dp(1), strokeColor);
+        return d;
+    }
+
     private void showDownloadProgress(long total) {
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(48, 34, 48, 28);
-        box.setBackgroundColor(Color.rgb(18, 30, 51));
-        TextView icon = new TextView(activity);
-        icon.setText("⬇");
-        icon.setTextSize(36);
-        icon.setTextColor(Color.rgb(70, 150, 255));
-        icon.setGravity(Gravity.CENTER);
-        box.addView(icon, new LinearLayout.LayoutParams(-1, 76));
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(24), dp(24), dp(24), dp(18));
+        box.setBackground(rounded(Color.rgb(15, 25, 43), Color.rgb(42, 62, 91), 26));
+
+        LinearLayout iconFrame = new LinearLayout(activity);
+        iconFrame.setGravity(Gravity.CENTER);
+        iconFrame.setBackground(rounded(Color.rgb(20, 49, 65), Color.rgb(35, 112, 126), 19));
+        DownloadGlyphView icon = new DownloadGlyphView(activity);
+        iconFrame.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(72), dp(72));
+        iconLp.bottomMargin = dp(17);
+        box.addView(iconFrame, iconLp);
+
         progressTitle = new TextView(activity);
         progressTitle.setText("جارٍ تنزيل التحديث");
         progressTitle.setTextColor(Color.WHITE);
-        progressTitle.setTextSize(16);
+        progressTitle.setTextSize(19);
         progressTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         progressTitle.setGravity(Gravity.CENTER);
-        box.addView(progressTitle);
+        box.addView(progressTitle, new LinearLayout.LayoutParams(-1, -2));
+
         progressDetail = new TextView(activity);
         progressDetail.setText("تهيئة التنزيل…");
-        progressDetail.setTextColor(Color.LTGRAY);
-        progressDetail.setTextSize(13);
+        progressDetail.setTextColor(Color.rgb(190, 202, 220));
+        progressDetail.setTextSize(14);
         progressDetail.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(-1, -2);
-        detailLp.topMargin = 14;
+        detailLp.topMargin = dp(9);
         box.addView(progressDetail, detailLp);
+
         downloadProgress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
         downloadProgress.setMax(1000);
-        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, 12);
-        barLp.topMargin = 22;
+        if (Build.VERSION.SDK_INT >= 21) {
+            downloadProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.rgb(55, 164, 255)));
+            downloadProgress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(52, 68, 91)));
+        }
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, dp(7));
+        barLp.topMargin = dp(23);
         box.addView(downloadProgress, barLp);
+
         progressSpeed = new TextView(activity);
         progressSpeed.setText("0%  •  0 KB/s");
         progressSpeed.setTextColor(Color.rgb(82, 190, 255));
-        progressSpeed.setTextSize(13);
+        progressSpeed.setTextSize(15);
+        progressSpeed.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         progressSpeed.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams speedLp = new LinearLayout.LayoutParams(-1, -2);
-        speedLp.topMargin = 13;
+        speedLp.topMargin = dp(13);
         box.addView(progressSpeed, speedLp);
-        progressDialog = new AlertDialog.Builder(activity).setView(box).setNegativeButton("إلغاء التنزيل", (d, w) -> {
-            cancelRequested = true;
-            if (progressTitle != null) progressTitle.setText("تم إيقاف التنزيل مؤقتًا");
-        }).setCancelable(false).create();
+
+        progressDialog = new AlertDialog.Builder(activity).setView(box)
+            .setNegativeButton("إلغاء التنزيل", (d, w) -> {
+                cancelRequested = true;
+                if (progressTitle != null) progressTitle.setText("جارٍ إيقاف التنزيل…");
+            }).setCancelable(false).create();
         progressDialog.show();
         if (progressDialog.getWindow() != null) {
-            progressDialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            progressDialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            int width = Math.min(activity.getResources().getDisplayMetrics().widthPixels - dp(32), dp(440));
+            progressDialog.getWindow().setLayout(width, -2);
+        }
+        progressDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Color.rgb(255, 190, 75));
+        progressDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextSize(14);
+    }
+
+    private final class DownloadGlyphView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        DownloadGlyphView(Activity context) { super(context); }
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth(), h = getHeight();
+            float cx = w / 2f, cy = h / 2f;
+            float scale = Math.min(w, h) / 42f;
+            paint.setColor(Color.rgb(62, 207, 194));
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(2.7f * scale);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            Path arrow = new Path();
+            arrow.moveTo(cx, cy - 13 * scale);
+            arrow.lineTo(cx, cy + 5 * scale);
+            arrow.moveTo(cx - 7 * scale, cy - 1 * scale);
+            arrow.lineTo(cx, cy + 6 * scale);
+            arrow.lineTo(cx + 7 * scale, cy - 1 * scale);
+            canvas.drawPath(arrow, paint);
+            Path tray = new Path();
+            tray.moveTo(cx - 14 * scale, cy + 7 * scale);
+            tray.lineTo(cx - 14 * scale, cy + 14 * scale);
+            tray.lineTo(cx + 14 * scale, cy + 14 * scale);
+            tray.lineTo(cx + 14 * scale, cy + 7 * scale);
+            canvas.drawPath(tray, paint);
         }
     }
 
