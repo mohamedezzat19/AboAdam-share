@@ -36,8 +36,6 @@ final class DownloadDiagnostics {
             report.put("app", "AboAdam Share");
             report.put("package", context.getPackageName());
             report.put("version", version(context));
-            report.put("build_config_version_name", BuildConfig.VERSION_NAME);
-            report.put("build_config_version_code", BuildConfig.VERSION_CODE);
             try {
                 PackageInfo installed = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
                 report.put("installed_version_name", installed.versionName);
