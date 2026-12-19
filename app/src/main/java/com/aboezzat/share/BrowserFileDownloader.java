@@ -352,6 +352,11 @@ final class BrowserFileDownloader {
 
     /** Extracts audio from either a muxed video file or a standalone audio rendition and saves MP3. */
     static void startMp3(Activity activity, String sourceUrl, String referer, String title) {
+        startMp3(activity, sourceUrl, referer, title, null);
+    }
+
+    static void startMp3(Activity activity, String sourceUrl, String referer, String title,
+                         Map<String, String> capturedHeaders) {
         if (activity == null || !isHttpUrl(sourceUrl)) {
             reportImmediateFailure(activity, sourceUrl, "رابط مصدر الصوت غير صالح");
             return;
@@ -365,6 +370,11 @@ final class BrowserFileDownloader {
         final String safeTitle = title == null || title.trim().isEmpty() ? "صوت" : title.trim();
         final String fileName = safeFileBase(safeTitle) + "_" + id + ".mp3";
         final String pageReferer = referer == null ? "" : referer;
+        final Map<String, String> mp3Headers = capturedHeaders == null
+                ? java.util.Collections.emptyMap() : new LinkedHashMap<>(capturedHeaders);
+        String capturedAgent = headerValue(mp3Headers, "user-agent");
+        final String userAgent = capturedAgent == null || capturedAgent.isEmpty()
+                ? WebSettings.getDefaultUserAgent(activity) : capturedAgent;
         JSONObject record = new JSONObject();
         try {
             record.put("id", id); record.put("title", safeTitle); record.put("file", fileName);
@@ -375,7 +385,6 @@ final class BrowserFileDownloader {
             saveItem(activity, record);
         } catch (Exception ignored) {}
         Toast.makeText(activity, "بدأ استخراج الصوت وتحويله إلى MP3", Toast.LENGTH_SHORT).show();
-        final String userAgent = WebSettings.getDefaultUserAgent(activity);
         AsyncTask.execute(() -> {
             File input = null, output = null;
             Uri destination = null;
@@ -390,14 +399,24 @@ final class BrowserFileDownloader {
                 String inputHeaders = "";
                 if (adaptiveSource) {
                     updateProgressStage(app, id, 0L, "قراءة بث HLS/DASH واستخراج الصوت");
-                    String cookie = CookieManager.getInstance().getCookie(source);
+                    String cookie = headerValue(mp3Headers, "cookie");
+                    if (cookie == null || cookie.isEmpty()) cookie = CookieManager.getInstance().getCookie(source);
+                    String capturedReferer = headerValue(mp3Headers, "referer");
+                    if (capturedReferer == null || capturedReferer.isEmpty()) capturedReferer = pageReferer;
+                    String origin = headerValue(mp3Headers, "origin");
+                    String accept = headerValue(mp3Headers, "accept");
+                    String language = headerValue(mp3Headers, "accept-language");
                     StringBuilder headers = new StringBuilder();
-                    if (isHttpUrl(pageReferer)) headers.append("Referer: ").append(pageReferer).append("\\r\\n");
+                    if (isHttpUrl(capturedReferer)) headers.append("Referer: ").append(capturedReferer).append("\\r\\n");
                     if (cookie != null && !cookie.isEmpty()) headers.append("Cookie: ").append(cookie).append("\\r\\n");
+                    if (origin != null && !origin.isEmpty()) headers.append("Origin: ").append(origin).append("\\r\\n");
+                    if (accept != null && !accept.contains("\\r") && !accept.contains("\\n")) headers.append("Accept: ").append(accept).append("\\r\\n");
+                    if (language != null && !language.contains("\\r") && !language.contains("\\n")) headers.append("Accept-Language: ").append(language).append("\\r\\n");
                     if (headers.length() > 0) inputHeaders = " -headers " + ffmpegQuote(headers.toString());
                     inputArgument = ffmpegQuote(source);
                 } else {
-                    bytes = downloadToTemp(source, input, pageReferer, userAgent, app, id, 0L, "تنزيل مصدر الصوت");
+                    bytes = downloadToTemp(source, input, pageReferer, userAgent, app, id, 0L,
+                            "تنزيل مصدر الصوت", mp3Headers);
                     inputArgument = ffmpegQuote(input.getAbsolutePath());
                 }
                 updateProgressStage(app, id, bytes, "تحويل الصوت إلى MP3");
@@ -586,12 +605,28 @@ final class BrowserFileDownloader {
 
     private static long downloadToTemp(String url, File target, String referer, String userAgent,
                                        Context app, long recordId, long baseBytes, String stage) throws Exception {
-        String cookie = CookieManager.getInstance().getCookie(url);
+        return downloadToTemp(url, target, referer, userAgent, app, recordId, baseBytes, stage, null);
+    }
+
+    private static long downloadToTemp(String url, File target, String referer, String userAgent,
+                                       Context app, long recordId, long baseBytes, String stage,
+                                       Map<String, String> capturedHeaders) throws Exception {
+        String cookie = headerValue(capturedHeaders, "cookie");
+        if (cookie == null || cookie.isEmpty()) cookie = CookieManager.getInstance().getCookie(url);
+        String capturedReferer = headerValue(capturedHeaders, "referer");
+        if (capturedReferer == null || capturedReferer.isEmpty()) capturedReferer = referer;
+        String capturedAccept = headerValue(capturedHeaders, "accept");
+        String capturedLanguage = headerValue(capturedHeaders, "accept-language");
+        String capturedOrigin = headerValue(capturedHeaders, "origin");
+        String capturedAgent = headerValue(capturedHeaders, "user-agent");
         Request.Builder builder = new Request.Builder().url(url).get()
-                .header("User-Agent", userAgent).header("Accept", "*/*")
+                .header("User-Agent", capturedAgent == null || capturedAgent.isEmpty() ? userAgent : capturedAgent)
+                .header("Accept", capturedAccept == null || capturedAccept.isEmpty() ? "*/*" : capturedAccept)
                 .header("Accept-Encoding", "identity");
         if (cookie != null && !cookie.isEmpty()) builder.header("Cookie", cookie);
-        if (isHttpUrl(referer)) builder.header("Referer", referer);
+        if (isHttpUrl(capturedReferer)) builder.header("Referer", capturedReferer);
+        if (capturedLanguage != null && !capturedLanguage.isEmpty()) builder.header("Accept-Language", capturedLanguage);
+        if (capturedOrigin != null && !capturedOrigin.isEmpty()) builder.header("Origin", capturedOrigin);
         try (Response response = CLIENT.newCall(builder.build()).execute()) {
             if (!response.isSuccessful()) throw new java.io.IOException("HTTP " + response.code() + " أثناء تنزيل أحد المسارات");
             ResponseBody body = response.body();
