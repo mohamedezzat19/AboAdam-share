@@ -178,10 +178,13 @@ final class InstagramBrowserCapture {
 
         webView.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView view, String url) {
-                DownloadDiagnostics.recordExtraction(activity, pageUrl,
-                        "اكتمل تحميل صفحة Instagram داخل WebView؛ بدأ فحص مشغل الفيديو وطلبات CDN.");
+                // Record only non-sensitive page state (no cookies, post text or media URLs).
+                view.evaluateJavascript("(function(){var t=document.body?document.body.innerText:'';return JSON.stringify({ready:document.readyState,videos:document.querySelectorAll('video').length,loginWall:/log in|sign up|تسجيل الدخول/i.test(t),host:location.hostname});})()", value -> {
+                    DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                            "حالة صفحة Instagram داخل WebView: " + String.valueOf(value));
+                });
                 // Ask the page's own player to start without exposing a browser UI.
-                view.evaluateJavascript("(function(){try{document.querySelectorAll('video').forEach(function(v){v.muted=true;var p=v.play();if(p&&p.catch)p.catch(function(){});});}catch(e){}})();", null);
+                view.evaluateJavascript("(function(){try{document.querySelectorAll('video').forEach(function(v){v.muted=true;v.playsInline=true;var p=v.play();if(p&&p.catch)p.catch(function(){});});}catch(e){}})();", null);
                 MAIN.postDelayed(poll[0], 1200L);
             }
 
