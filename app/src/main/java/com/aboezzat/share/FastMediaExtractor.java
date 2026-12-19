@@ -12,6 +12,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import okhttp3.Call;
+import okhttp3.FormBody;
 import okhttp3.Callback;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -132,6 +133,9 @@ public final class FastMediaExtractor {
             @Override public void onFailure(Call call, IOException e) {
                 if ("Facebook".equals(platform)) {
                     tryFacebookFallback(url, cookies, callback, 0);
+                } else if ("TikTok".equals(platform)) {
+                    tryTikTokApiFallback(url, url, callback, "تعذر فتح صفحة TikTok: "
+                            + (e.getMessage() == null ? "network-error" : e.getMessage()));
                 } else {
                     error(callback, "فشل الاتصال: " + (e.getMessage() == null ? "خطأ شبكة" : e.getMessage()));
                 }
@@ -141,6 +145,9 @@ public final class FastMediaExtractor {
                     if (!closeable.isSuccessful() || closeable.body() == null) {
                         if ("Facebook".equals(platform)) {
                             tryFacebookFallback(url, cookies, callback, 0);
+                        } else if ("TikTok".equals(platform)) {
+                            tryTikTokApiFallback(url, closeable.request().url().toString(), callback,
+                                    "صفحة TikTok أعادت HTTP " + closeable.code());
                         } else {
                             error(callback, "الرابط غير متاح أو قد يتطلب تسجيل الدخول");
                         }
@@ -183,6 +190,9 @@ public final class FastMediaExtractor {
                     if (!isHttp(media)) {
                         if ("Facebook".equals(platform)) {
                             tryFacebookFallback(url, cookies, callback, 0);
+                        } else if ("TikTok".equals(platform)) {
+                            tryTikTokApiFallback(url, resolvedUrl, callback,
+                                    "لم تتضمن صفحة TikTok رابط فيديو مباشرًا صالحًا");
                         } else {
                             error(callback, "لم يتم العثور على رابط فيديو مباشر صالح");
                         }
@@ -194,12 +204,102 @@ public final class FastMediaExtractor {
                 } catch (Exception e) {
                     if ("Facebook".equals(platform)) {
                         tryFacebookFallback(url, cookies, callback, 0);
+                    } else if ("TikTok".equals(platform)) {
+                        tryTikTokApiFallback(url, url, callback, "تعذر تحليل صفحة TikTok");
                     } else {
                         error(callback, "تعذر تحليل بيانات الفيديو");
                     }
                 }
             }
         });
+    }
+
+    // Public-video fallback for TikTok short links and pages whose hydration JSON
+    // no longer matches the generic HTML parser. It only asks for public media.
+    private static void tryTikTokApiFallback(String originalUrl, String resolvedUrl,
+                                             ExtractorCallback callback, String firstFailure) {
+        Request request;
+        try {
+            FormBody body = new FormBody.Builder()
+                    .add("url", resolvedUrl == null || resolvedUrl.isEmpty() ? originalUrl : resolvedUrl)
+                    .add("hd", "1")
+                    .build();
+            request = new Request.Builder().url("https://www.tikwm.com/api/")
+                    .header("User-Agent", DESKTOP_UA)
+                    .header("Accept", "application/json")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .header("Referer", "https://www.tikwm.com/")
+                    .post(body).build();
+        } catch (Exception ex) {
+            error(callback, firstFailure + "؛ تعذر تجهيز المصدر البديل");
+            return;
+        }
+        CLIENT.newCall(request).enqueue(new Callback() {
+            @Override public void onFailure(Call call, IOException e) {
+                error(callback, firstFailure + "؛ تعذر مصدر TikTok البديل: "
+                        + (e.getMessage() == null ? "network-error" : e.getMessage()));
+            }
+            @Override public void onResponse(Call call, Response response) {
+                try (Response closeable = response) {
+                    if (!closeable.isSuccessful() || closeable.body() == null) {
+                        error(callback, firstFailure + "؛ مصدر TikTok البديل أعاد HTTP "
+                                + closeable.code());
+                        return;
+                    }
+                    JSONObject root = new JSONObject(readBodyLimited(
+                            closeable.body().byteStream(), 2 * 1024 * 1024));
+                    String video = findTikTokApiVideo(root);
+                    if (!isHttp(video)) {
+                        error(callback, firstFailure
+                                + "؛ المصدر البديل لم يرجع فيديو عامًا صالحًا. قد يكون الرابط خاصًا أو محذوفًا.");
+                        return;
+                    }
+                    final String result = video;
+                    MAIN.post(() -> callback.onSuccess(result, "", "TikTok"));
+                } catch (Exception ex) {
+                    error(callback, firstFailure + "؛ تعذر تحليل استجابة TikTok البديلة: "
+                            + ex.getClass().getSimpleName());
+                }
+            }
+        });
+    }
+
+    private static String findTikTokApiVideo(JSONObject root) {
+        JSONObject data = root.optJSONObject("data");
+        if (data == null) return "";
+        String[] preferred = {"hdplay", "play", "wmplay", "play_url", "playUrl",
+                "download", "download_url", "url"};
+        for (String key : preferred) {
+            String candidate = clean(data.optString(key, ""));
+            if (isHttp(candidate) && !candidate.toLowerCase(Locale.ROOT).contains("music")) {
+                return candidate;
+            }
+        }
+        java.util.ArrayList<String> candidates = new java.util.ArrayList<>();
+        collectTikTokApiVideos(data, candidates);
+        return candidates.isEmpty() ? "" : candidates.get(0);
+    }
+
+    private static void collectTikTokApiVideos(Object value, java.util.List<String> out) {
+        if (value instanceof JSONObject) {
+            JSONObject object = (JSONObject) value;
+            java.util.Iterator<String> keys = object.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                Object child = object.opt(key);
+                if (child instanceof String && (key.toLowerCase(Locale.ROOT).contains("play")
+                        || key.toLowerCase(Locale.ROOT).contains("video"))) {
+                    String candidate = clean((String) child);
+                    if (isHttp(candidate) && !candidate.toLowerCase(Locale.ROOT).contains("music")
+                            && !out.contains(candidate)) out.add(candidate);
+                } else {
+                    collectTikTokApiVideos(child, out);
+                }
+            }
+        } else if (value instanceof JSONArray) {
+            JSONArray array = (JSONArray) value;
+            for (int i = 0; i < array.length(); i++) collectTikTokApiVideos(array.opt(i), out);
+        }
     }
 
     private static void extractXFromSyndication(String postUrl, ExtractorCallback callback) {
