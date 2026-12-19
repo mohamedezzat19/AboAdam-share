@@ -232,8 +232,13 @@ public final class AppUpdater {
         int percent = total > 0 ? (int)Math.min(1000, done * 1000L / total) : 0;
         downloadProgress.setProgress(percent);
         progressTitle.setText(total > 0 && done >= total ? "اكتمل التنزيل" : "جارٍ تنزيل التحديث");
-        progressDetail.setText(formatBytes(done) + (total > 0 ? " من " + formatBytes(total) : " تم تنزيلها"));
+        long remainingSeconds = speed > 0 && total > done ? (total - done) / speed : -1;
+        progressDetail.setText(formatBytes(done) + (total > 0 ? " من " + formatBytes(total)
+                + " • متبقّي " + (remainingSeconds >= 0 ? formatDuration(remainingSeconds) : "يُحسب…") : " تم تنزيلها"));
         progressSpeed.setText((total > 0 ? (percent / 10) + "%" : formatBytes(done)) + "  •  " + formatBytes(speed) + "/ث");
+        BackgroundWorkService.update(activity, "update:active",
+                "تحديث التطبيق: " + formatBytes(done) + (total > 0 ? " من " + formatBytes(total) : "")
+                        + " • " + formatBytes(speed) + "/ث");
     }
 
     private void closeProgress() {
@@ -245,6 +250,7 @@ public final class AppUpdater {
 
     private void download(String url, long version, long expectedSize) {
         cancelRequested = false;
+        BackgroundWorkService.start(activity, "update:active", "جارٍ تنزيل تحديث AboAdam Share");
         MAIN.post(() -> showDownloadProgress(expectedSize));
         IO.execute(() -> {
             File part = updatePartFile(version);
@@ -276,6 +282,7 @@ public final class AppUpdater {
                     while ((n = in.read(b)) != -1) {
                         if (cancelRequested || Thread.currentThread().isInterrupted()) {
                             out.getFD().sync();
+                            BackgroundWorkService.finish(activity, "update:active");
                             MAIN.post(() -> {
                                 if (progressTitle != null) progressTitle.setText("تم إيقاف التنزيل مؤقتًا");
                                 if (progressDetail != null) progressDetail.setText("تم حفظ " + formatBytes(part.length()) + " ويمكن الاستكمال لاحقًا.");
@@ -312,6 +319,7 @@ public final class AppUpdater {
                     throw new IllegalStateException("Downloaded APK is not a newer expected build");
                 final long completedBytes = done;
                 final long completedTotal = total;
+                BackgroundWorkService.finish(activity, "update:active");
                 MAIN.post(() -> {
                     updateDownloadProgress(completedBytes, completedTotal, started);
                     if (progressTitle != null) progressTitle.setText("تم تنزيل التحديث والتحقق منه");
@@ -322,6 +330,7 @@ public final class AppUpdater {
                 });
             } catch (Exception e) {
                 android.util.Log.e("AboAdamUpdater", "Update download/validation failed; partial data retained", e);
+                BackgroundWorkService.finish(activity, "update:active");
                 closeProgress();
                 MAIN.post(() -> Toast.makeText(activity, "توقف التنزيل. تم الاحتفاظ بالجزء الذي نزل؛ اضغط استكمال عند العودة.", Toast.LENGTH_LONG).show());
             } finally {
