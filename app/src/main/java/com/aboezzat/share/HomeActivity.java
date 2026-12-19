@@ -1112,8 +1112,17 @@ public final class HomeActivity extends Activity {
 
     private void showMediaLibraryResults(String kind, ArrayList<MediaEntry> entries) {
         final ArrayList<MediaEntry> all = entries;
+        Collections.sort(all, (a, b) -> Long.compare(b.modified, a.modified));
         final ArrayList<MediaEntry> chosen = new ArrayList<>();
         LinearLayout content = dialogContent();
+        content.setBackgroundColor(BG);
+        EditText search = new EditText(this);
+        search.setSingleLine(true);
+        search.setTextColor(TEXT);
+        search.setHintTextColor(MUTED);
+        search.setHint("ابحث في جميع " + titleForMediaKind(kind) + "…");
+        content.addView(search, params(-1, 50, 0, 0, 0, 8));
+
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
         TextView count = text("0 ملف محدد • الأحدث أولًا", 12, MUTED, true);
@@ -1121,7 +1130,11 @@ public final class HomeActivity extends Activity {
         Button layoutToggle = new Button(this);
         layoutToggle.setText("عرض قائمة");
         toolbar.addView(layoutToggle);
+        Button groupToggle = new Button(this);
+        groupToggle.setText("تجميع بالتاريخ");
+        toolbar.addView(groupToggle);
         content.addView(toolbar);
+
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(false);
         scroll.setVerticalScrollBarEnabled(true);
@@ -1130,15 +1143,25 @@ public final class HomeActivity extends Activity {
         scroll.addView(holder);
         content.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
         final boolean[] grid = {true};
-        final int[] visibleCount = {Math.min(180, all.size())};
+        final boolean[] groupByDate = {false};
+        final int[] visibleCount = {180};
         Button more = new Button(this);
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle(titleForMediaKind(kind))
                 .setView(content).setNegativeButton("إغلاق", null)
                 .setPositiveButton("إرسال المحدد", null).create();
-        Runnable render = () -> {
+
+        final Runnable[] renderHolder = new Runnable[1];
+        renderHolder[0] = () -> {
             holder.removeAllViews();
-            int countToShow = Math.min(visibleCount[0], all.size());
-            if (grid[0]) {
+            String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
+            ArrayList<MediaEntry> filtered = new ArrayList<>();
+            for (MediaEntry entry : all) {
+                if (query.isEmpty() || entry.name.toLowerCase(Locale.ROOT).contains(query)
+                        || entry.mime.toLowerCase(Locale.ROOT).contains(query)) filtered.add(entry);
+            }
+            int countToShow = Math.min(visibleCount[0], filtered.size());
+            boolean listMode = !grid[0] || groupByDate[0];
+            if (!listMode) {
                 int widthDp = (int) (getResources().getDisplayMetrics().widthPixels
                         / getResources().getDisplayMetrics().density);
                 int columns = Math.max(2, Math.min(5, (widthDp - 40) / 92));
@@ -1152,24 +1175,52 @@ public final class HomeActivity extends Activity {
                     cellLp.width = 0;
                     cellLp.height = -2;
                     cellLp.setMargins(dp(3), dp(3), dp(3), dp(3));
-                    cells.addView(mediaEntryView(all.get(i), chosen, count, false), cellLp);
+                    cells.addView(mediaEntryView(filtered.get(i), chosen, count, false), cellLp);
                 }
                 holder.addView(cells, new LinearLayout.LayoutParams(-1, -2));
                 layoutToggle.setText("عرض قائمة");
             } else {
-                for (int i = 0; i < countToShow; i++)
-                    holder.addView(mediaEntryView(all.get(i), chosen, count, true));
+                String lastDay = "";
+                for (int i = 0; i < countToShow; i++) {
+                    MediaEntry entry = filtered.get(i);
+                    String day = String.valueOf(android.text.format.DateFormat.format(
+                            "yyyy/MM/dd", entry.modified * 1000L));
+                    if (groupByDate[0] && !day.equals(lastDay)) {
+                        TextView heading = text(day, 13, CYAN, true);
+                        heading.setPadding(dp(8), dp(12), dp(8), dp(5));
+                        holder.addView(heading);
+                        lastDay = day;
+                    }
+                    holder.addView(mediaEntryView(entry, chosen, count, true));
+                }
                 layoutToggle.setText("عرض شبكي");
             }
-            if (countToShow < all.size()) {
-                more.setText("عرض المزيد (" + countToShow + " من " + all.size() + ")");
+            count.setText(chosen.size() + " ملف محدد • " + filtered.size()
+                    + " نتيجة • الأحدث أولًا");
+            groupToggle.setText(groupByDate[0] ? "إلغاء التجميع" : "تجميع بالتاريخ");
+            if (countToShow < filtered.size()) {
+                more.setText("عرض المزيد (" + countToShow + " من " + filtered.size() + ")");
                 holder.addView(more, new LinearLayout.LayoutParams(-1, -2));
                 more.setVisibility(View.VISIBLE);
             } else more.setVisibility(View.GONE);
+            if (filtered.isEmpty()) {
+                TextView empty = text("لا توجد ملفات مطابقة للبحث", 14, MUTED, false);
+                empty.setGravity(Gravity.CENTER);
+                holder.addView(empty, new LinearLayout.LayoutParams(-1, dp(100)));
+            }
         };
-        more.setOnClickListener(v -> { visibleCount[0] = Math.min(all.size(), visibleCount[0] + 180); render.run(); });
-        layoutToggle.setOnClickListener(v -> { grid[0] = !grid[0]; render.run(); });
-        render.run();
+        more.setOnClickListener(v -> { visibleCount[0] += 180; renderHolder[0].run(); });
+        layoutToggle.setOnClickListener(v -> { grid[0] = !grid[0]; renderHolder[0].run(); });
+        groupToggle.setOnClickListener(v -> { groupByDate[0] = !groupByDate[0]; renderHolder[0].run(); });
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
+            @Override public void onTextChanged(CharSequence s, int st, int before, int count) {
+                visibleCount[0] = 180;
+                renderHolder[0].run();
+            }
+            @Override public void afterTextChanged(android.text.Editable e) {}
+        });
+        renderHolder[0].run();
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             if (chosen.isEmpty()) { toast("حدد ملفًا واحدًا على الأقل"); return; }
             selectedUris.clear(); selectedNames.clear();
