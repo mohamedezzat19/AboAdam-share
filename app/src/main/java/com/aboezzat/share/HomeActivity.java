@@ -82,6 +82,7 @@ public final class HomeActivity extends Activity {
     private static final int PICK_FOLDER = 7103;
     private static final int PICK_WEB_FILES = 7104;
     private static final int PICK_QR_IMAGE = 7106;
+    private static final int PICK_VIDEO_FALLBACK = 7107;
     private static final int REQUEST_NOTIFICATIONS = 7102;
     private static final int REQUEST_MEDIA_PERMISSIONS = 7105;
     private String pendingMediaKind = "";
@@ -996,10 +997,36 @@ public final class HomeActivity extends Activity {
             main.post(() -> {
                 if (isFinishing()) return;
                 loading.dismiss();
-                if (entries.isEmpty()) { toast("لا توجد ملفات في هذا القسم"); return; }
+                if (entries.isEmpty()) {
+                    if ("video".equals(kind)) showEmptyVideoLibraryDialog();
+                    else toast("لا توجد ملفات في هذا القسم");
+                    return;
+                }
                 showMediaLibraryResults(kind, entries);
             });
         });
+    }
+
+    private void showEmptyVideoLibraryDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle("لم تظهر الفيديوهات في الفهرس")
+                .setMessage("قد تكون الفيديوهات محفوظة في مجلد أو تطبيق لا يظهر في فهرس الوسائط. افتح مستعرض ملفات Android لاختيار الفيديوهات مباشرة.")
+                .setPositiveButton("تصفح فيديوهات الجهاز", (d, w) -> openVideoFallbackPicker())
+                .setNegativeButton("إغلاق", null)
+                .show();
+    }
+
+    private void openVideoFallbackPicker() {
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pick.setType("video/*");
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try {
+            startActivityForResult(pick, PICK_VIDEO_FALLBACK);
+        } catch (Exception error) {
+            showTransferErrorReport("فتح مستعرض فيديوهات الجهاز", error, null);
+        }
     }
 
     private void showMediaLibraryResults(String kind, ArrayList<MediaEntry> entries) {
@@ -1170,6 +1197,25 @@ public final class HomeActivity extends Activity {
         if (requestCode == PICK_QR_IMAGE) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null)
                 decodeQrImage(data.getData());
+            return;
+        }
+        if (requestCode == PICK_VIDEO_FALLBACK) {
+            if (resultCode != RESULT_OK || data == null) return;
+            selectedUris.clear();
+            selectedNames.clear();
+            if (data.getClipData() != null) {
+                ClipData clip = data.getClipData();
+                for (int i = 0; i < clip.getItemCount(); i++) addSelectedUri(clip.getItemAt(i).getUri(), data);
+            } else if (data.getData() != null) {
+                addSelectedUri(data.getData(), data);
+            }
+            if (selectedUris.isEmpty()) {
+                toast("لم يتم اختيار فيديو");
+            } else if (activeInvite != null && !activeInvite.isEmpty()) {
+                beginSend(activeInvite);
+            } else {
+                showInviteEntry();
+            }
             return;
         }
         if (resultCode != RESULT_OK || data == null) return;
