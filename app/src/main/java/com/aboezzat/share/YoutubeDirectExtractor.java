@@ -362,7 +362,7 @@ public final class YoutubeDirectExtractor {
         String stack = trace.toString();
         if (stack.length() > 6000) stack = stack.substring(0, 6000);
         return (details.length() == 0 ? fallback : details.toString())
-                + "\\n--- extraction stack trace ---\\n" + stack;
+                + "\n--- extraction stack trace ---\n" + stack;
     }
 
     private static List<VideoStream> chooseDistinctStableQualities(List<VideoStream> streams) {
