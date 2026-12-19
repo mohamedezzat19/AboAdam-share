@@ -901,14 +901,14 @@ final class SocialMediaDownloadFlow {
                 if (options != null) for (YoutubeDirectExtractor.QualityOption option : options)
                     if (option != null && option.videoUrl != null && seen.add(option.videoUrl))
                         found.add(option);
-                next.run();
+                MAIN.post(next);
             }
             @Override public void onError(String reason) {
                 if (!done.compareAndSet(false, true)) return;
                 MAIN.removeCallbacks(timeout);
                 DownloadDiagnostics.recordExtraction(activity, referer,
                         "فشل NewPipe في استخراج الصوت: " + reason);
-                next.run();
+                MAIN.post(next);
             }
         });
     }
@@ -931,14 +931,14 @@ final class SocialMediaDownloadFlow {
                 if (options != null) for (YoutubeDirectExtractor.QualityOption option : options)
                     if (option != null && option.videoUrl != null && seen.add(option.videoUrl))
                         found.add(option);
-                next.run();
+                MAIN.post(next);
             }
             @Override public void onError(String reason) {
                 if (!done.compareAndSet(false, true)) return;
                 MAIN.removeCallbacks(timeout);
                 DownloadDiagnostics.recordExtraction(activity, referer,
                         "فشل YouTube Direct في استخراج الصوت: " + reason);
-                next.run();
+                MAIN.post(next);
             }
         });
     }
