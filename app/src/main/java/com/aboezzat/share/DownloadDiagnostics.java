@@ -82,6 +82,10 @@ final class DownloadDiagnostics {
         }
     }
 
+    static void recordDownloadFailure(Context context, JSONObject item, String reason) {
+        record(context, item, "تنزيل ملف الوسائط", reason == null ? "فشل التنزيل لسبب غير محدد" : reason);
+    }
+
     static void recordExtraction(Context context, String pageUrl, String reason) {
         JSONObject item = new JSONObject();
         try { item.put("source_url", pageUrl); item.put("url", ""); item.put("type", "video"); item.put("operation", "page-extraction"); }
