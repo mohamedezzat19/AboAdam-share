@@ -214,7 +214,7 @@ final class UniversalBrowserCapture {
                     if (header(headers, "user-agent") == null) headers.put("User-Agent", fallbackAgent);
                     if (header(headers, "referer") == null) headers.put("Referer", pageUrl);
                     if (header(headers, "origin") == null) {
-                        try { Uri source = Uri.parse(pageUrl); headers.put("Origin", source.getScheme() + "://" + source.getHost()); }
+                        try { Uri sourceUri = Uri.parse(pageUrl); headers.put("Origin", sourceUri.getScheme() + "://" + sourceUri.getHost()); }
                         catch (Exception ignored) { }
                     }
                     String cookie = CookieManager.getInstance().getCookie(candidate);
