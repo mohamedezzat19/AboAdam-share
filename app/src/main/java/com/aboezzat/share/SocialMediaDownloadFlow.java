@@ -98,6 +98,14 @@ final class SocialMediaDownloadFlow {
             startTikTokBrowserCapture(activity, pageUrl);
             return;
         }
+        boolean isInstagram = host != null && (host.equalsIgnoreCase("instagram.com")
+                || host.toLowerCase(Locale.ROOT).endsWith(".instagram.com"));
+        if (isInstagram) {
+            DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                    "بدأ الالتقاط المخفي لجلسة Instagram؛ سيتم فحص روابط CDN ثم تجربة المستخرجات البديلة بصمت.");
+            startInstagramBrowserCapture(activity, pageUrl);
+            return;
+        }
         // Write a fresh report before starting any asynchronous extractor.
         DownloadDiagnostics.recordExtraction(activity, pageUrl,
                 "بدأت محاولة استخراج صفحة المنصة؛ جارٍ فحص الرابط ومصادر الوسائط.");
@@ -322,6 +330,138 @@ final class SocialMediaDownloadFlow {
     // Receiver's proven fallback: let the platform's own WebView session request
     // the media, capture that request context, validate the actual CDN response,
     // then pass the exact headers to the downloader.
+    static void startInstagramBrowserCapture(Activity activity, String pageUrl) {
+        if (activity == null || activity.isFinishing() || pageUrl == null || pageUrl.trim().isEmpty()) return;
+        final AlertDialog loading = showExtractionLoading(activity);
+        InstagramBrowserCapture.show(activity, pageUrl, new InstagramBrowserCapture.Callback() {
+            @Override public void onProgress(int attempt, int total, String label) {
+                // Intermediate failures stay in diagnostics; only the current stage is shown.
+            }
+            @Override public void onCaptured(List<String> videoUrls, List<Map<String, String>> headersList) {
+                if (activity.isFinishing() || videoUrls == null || videoUrls.isEmpty()) return;
+                WORKER.execute(() -> {
+                    ArrayList<Option> captured = new ArrayList<>();
+                    for (int i = 0; i < videoUrls.size(); i++) {
+                        String videoUrl = videoUrls.get(i);
+                        Map<String, String> headers = headersList != null && i < headersList.size()
+                                ? headersList.get(i) : null;
+                        if (videoUrl == null || videoUrl.trim().isEmpty()) continue;
+                        List<HlsVariantExtractor.Variant> variants =
+                                HlsVariantExtractor.extract(videoUrl, headers);
+                        if (!variants.isEmpty()) {
+                            for (int v = variants.size() - 1; v >= 0; v--) {
+                                HlsVariantExtractor.Variant variant = variants.get(v);
+                                captured.add(new Option(variant.label, variant.url,
+                                        variant.audioUrl, "Instagram", headers));
+                            }
+                        } else {
+                            captured.add(new Option(inferCapturedQuality(videoUrl, i, videoUrls.size()),
+                                    videoUrl, null, "Instagram", headers));
+                        }
+                    }
+                    LinkedHashMap<String, Option> unique = new LinkedHashMap<>();
+                    for (Option option : captured) unique.put(option.video, option);
+                    ArrayList<Option> finalOptions = new ArrayList<>(unique.values());
+                    MAIN.post(() -> {
+                        if (activity.isFinishing()) return;
+                        loading.dismiss();
+                        if (finalOptions.isEmpty()) {
+                            showFailure(activity, pageUrl, "لم يعثر الالتقاط المخفي على جودة فيديو قابلة للتنزيل");
+                        } else {
+                            showChooser(activity, pageUrl, finalOptions, "Instagram");
+                        }
+                    });
+                });
+            }
+            @Override public void onFailed(String hiddenError) {
+                if (activity.isFinishing()) return;
+                DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                        "فشلت الطريقة 1 (المتصفح المخفي): " + hiddenError);
+                // Keep the same progress surface; intermediate failures are diagnostics only.
+                tryInstagramNewPipeFallback(activity, pageUrl, loading);
+            }
+        });
+    }
+
+    private static void tryInstagramNewPipeFallback(Activity activity, String pageUrl, AlertDialog loading) {
+        YoutubeDirectExtractor.initialize();
+        if (!NewPipeDirectExtractor.supportsUrl(pageUrl)) {
+            tryInstagramFastFallback(activity, pageUrl, loading);
+            return;
+        }
+        final java.util.concurrent.atomic.AtomicBoolean newPipeDone = new java.util.concurrent.atomic.AtomicBoolean(false);
+        final Runnable newPipeTimeout = () -> {
+            if (!newPipeDone.compareAndSet(false, true) || activity.isFinishing()) return;
+            DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                    "انتهت مهلة الطريقة 2 (NewPipe) دون رد؛ الانتقال للطريقة 3.");
+            tryInstagramFastFallback(activity, pageUrl, loading);
+        };
+        MAIN.postDelayed(newPipeTimeout, 25000L);
+        NewPipeDirectExtractor.extractAvailableQualities(pageUrl, false,
+                new YoutubeDirectExtractor.QualityCallback() {
+            @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> qualities) {
+                if (!newPipeDone.compareAndSet(false, true)) return;
+                MAIN.removeCallbacks(newPipeTimeout);
+                if (activity.isFinishing() || !loading.isShowing()) return;
+                ArrayList<Option> options = new ArrayList<>();
+                for (YoutubeDirectExtractor.QualityOption q : qualities)
+                    options.add(new Option(q.quality, q.videoUrl, q.audioUrl, q.title));
+                if (options.isEmpty()) {
+                    tryInstagramFastFallback(activity, pageUrl, loading);
+                } else {
+                    loading.dismiss();
+                    showChooser(activity, pageUrl, options, "Instagram • NewPipe");
+                }
+            }
+            @Override public void onError(String reason) {
+                if (!newPipeDone.compareAndSet(false, true)) return;
+                MAIN.removeCallbacks(newPipeTimeout);
+                DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                        "فشلت الطريقة 2 (NewPipe): " + reason);
+                tryInstagramFastFallback(activity, pageUrl, loading);
+            }
+        });
+    }
+
+    private static void tryInstagramFastFallback(Activity activity, String pageUrl, AlertDialog loading) {
+        if (activity.isFinishing() || !loading.isShowing()) return;
+        DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                "جارٍ تنفيذ الطريقة 3 (FastMediaExtractor) بعد تعذر الطريقتين السابقتين.");
+        FastMediaExtractor.extractDirectMedia(pageUrl, new FastMediaExtractor.ExtractorCallback() {
+            @Override public void onSuccess(String videoUrl, String audioUrl, String platform) {
+                if (activity.isFinishing() || !loading.isShowing()) return;
+                WORKER.execute(() -> {
+                    ArrayList<Option> options = new ArrayList<>();
+                    List<HlsVariantExtractor.Variant> variants =
+                            HlsVariantExtractor.extract(videoUrl, null);
+                    if (!variants.isEmpty()) {
+                        for (int i = variants.size() - 1; i >= 0; i--) {
+                            HlsVariantExtractor.Variant v = variants.get(i);
+                            options.add(new Option(v.label, v.url, v.audioUrl, "Instagram"));
+                        }
+                    } else if (videoUrl != null && !videoUrl.trim().isEmpty()) {
+                        options.add(new Option("جودة المصدر الأصلية", videoUrl, audioUrl, "Instagram"));
+                    }
+                    MAIN.post(() -> {
+                        if (activity.isFinishing() || !loading.isShowing()) return;
+                        loading.dismiss();
+                        if (options.isEmpty()) showFailure(activity, pageUrl,
+                                "فشلت طرق الاستخراج الثلاث؛ راجع تقرير التشخيص لمعرفة السبب.");
+                        else showChooser(activity, pageUrl, options, "Instagram");
+                    });
+                });
+            }
+            @Override public void onError(String reason) {
+                DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                        "فشلت الطريقة 3 (FastMediaExtractor): " + reason);
+                if (activity.isFinishing() || !loading.isShowing()) return;
+                loading.dismiss();
+                showFailure(activity, pageUrl,
+                        "تعذر استخراج الفيديو بعد تجربة الطرق الثلاث. تم حفظ تفاصيل المحاولات في التقارير.");
+            }
+        });
+    }
+
     static void startTikTokBrowserCapture(Activity activity, String pageUrl) {
         if (activity == null || activity.isFinishing() || pageUrl == null || pageUrl.trim().isEmpty()) return;
         final AlertDialog loading = showExtractionLoading(activity);
