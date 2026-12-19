@@ -60,8 +60,8 @@ public final class TransferLanClient {
     private static final MediaType BINARY = MediaType.parse("application/octet-stream");
     private static final OkHttpClient HTTP = new OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(90, TimeUnit.SECONDS)
-            .writeTimeout(90, TimeUnit.SECONDS)
+            .readTimeout(180, TimeUnit.SECONDS)
+            .writeTimeout(180, TimeUnit.SECONDS)
             .callTimeout(0, TimeUnit.MILLISECONDS)
             .retryOnConnectionFailure(true)
             .build();
@@ -224,9 +224,9 @@ public final class TransferLanClient {
                 if (!response.isSuccessful()) throw new HttpStatusException(response.code(), json);
                 return json;
             } catch (IOException error) {
-                if (!isConnectFailure(error) || attempt == 2) throw error;
+                if (!isRetryableTransferFailure(error) || attempt == 2) throw error;
                 lastConnectionError = error;
-                try { Thread.sleep(350L * (attempt + 1)); }
+                try { Thread.sleep(500L * (attempt + 1)); }
                 catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     throw new IOException("تم إيقاف محاولة الاتصال", interrupted);
@@ -245,6 +245,28 @@ public final class TransferLanClient {
             String message = current.getMessage();
             if (message != null && message.toLowerCase(Locale.ROOT).contains("failed to connect"))
                 return true;
+            current = current.getCause();
+        }
+        return false;
+    }
+
+    // A chunk is idempotent by transfer ID + file path + offset. If the receiver
+    // stored it but its HTTP reply was lost, retrying returns 409 with nextOffset
+    // and the caller resumes from the receiver's durable offset.
+    private static boolean isRetryableTransferFailure(IOException error) {
+        Throwable current = error;
+        while (current != null) {
+            if (current instanceof java.net.SocketTimeoutException
+                    || current instanceof java.net.SocketException
+                    || current instanceof java.io.EOFException
+                    || current instanceof java.net.ConnectException) return true;
+            String message = current.getMessage();
+            if (message != null) {
+                String lower = message.toLowerCase(Locale.ROOT);
+                if (lower.contains("failed to connect") || lower.contains("connection reset")
+                        || lower.contains("unexpected end of stream") || lower.contains("broken pipe")
+                        || lower.contains("socket closed") || lower.contains("timed out")) return true;
+            }
             current = current.getCause();
         }
         return false;
