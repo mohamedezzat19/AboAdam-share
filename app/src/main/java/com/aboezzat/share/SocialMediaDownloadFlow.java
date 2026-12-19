@@ -336,8 +336,10 @@ final class SocialMediaDownloadFlow {
         if (engine != null) {
             String name = attempt <= 1 ? "المتصفح المخفي (Windows Chrome)"
                     : attempt == 2 ? "NewPipe / مستخرج المنصة" : "FastMediaExtractor";
-            if (label != null && label.toLowerCase(Locale.ROOT).contains("youtubedirect"))
-                name = "YouTube Direct Extractor";
+            if (label != null) {
+                String normalized = label.toLowerCase(Locale.ROOT).replace(" ", "");
+                if (normalized.contains("youtubedirect")) name = "YouTube Direct Extractor";
+            }
             engine.setText("المستخرج المستخدم: " + name);
         }
     }
