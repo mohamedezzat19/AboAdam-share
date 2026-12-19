@@ -184,8 +184,9 @@ public final class HomeActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        if (sender != null) sender.cancel();
-        mediaExecutor.shutdownNow();
+        // The foreground work service owns the transfer lifetime; closing this UI
+        // must not cancel an active sender or shut down its background worker.
+        mediaExecutor.shutdown();
         if (webShareServer != null) webShareServer.close();
         super.onDestroy();
     }
@@ -1751,6 +1752,7 @@ public final class HomeActivity extends Activity {
             catch (Exception error) { toast("اسم ملف غير صالح: " + name); return; }
         }
         sender = new TransferLanClient();
+        BackgroundWorkService.start(this, "share:send", "جارٍ إرسال الملفات إلى الجهاز الآخر");
         senderTransferDialog = TransferProgressDialog.show(this, "إرسال الملفات",
                 "جارٍ تجهيز الملفات وفحص سلامتها…", "إلغاء النقل",
                 () -> { if (sender != null) sender.cancel(); });
@@ -1759,9 +1761,12 @@ public final class HomeActivity extends Activity {
                 main.post(() -> {
                     if (senderTransferDialog != null) senderTransferDialog.update(
                             "جارٍ إرسال " + path, totalSent, total, false);
+                    BackgroundWorkService.update(HomeActivity.this, "share:send",
+                            "إرسال " + path + " • " + human(totalSent) + " من " + human(total));
                 });
             }
             @Override public void onComplete(int count, long totalBytes) {
+                BackgroundWorkService.finish(HomeActivity.this, "share:send");
                 saveHistory("إرسال", count + " ملف • " + human(totalBytes));
                 main.post(() -> {
                     if (senderTransferDialog != null) senderTransferDialog.update(
@@ -1772,6 +1777,7 @@ public final class HomeActivity extends Activity {
                 });
             }
             @Override public void onError(String message) {
+                BackgroundWorkService.finish(HomeActivity.this, "share:send");
                 main.post(() -> {
                     if (senderTransferDialog != null) senderTransferDialog.update(
                             "تعذّر إكمال الإرسال", 0L, 0L, true);
