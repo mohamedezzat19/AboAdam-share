@@ -27,6 +27,8 @@ public final class TransferForegroundService extends Service {
     private static final int NOTIFICATION_ID = 4812;
     private static final String PREFS = "transfer_service_state";
     private TransferLanServer server;
+    private final java.util.Set<String> activeReceiveFiles =
+            java.util.Collections.synchronizedSet(new java.util.HashSet<>());
     private NsdManager nsdManager;
     private NsdManager.RegistrationListener registrationListener;
 
@@ -40,17 +42,28 @@ public final class TransferForegroundService extends Service {
         context.startService(new Intent(context, TransferForegroundService.class).setAction(ACTION_STOP));
     }
 
+    public static boolean isTransferActive(Context context) {
+        return context.getApplicationContext().getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean("transfer_active", false);
+    }
+
     @Override public void onCreate() { super.onCreate(); createChannel(); }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? ACTION_START : intent.getAction();
         if (ACTION_STOP.equals(action)) {
+            if (isTransferActive(this)) {
+                updateNotification("جارٍ نقل الملفات • لا يمكن إيقاف بوابة الاستقبال الآن");
+                return START_STICKY;
+            }
             stopReceiver();
             stopForeground(true);
             stopSelf(startId);
             return START_NOT_STICKY;
         }
         if (server != null && server.isRunning()) return START_NOT_STICKY;
+        activeReceiveFiles.clear();
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("transfer_active", false).apply();
         startForeground(NOTIFICATION_ID, buildNotification("جارٍ تجهيز الاستقبال الآمن"));
         server = new TransferLanServer(getApplicationContext(), new TransferLanServer.Listener() {
             @Override public void onStarted(String host, int port, String invitePayload) {
@@ -62,7 +75,15 @@ public final class TransferForegroundService extends Service {
                 updateNotification("الاستقبال يعمل على " + host + ":" + port);
             }
             @Override public void onProgress(String path, long received, long total, boolean complete) {
-                if (complete) {
+                if (total > 0) {
+                    synchronized (activeReceiveFiles) {
+                        if (complete) activeReceiveFiles.remove(path);
+                        else activeReceiveFiles.add(path);
+                        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                                .putBoolean("transfer_active", !activeReceiveFiles.isEmpty()).apply();
+                    }
+                }
+                if (complete && total > 0) {
                     String publicUri = publishReceivedFile(path, total);
                     saveReceivedItem(path, total, publicUri);
                     saveHistory("استقبال", path + " • " + human(total));
