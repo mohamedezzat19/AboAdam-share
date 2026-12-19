@@ -20,6 +20,8 @@ import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -30,8 +32,13 @@ final class SocialMediaDownloadFlow {
 
     private static final class Option {
         final String label, video, audio, title;
+        final Map<String, String> headers;
         Option(String label, String video, String audio, String title) {
+            this(label, video, audio, title, null);
+        }
+        Option(String label, String video, String audio, String title, Map<String, String> headers) {
             this.label = label; this.video = video; this.audio = audio; this.title = title;
+            this.headers = headers == null ? null : new LinkedHashMap<>(headers);
         }
     }
 
@@ -303,6 +310,20 @@ final class SocialMediaDownloadFlow {
         return (int) (value * activity.getResources().getDisplayMetrics().density + 0.5f);
     }
 
+    // Receiver's proven fallback: let the platform's own WebView session request
+    // the media, capture that request context, validate the actual CDN response,
+    // then pass the exact headers to the downloader.
+    static void startTikTokBrowserCapture(Activity activity, String pageUrl) {
+        if (activity == null || activity.isFinishing() || pageUrl == null || pageUrl.trim().isEmpty()) return;
+        TikTokBrowserCapture.show(activity, pageUrl, (videoUrl, headers) -> {
+            if (activity.isFinishing() || videoUrl == null || videoUrl.trim().isEmpty()) return;
+            ArrayList<Option> captured = new ArrayList<>();
+            captured.add(new Option("مسار TikTok تم التقاطه والتحقق منه", videoUrl,
+                    null, "TikTok", headers));
+            showChooser(activity, pageUrl, captured, "TikTok");
+        });
+    }
+
     private static void showFailure(Activity activity, String pageUrl, String reason) {
         DownloadDiagnostics.recordExtraction(activity, pageUrl, reason);
         new AlertDialog.Builder(activity).setTitle("تعذر استخراج الفيديو")
@@ -494,7 +515,8 @@ final class SocialMediaDownloadFlow {
         } else if (option.audio != null && !option.audio.trim().isEmpty()) {
             BrowserFileDownloader.startMux(activity, option.video, option.audio, referer, option.title);
         } else {
-            BrowserFileDownloader.start(activity, option.video, "video", "video/mp4", referer, option.title, null);
+            BrowserFileDownloader.start(activity, option.video, "video", "video/mp4",
+                    referer, option.title, null, option.headers);
         }
     }
 }
