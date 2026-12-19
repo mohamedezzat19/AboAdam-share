@@ -367,10 +367,10 @@ public final class HomeActivity extends Activity {
         card.setClickable(true);
         ImageView icon = new ImageView(this);
         icon.setImageResource(iconRes);
-        icon.setPadding(dp(6), dp(6), dp(6), dp(6));
+        icon.setPadding(dp(1), dp(1), dp(1), dp(1));
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        icon.setBackground(round(Color.argb(42, 255, 255, 255), 12, Color.argb(60, 255, 255, 255)));
-        card.addView(icon, params(dp(36), dp(36), 0, 0, 0, 9));
+        icon.setBackground(round(Color.argb(42, 255, 255, 255), 10, Color.argb(60, 255, 255, 255)));
+        card.addView(icon, params(dp(28), dp(28), 0, 0, 0, 7));
         card.addView(text(title, 21, Color.WHITE, true));
         TextView detail = text(subtitle, 10, Color.rgb(235, 244, 255), false);
         detail.setPadding(0, dp(4), 0, dp(7));
