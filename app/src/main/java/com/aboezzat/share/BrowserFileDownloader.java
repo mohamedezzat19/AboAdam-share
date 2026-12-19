@@ -203,7 +203,12 @@ final class BrowserFileDownloader {
                 if (destination != null && !published) {
                     try { app.getContentResolver().delete(destination, null, null); } catch (Exception ignored) {}
                 }
-                updateFailed(app, recordId, error.getMessage() == null ? "فشل التنزيل" : error.getMessage());
+                String failureReason = error.getMessage() == null ? "فشل التنزيل" : error.getMessage();
+                updateFailed(app, recordId, failureReason);
+                // Persist the actual HTTP/network failure before opening the report.
+                // This replaces the earlier "extraction started" snapshot with the
+                // current download-stage result and includes the selected media URL.
+                DownloadDiagnostics.recordDownloadFailure(app, findItem(app, recordId), failureReason);
                 if (activity != null) activity.runOnUiThread(() -> DownloadDiagnostics.showLatest(activity));
                 String message = error.getMessage() == null ? "فشل التنزيل" : error.getMessage();
                 if (activity != null) activity.runOnUiThread(() ->
