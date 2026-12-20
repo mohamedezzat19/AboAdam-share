@@ -351,11 +351,9 @@ public final class HomeActivity extends Activity {
         brand.addView(text("AboAdam Share", 19, TEXT, true));
         brand.addView(text("تنزيل الفيديو والصوت من الإنترنت", 11, MUTED, false));
         top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
-        ImageView settings = new ImageView(this);
-        settings.setImageResource(R.drawable.ic_share_settings);
-        settings.setPadding(dp(10), dp(10), dp(10), dp(10));
+        TextView settings = text("☰", 25, TEXT, true);
+        settings.setGravity(Gravity.CENTER);
         settings.setBackground(round(SURFACE_2, 14, Color.rgb(48, 67, 96)));
-        settings.setImageResource(R.drawable.ic_share_settings);
         settings.setContentDescription("قائمة التنزيلات");
         settings.setOnClickListener(v -> showDownloaderDrawer());
         top.addView(settings, new LinearLayout.LayoutParams(dp(42), dp(42)));
