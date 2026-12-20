@@ -444,6 +444,7 @@ final class SocialMediaDownloadFlow {
         String value = id.trim();
         if (value.startsWith("web_android")) return "WebView Android";
         if (value.startsWith("web_windows")) return "WebView Windows";
+        if (value.startsWith("yt_dlp")) return "yt-dlp • المحرك الشامل";
         if (value.startsWith("newpipe")) return "NewPipe";
         if (value.startsWith("fast")) return "FastMediaExtractor";
         if (value.startsWith("youtube")) return "YouTube Direct";
