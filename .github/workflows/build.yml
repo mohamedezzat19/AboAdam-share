@@ -94,6 +94,11 @@ jobs:
         run: gradle --refresh-dependencies assembleRelease
 
       - name: Build standalone yt-dlp runtime APK
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/release-keystore.jks
+          KEYSTORE_PASSWORD: ${{ secrets.ABOEZZAT_SHARE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ env.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ABOEZZAT_SHARE_KEY_ALIAS_PASSWORD }}
         run: gradle --refresh-dependencies :runtime-python:assembleRelease
 
       - name: Upload signed release APK
@@ -108,7 +113,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: AboAdam-yt-dlp-Runtime-${{ github.run_number }}
-          path: runtime-python/build/outputs/apk/release/runtime-python-release-unsigned.apk
+          path: runtime-python/build/outputs/apk/release/runtime-python-release.apk
           if-no-files-found: error
           retention-days: 30
 
