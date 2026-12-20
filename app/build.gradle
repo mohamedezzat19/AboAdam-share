@@ -1,11 +1,18 @@
 plugins {
     id 'com.android.application'
+    id 'com.chaquo.python'
 }
 
 def ciVersionCode = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
 def ciVersionName = "1.0.${ciVersionCode}"
 
 android {
+    sourceSets {
+        main {
+            python.srcDir '../runtime-python/src/main/python'
+        }
+    }
+
     namespace 'com.aboezzat.share'
     compileSdk 34
 
@@ -44,6 +51,15 @@ android {
         release {
             minifyEnabled false
             if (System.getenv('KEYSTORE_FILE')) signingConfig signingConfigs.release
+        }
+    }
+}
+
+chaquopy {
+    defaultConfig {
+        version = "3.10"
+        pip {
+            install("yt-dlp")
         }
     }
 }
