@@ -413,6 +413,7 @@ public final class HomeActivity extends Activity {
                     linkPreviewCard.setVisibility(View.GONE);
                 } else {
                     linkPreviewCard.setVisibility(View.VISIBLE);
+                    linkPreviewImage.setImageDrawable(null);
                     linkPreviewTitle.setText("جاري قراءة بيانات الرابط…");
                     linkPreviewDuration.setText("نجهّز معاينة الصفحة");
                     previewHandler.postDelayed(previewTask, 650L);
@@ -486,16 +487,19 @@ public final class HomeActivity extends Activity {
     }
 
     private static String metaContent(String html, String property) {
+        String escaped = java.util.regex.Pattern.quote(property);
         java.util.regex.Pattern p = java.util.regex.Pattern.compile(
-                "(?is)<meta[^>]+(?:property|name)\\s*=\\s*['\\\"]" + java.util.regex.Pattern.quote(property)
+                "(?is)<meta[^>]+(?:property|name)\\s*=\\s*['\\\"]" + escaped
                 + "['\\\"][^>]+content\\s*=\\s*['\\\"]([^'\\\"]+)");
         java.util.regex.Matcher m = p.matcher(html);
-        if (!m.find()) {
+        boolean found = m.find();
+        if (!found) {
             p = java.util.regex.Pattern.compile("(?is)<meta[^>]+content\\s*=\\s*['\\\"]([^'\\\"]+)['\\\"][^>]+(?:property|name)\\s*=\\s*['\\\"]"
-                    + java.util.regex.Pattern.quote(property) + "['\\\"]");
+                    + escaped + "['\\\"]");
             m = p.matcher(html);
+            found = m.find();
         }
-        if (!m.find()) return "";
+        if (!found) return "";
         return android.text.Html.fromHtml(m.group(1), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim();
     }
 
@@ -516,12 +520,38 @@ public final class HomeActivity extends Activity {
             Bitmap bitmap = null;
             java.net.HttpURLConnection connection = null;
             try {
-                connection = (java.net.HttpURLConnection) new java.net.URL(imageUrl).openConnection();
+                java.net.URL resolvedImage = new java.net.URL(new java.net.URL(pageUrl), imageUrl);
+                connection = (java.net.HttpURLConnection) resolvedImage.openConnection();
                 connection.setConnectTimeout(6000);
                 connection.setReadTimeout(6000);
+                connection.setInstanceFollowRedirects(true);
                 connection.setRequestProperty("User-Agent", "Mozilla/5.0");
-                try (java.io.InputStream in = connection.getInputStream()) {
-                    bitmap = BitmapFactory.decodeStream(in);
+                int declaredLength = connection.getContentLength();
+                if (declaredLength > 0 && declaredLength <= 3 * 1024 * 1024) {
+                    try (java.io.InputStream in = connection.getInputStream();
+                         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+                        byte[] buffer = new byte[8192];
+                        int count;
+                        int total = 0;
+                        while ((count = in.read(buffer)) != -1) {
+                            total += count;
+                            if (total > 3 * 1024 * 1024) break;
+                            out.write(buffer, 0, count);
+                        }
+                        if (total <= 3 * 1024 * 1024) {
+                            byte[] bytes = out.toByteArray();
+                            BitmapFactory.Options bounds = new BitmapFactory.Options();
+                            bounds.inJustDecodeBounds = true;
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+                            BitmapFactory.Options decode = new BitmapFactory.Options();
+                            int largest = Math.max(bounds.outWidth, bounds.outHeight);
+                            while (largest > 640) {
+                                decode.inSampleSize *= 2;
+                                largest /= 2;
+                            }
+                            bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, decode);
+                        }
+                    }
                 }
             } catch (Exception ignored) {
             } finally {
