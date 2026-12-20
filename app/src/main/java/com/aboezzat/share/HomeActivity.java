@@ -456,6 +456,16 @@ public final class HomeActivity extends Activity {
         LinearLayout.LayoutParams extractedFrameParams = params(-1, dp(148), 0, 0, 0, 0);
         extractedFrameParams.topMargin = dp(8);
         extractedPreviewCard.addView(extractedFrame, extractedFrameParams);
+        TextView previewSourceLink = text("فتح رابط المصدر", 12, CYAN, true);
+        previewSourceLink.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        previewSourceLink.setPadding(dp(4), dp(8), dp(4), dp(4));
+        previewSourceLink.setOnClickListener(v -> {
+            String source = previewRequestedUrl;
+            if (source == null || source.trim().isEmpty()) return;
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(source))); }
+            catch (Exception ignored) { toast("لا يوجد تطبيق مناسب لفتح الرابط."); }
+        });
+        extractedPreviewCard.addView(previewSourceLink, params(-1, -2, 0, 0, 0, 0));
         extractedPreviewVideo = new VideoView(this);
         extractedFrame.addView(extractedPreviewVideo, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
         extractedPreviewControls = new MediaController(this);
@@ -1428,8 +1438,6 @@ public final class HomeActivity extends Activity {
                     ? "معاينة الفيديو" : title.trim());
             extractedPreviewCard.setVisibility(View.VISIBLE);
             extractedPreviewCard.bringToFront();
-            extractedPreviewVideo.setVideoURI(Uri.parse(mediaUrl), headers == null
-                    ? java.util.Collections.emptyMap() : headers);
             extractedPreviewVideo.setOnPreparedListener(player -> {
                 player.setLooping(false);
                 extractedPreviewVideo.start();
@@ -1439,6 +1447,8 @@ public final class HomeActivity extends Activity {
                 toast("تعذرت معاينة الفيديو داخل الصفحة؛ يمكنك اختيار جودة أخرى.");
                 return true;
             });
+            extractedPreviewVideo.setVideoURI(Uri.parse(mediaUrl), headers == null
+                    ? java.util.Collections.emptyMap() : headers);
         } catch (Exception error) {
             extractedPreviewCard.setVisibility(View.GONE);
             toast("تعذر تجهيز المعاينة المصغرة.");
