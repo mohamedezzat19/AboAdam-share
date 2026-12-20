@@ -476,7 +476,7 @@ final class SocialMediaDownloadFlow {
         String successfulEngine = null;
         OrderedExtraction(Activity a, String url, AlertDialog dialog) {
             activity = a; pageUrl = url; loading = dialog;
-            List<String> configured = ExtractorSettingsDialog.orderForUrl(a, url);
+            List<String> configured = ExtractorSettingsDialog.enabledOrderForUrl(a, url);
             ArrayList<String> supported = new ArrayList<>();
             for (String id : configured) {
                 if ("newpipe".equals(id) && !NewPipeDirectExtractor.supportsUrl(url)) {
