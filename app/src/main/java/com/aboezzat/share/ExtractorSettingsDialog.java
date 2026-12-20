@@ -152,6 +152,7 @@ final class ExtractorSettingsDialog {
         final String[] currentKey = {"global"};
         final ArrayList<String>[] currentOrder = new ArrayList[]{readOrder(prefs.getString("order_global", ""))};
         final TextView[] slots = new TextView[5];
+        final Switch[] engineSwitches = new Switch[5];
         final TextView[] tabs = new TextView[KEYS.length];
         final int[] dragging = {-1};
 
@@ -178,7 +179,19 @@ final class ExtractorSettingsDialog {
                 tabs[i].setTextColor(TEXT);
             }
             for (int i = 0; i < 5; i++) {
-                slots[i].setText((i + 1) + "    ⋮⋮    " + NAMES[indexOf(currentOrder[0].get(i))]);
+                String id = currentOrder[0].get(i);
+                slots[i].setText((i + 1) + "    ⋮⋮    " + NAMES[indexOf(id)]);
+                Switch toggle = engineSwitches[i];
+                toggle.setOnCheckedChangeListener(null);
+                boolean enabled = isEngineEnabled(prefs, currentKey[0], id);
+                toggle.setChecked(enabled);
+                toggle.setText(enabled ? "مفعّل" : "متوقف");
+                toggle.setTextColor(enabled ? GREEN : MUTED);
+                toggle.setOnCheckedChangeListener((button, value) -> {
+                    prefs.edit().putBoolean(enabledKey(currentKey[0], id), value).apply();
+                    button.setText(value ? "مفعّل" : "متوقف");
+                    button.setTextColor(value ? GREEN : MUTED);
+                });
             }
         };
 
@@ -208,15 +221,31 @@ final class ExtractorSettingsDialog {
             slot.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams sp = params();
             sp.topMargin = dp(a, 9);
-            orderPanel.addView(slot, sp);
+            LinearLayout engineRow = new LinearLayout(a);
+            engineRow.setOrientation(LinearLayout.HORIZONTAL);
+            engineRow.setGravity(Gravity.CENTER_VERTICAL);
+            engineRow.setPadding(dp(a, 10), dp(a, 3), dp(a, 10), dp(a, 3));
+            engineRow.setBackground(shape(CARD, 14, Color.rgb(51, 77, 106)));
+            orderPanel.addView(engineRow, sp);
+            engineRow.addView(slot, new LinearLayout.LayoutParams(0, -2, 1f));
             slots[i] = slot;
+            Switch enabledSwitch = new Switch(a);
+            enabledSwitch.setShowText(false);
+            enabledSwitch.setThumbTintList(new ColorStateList(
+                    new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                    new int[]{GREEN, Color.rgb(135, 150, 170)}));
+            enabledSwitch.setTrackTintList(new ColorStateList(
+                    new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                    new int[]{Color.rgb(34, 125, 112), Color.rgb(65, 78, 98)}));
+            engineRow.addView(enabledSwitch);
+            engineSwitches[i] = enabledSwitch;
             slot.setOnLongClickListener(v -> {
                 dragging[0] = targetIndex;
                 android.content.ClipData data = android.content.ClipData.newPlainText("extractor-index", String.valueOf(targetIndex));
                 v.startDragAndDrop(data, new View.DragShadowBuilder(v), null, 0);
                 return true;
             });
-            slot.setOnDragListener((v, event) -> {
+            engineRow.setOnDragListener((v, event) -> {
                 if (event.getAction() == android.view.DragEvent.ACTION_DROP) {
                     int from = dragging[0];
                     if (from >= 0 && from < currentOrder[0].size() && from != targetIndex) {
@@ -278,6 +307,42 @@ final class ExtractorSettingsDialog {
         String raw = prefs.getString("order_" + key, "");
         if (raw == null || raw.trim().isEmpty()) raw = prefs.getString("order_global", "");
         return readOrder(raw);
+    }
+
+    static List<String> enabledOrderForUrl(Activity activity, String pageUrl) {
+        List<String> ordered = orderForUrl(activity, pageUrl);
+        SharedPreferences prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
+        String key = platformKeyForUrl(pageUrl);
+        ArrayList<String> enabled = new ArrayList<>();
+        for (String id : ordered) if (isEngineEnabled(prefs, key, id)) enabled.add(id);
+        return enabled;
+    }
+
+    private static String platformKeyForUrl(String pageUrl) {
+        try {
+            String host = android.net.Uri.parse(pageUrl).getHost();
+            if (host != null) {
+                host = host.toLowerCase(java.util.Locale.ROOT);
+                if (host.equals("instagram.com") || host.endsWith(".instagram.com")) return "instagram";
+                if (host.equals("tiktok.com") || host.endsWith(".tiktok.com")) return "tiktok";
+                if (host.equals("facebook.com") || host.endsWith(".facebook.com") || host.equals("fb.watch")) return "facebook";
+                if (host.equals("youtube.com") || host.endsWith(".youtube.com") || host.equals("youtu.be")) return "youtube";
+                if (host.equals("x.com") || host.endsWith(".x.com") || host.equals("twitter.com") || host.endsWith(".twitter.com")) return "x";
+                if (host.equals("threads.net") || host.endsWith(".threads.net") || host.equals("threads.com") || host.endsWith(".threads.com")) return "threads";
+            }
+        } catch (Exception ignored) { }
+        return "other";
+    }
+
+    private static String enabledKey(String platform, String engine) {
+        return "enabled_" + platform + "_" + engine;
+    }
+
+    private static boolean isEngineEnabled(SharedPreferences prefs, String platform, String engine) {
+        String key = enabledKey(platform, engine);
+        if (prefs.contains(key)) return prefs.getBoolean(key, true);
+        if (!"global".equals(platform)) return prefs.getBoolean(enabledKey("global", engine), true);
+        return true;
     }
 
     private static ArrayList<String> readOrder(String raw) {
