@@ -452,9 +452,15 @@ final class SocialMediaDownloadFlow {
         if (finalOptions.isEmpty()) {
             ArrayList<YoutubeDirectExtractor.QualityOption> audioOnly = PENDING_CAPTURED_AUDIO.get(pageUrl);
             if (audioOnly != null && !audioOnly.isEmpty()) {
-                startAudioExtraction(activity, pageUrl, java.util.Collections.emptyList());
+                new AlertDialog.Builder(activity)
+                        .setTitle("تم العثور على صوت")
+                        .setMessage("لم يتوفر مسار فيديو قابل للاختيار، لكن تم التقاط مسارات صوت. هل تريد عرض خيارات الصوت؟")
+                        .setPositiveButton("عرض خيارات الصوت", (dialog, which) ->
+                                startAudioExtraction(activity, pageUrl, java.util.Collections.emptyList()))
+                        .setNegativeButton("إلغاء", null)
+                        .show();
             } else {
-                showFailure(activity, pageUrl, "فشلت طرق الاستخراج الثلاث؛ تم حفظ تفاصيل المحاولات في تقرير التشخيص.");
+                showFailure(activity, pageUrl, "فشلت طرق الاستخراج؛ تم حفظ تفاصيل المحاولات في تقرير التشخيص.");
             }
         } else {
             showChooser(activity, pageUrl, finalOptions, platform, successfulEngine, previewListener);
@@ -486,6 +492,13 @@ final class SocialMediaDownloadFlow {
         if (value.startsWith("tiktok")) return "TikTok Capture";
         if (value.matches("\\d+")) return "محرك الاستخراج " + attempt;
         return value;
+    }
+
+    private static GradientDrawable pillBackground(int color, int radiusPx) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(radiusPx);
+        return drawable;
     }
 
     private static LinearLayout.LayoutParams centeredParams() {
@@ -1444,14 +1457,14 @@ final class SocialMediaDownloadFlow {
         videoTab.setTextColor(Color.WHITE);
         videoTab.setTextSize(13);
         videoTab.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        videoTab.setBackground(roundDrawable(Color.rgb(18, 139, 170), 12));
+        videoTab.setBackground(pillBackground(Color.rgb(18, 139, 170), dp(activity, 12)));
         TextView audioTab = new TextView(activity);
         audioTab.setText("صوت MP3");
         audioTab.setGravity(Gravity.CENTER);
         audioTab.setTextColor(ink);
         audioTab.setTextSize(13);
         audioTab.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        audioTab.setBackground(roundDrawable(Color.TRANSPARENT, 12));
+        audioTab.setBackground(pillBackground(Color.TRANSPARENT, dp(activity, 12)));
         tabs.addView(videoTab, new LinearLayout.LayoutParams(0, -1, 1));
         tabs.addView(audioTab, new LinearLayout.LayoutParams(0, -1, 1));
         LinearLayout videoResults = new LinearLayout(activity);
@@ -1470,17 +1483,17 @@ final class SocialMediaDownloadFlow {
             videoResults.setVisibility(View.VISIBLE);
             audioPanel.setVisibility(View.GONE);
             videoTab.setTextColor(Color.WHITE);
-            videoTab.setBackground(roundDrawable(Color.rgb(18, 139, 170), 12));
+            videoTab.setBackground(pillBackground(Color.rgb(18, 139, 170), dp(activity, 12)));
             audioTab.setTextColor(ink);
-            audioTab.setBackground(roundDrawable(Color.TRANSPARENT, 12));
+            audioTab.setBackground(pillBackground(Color.TRANSPARENT, dp(activity, 12)));
         };
         Runnable showAudioTab = () -> {
             videoResults.setVisibility(View.GONE);
             audioPanel.setVisibility(View.VISIBLE);
             audioTab.setTextColor(Color.WHITE);
-            audioTab.setBackground(roundDrawable(Color.rgb(18, 139, 170), 12));
+            audioTab.setBackground(pillBackground(Color.rgb(18, 139, 170), dp(activity, 12)));
             videoTab.setTextColor(ink);
-            videoTab.setBackground(roundDrawable(Color.TRANSPARENT, 12));
+            videoTab.setBackground(pillBackground(Color.TRANSPARENT, dp(activity, 12)));
         };
         videoTab.setOnClickListener(v -> showVideoTab.run());
         audioTab.setOnClickListener(v -> showAudioTab.run());
