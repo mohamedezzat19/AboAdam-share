@@ -51,6 +51,8 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.VideoView;
+import android.widget.MediaController;
 import android.widget.Toast;
 
 import com.aboezzat.share.transfer.TransferForegroundService;
@@ -111,6 +113,10 @@ public final class HomeActivity extends Activity {
     private ImageView linkPreviewImage;
     private TextView linkPreviewTitle;
     private TextView linkPreviewDuration;
+    private LinearLayout extractedPreviewCard;
+    private TextView extractedPreviewTitle;
+    private VideoView extractedPreviewVideo;
+    private MediaController extractedPreviewControls;
     private String previewRequestedUrl = "";
     private final Handler previewHandler = new Handler(Looper.getMainLooper());
     private final Runnable previewTask = new Runnable() {
@@ -203,6 +209,9 @@ public final class HomeActivity extends Activity {
         // The foreground work service owns the transfer lifetime; closing this UI
         // must not cancel an active sender or shut down its background worker.
         mediaExecutor.shutdown();
+        if (extractedPreviewVideo != null) {
+            try { extractedPreviewVideo.stopPlayback(); } catch (Exception ignored) { }
+        }
         if (webShareServer != null) webShareServer.close();
         super.onDestroy();
     }
@@ -403,12 +412,44 @@ public final class HomeActivity extends Activity {
         linkPreviewCard.addView(previewInfo, new LinearLayout.LayoutParams(0, -2, 1));
         linkPreviewCard.setVisibility(View.GONE);
         linkPreviewCard.setTag(url);
-        page.addView(linkPreviewCard, params(-1, -2, 0, 0, 0, 15));
+        page.addView(linkPreviewCard, params(-1, -2, 0, 0, 0, 8));
+
+        extractedPreviewCard = new LinearLayout(this);
+        extractedPreviewCard.setOrientation(LinearLayout.VERTICAL);
+        extractedPreviewCard.setPadding(dp(11), dp(10), dp(11), dp(10));
+        extractedPreviewCard.setBackground(round(SURFACE_2, 16, Color.rgb(48, 68, 98)));
+        extractedPreviewTitle = text("معاينة الفيديو المستخرج", 13, TEXT, true);
+        extractedPreviewCard.addView(extractedPreviewTitle, params(-1, -2));
+        FrameLayout extractedFrame = new FrameLayout(this);
+        extractedFrame.setBackgroundColor(Color.BLACK);
+        LinearLayout.LayoutParams extractedFrameParams = params(-1, dp(205));
+        extractedFrameParams.topMargin = dp(8);
+        extractedPreviewCard.addView(extractedFrame, extractedFrameParams);
+        extractedPreviewVideo = new VideoView(this);
+        extractedFrame.addView(extractedPreviewVideo, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        extractedPreviewControls = new MediaController(this);
+        extractedPreviewControls.setAnchorView(extractedFrame);
+        extractedPreviewVideo.setMediaController(extractedPreviewControls);
+        extractedPreviewVideo.setOnPreparedListener(player -> {
+            player.setLooping(false);
+            extractedPreviewControls.show(0);
+        });
+        extractedPreviewVideo.setOnErrorListener((player, what, extra) -> {
+            toast("تعذرت معاينة هذا المسار على المشغل الداخلي؛ جرّب اختيار جودة أخرى.");
+            return true;
+        });
+        extractedPreviewCard.setVisibility(View.GONE);
+        page.addView(extractedPreviewCard, params(-1, -2, 0, 0, 0, 15));
+
         url.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence value, int start, int before, int count) {
                 previewHandler.removeCallbacks(previewTask);
                 String candidate = value == null ? "" : value.toString().trim();
+                if (extractedPreviewVideo != null) {
+                    try { extractedPreviewVideo.stopPlayback(); } catch (Exception ignored) { }
+                    extractedPreviewCard.setVisibility(View.GONE);
+                }
                 if (candidate.isEmpty()) {
                     linkPreviewCard.setVisibility(View.GONE);
                 } else {
@@ -1255,9 +1296,28 @@ public final class HomeActivity extends Activity {
             InputMethodManager keyboard = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
             if (keyboard != null) keyboard.hideSoftInputFromWindow(editText.getWindowToken(), 0);
         } catch (Exception ignored) { }
-        if (SocialMediaDownloadFlow.isSupportedPage(value))
-            SocialMediaDownloadFlow.start(this, value);
-        else BrowserFileDownloader.start(this, value, "video", "video/mp4", value);
+        if (SocialMediaDownloadFlow.isSupportedPage(value)) {
+            SocialMediaDownloadFlow.start(this, value, (title, mediaUrl, headers) ->
+                    main.post(() -> showExtractedPreview(value, title, mediaUrl, headers)));
+        } else BrowserFileDownloader.start(this, value, "video", "video/mp4", value);
+    }
+
+    private void showExtractedPreview(String sourceUrl, String title, String mediaUrl,
+                                      java.util.Map<String, String> headers) {
+        if (isFinishing() || extractedPreviewVideo == null || !sourceUrl.equals(previewRequestedUrl)) return;
+        try {
+            extractedPreviewVideo.stopPlayback();
+            extractedPreviewTitle.setText(title == null || title.trim().isEmpty()
+                    ? "معاينة الفيديو المستخرج" : title);
+            if (headers != null && !headers.isEmpty())
+                extractedPreviewVideo.setVideoURI(Uri.parse(mediaUrl), headers);
+            else extractedPreviewVideo.setVideoURI(Uri.parse(mediaUrl));
+            extractedPreviewCard.setVisibility(View.VISIBLE);
+            extractedPreviewCard.requestLayout();
+        } catch (Exception error) {
+            extractedPreviewCard.setVisibility(View.GONE);
+            toast("تعذر تجهيز معاينة الفيديو.");
+        }
     }
 
     private void showDirectDownloadForUrl(String value) {
