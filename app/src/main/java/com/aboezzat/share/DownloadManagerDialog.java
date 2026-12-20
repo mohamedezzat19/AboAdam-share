@@ -62,6 +62,9 @@ final class DownloadManagerDialog {
     private final EditText search;
     private final ScrollView scroll;
     private final LinearLayout filters;
+    private final LinearLayout statusFilters;
+    private String statusFilter = "all";
+    private boolean newestFirst = true;
     private final String[] categories = {"all", "video", "audio", "image", "file"};
     private final String[] categoryLabels = {"الكل", "فيديو", "صوت", "صور", "ملفات"};
     private String category;
@@ -145,6 +148,16 @@ final class DownloadManagerDialog {
         root.addView(filterScroll, filterParams);
         buildFilters();
 
+        android.widget.HorizontalScrollView statusScroll = new android.widget.HorizontalScrollView(activity);
+        statusScroll.setHorizontalScrollBarEnabled(false);
+        statusFilters = new LinearLayout(activity);
+        statusFilters.setOrientation(LinearLayout.HORIZONTAL);
+        statusScroll.addView(statusFilters);
+        LinearLayout.LayoutParams statusParams = params(-1, dp(44));
+        statusParams.topMargin = dp(2);
+        root.addView(statusScroll, statusParams);
+        buildStatusFilters();
+
         summary = text("", 12, MUTED, false);
         LinearLayout.LayoutParams summaryParams = params(-1, -2);
         summaryParams.topMargin = dp(5);
@@ -221,6 +234,49 @@ final class DownloadManagerDialog {
         }
     }
 
+    private void buildStatusFilters() {
+        statusFilters.removeAllViews();
+        String[] values = {"all", "downloading", "failed", "complete"};
+        String[] labels = {"الكل", "جاري", "الملغاة / الفاشلة", "المكتملة"};
+        for (int i = 0; i < values.length; i++) {
+            final String value = values[i];
+            Button b = new Button(activity);
+            b.setText(labels[i]);
+            b.setAllCaps(false);
+            b.setTextSize(11);
+            b.setMinHeight(0);
+            b.setMinimumHeight(0);
+            b.setPadding(dp(11), 0, dp(11), 0);
+            b.setTextColor(Color.WHITE);
+            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                    value.equals(statusFilter) ? Color.rgb(27, 125, 145) : Color.rgb(39, 51, 70)));
+            LinearLayout.LayoutParams p = params(-2, dp(34));
+            p.setMargins(dp(2), dp(3), dp(5), dp(3));
+            statusFilters.addView(b, p);
+            b.setOnClickListener(v -> {
+                statusFilter = value;
+                buildStatusFilters();
+                render();
+            });
+        }
+        Button sort = new Button(activity);
+        sort.setText(newestFirst ? "الأحدث أولاً ↕" : "الأقدم أولاً ↕");
+        sort.setAllCaps(false);
+        sort.setTextSize(11);
+        sort.setMinHeight(0);
+        sort.setMinimumHeight(0);
+        sort.setTextColor(Color.WHITE);
+        sort.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(48, 69, 94)));
+        LinearLayout.LayoutParams sortParams = params(-2, dp(34));
+        sortParams.setMargins(dp(2), dp(3), dp(5), dp(3));
+        statusFilters.addView(sort, sortParams);
+        sort.setOnClickListener(v -> {
+            newestFirst = !newestFirst;
+            buildStatusFilters();
+            render();
+        });
+    }
+
     private void render() {
         if (activity.isFinishing()) return;
         int oldY = scroll.getScrollY();
@@ -236,8 +292,11 @@ final class DownloadManagerDialog {
             else if ("complete".equals(status)) complete++;
             else failed++;
         }
-        Collections.sort(all, (a, b) -> Long.compare(b.optLong("created", b.optLong("id", 0)),
-                a.optLong("created", a.optLong("id", 0))));
+        Collections.sort(all, (a, b) -> {
+            long left = a.optLong("created", a.optLong("id", 0));
+            long right = b.optLong("created", b.optLong("id", 0));
+            return newestFirst ? Long.compare(right, left) : Long.compare(left, right);
+        });
         stats.setText("قيد التنزيل  " + downloading + "     •     مكتمل  " + complete
                 + "     •     فشل  " + failed + "     •     الإجمالي  " + all.size());
 
@@ -246,6 +305,8 @@ final class DownloadManagerDialog {
         for (JSONObject item : all) {
             String type = category(item);
             if (!"all".equals(category) && !category.equals(type)) continue;
+            String itemStatus = item.optString("status", "failed");
+            if (!"all".equals(statusFilter) && !statusFilter.equals(itemStatus)) continue;
             String title = item.optString("title", item.optString("file", "ملف بدون اسم"));
             String file = item.optString("file", "");
             if (!query.isEmpty() && !(title + " " + file + " " + type).toLowerCase(Locale.ROOT).contains(query)) continue;
