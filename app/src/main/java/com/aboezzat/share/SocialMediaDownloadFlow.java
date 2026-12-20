@@ -384,7 +384,8 @@ final class SocialMediaDownloadFlow {
         TextView engine = EXTRACTION_ENGINES.get(dialog);
         if (engine != null) {
             String name = attempt <= 1 ? "WebView Android"
-                    : attempt == 2 ? "NewPipe" : "FastMediaExtractor";
+                    : attempt == 2 ? "WebView Windows"
+                    : attempt == 3 ? "NewPipe" : "FastMediaExtractor";
             if (label != null && label.toLowerCase(Locale.ROOT).contains("windows")) {
                 name = "WebView Windows";
             }
@@ -636,7 +637,7 @@ final class SocialMediaDownloadFlow {
                 DownloadDiagnostics.recordExtraction(activity, pageUrl,
                         "فشل WebView Android المخفي: " + hiddenError + "؛ تجربة WebView Windows الآن.");
                 if (activity.isFinishing() || !loading.isShowing()) return;
-                updateExtractionAttempt(loading, 1, 3, "WebView Windows");
+                updateExtractionAttempt(loading, 2, 4, "WebView Windows");
                 InstagramBrowserCapture.show(activity, resolvedPageUrl[0], new InstagramBrowserCapture.Callback() {
                     @Override public void onResolvedUrl(String resolvedUrl) {
                         if (resolvedUrl != null && !resolvedUrl.trim().isEmpty()) {
@@ -645,7 +646,7 @@ final class SocialMediaDownloadFlow {
                         }
                     }
                     @Override public void onProgress(int attempt, int total, String label) {
-                        updateExtractionAttempt(loading, 1, 3, "WebView Windows");
+                        updateExtractionAttempt(loading, 2, 4, "WebView Windows");
                     }
                     @Override public void onCaptured(List<String> videoUrls, List<Map<String, String>> headersList) {
                         if (activity.isFinishing() || videoUrls == null || videoUrls.isEmpty()) return;
@@ -688,7 +689,7 @@ final class SocialMediaDownloadFlow {
     }
 
     private static void tryInstagramNewPipeFallback(Activity activity, String pageUrl, AlertDialog loading) {
-        updateExtractionAttempt(loading, 2, 3, "الطريقة 2: NewPipe");
+        updateExtractionAttempt(loading, 3, 4, "الطريقة 3: NewPipe");
         YoutubeDirectExtractor.initialize();
         if (!NewPipeDirectExtractor.supportsUrl(pageUrl)) {
             DownloadDiagnostics.recordExtraction(activity, pageUrl,
@@ -744,7 +745,7 @@ final class SocialMediaDownloadFlow {
 
     private static void tryInstagramFastFallback(Activity activity, String pageUrl, AlertDialog loading) {
         if (activity.isFinishing() || loading == null || !loading.isShowing()) return;
-        updateExtractionAttempt(loading, 3, 3, "الطريقة 3: FastMediaExtractor");
+        updateExtractionAttempt(loading, 4, 4, "الطريقة 4: FastMediaExtractor");
         DownloadDiagnostics.recordExtraction(activity, pageUrl,
                 "جارٍ تنفيذ الطريقة 3 (FastMediaExtractor) بعد التحقق من نتائج المتصفح المخفي وNewPipe.");
         final java.util.concurrent.atomic.AtomicBoolean fastDone = new java.util.concurrent.atomic.AtomicBoolean(false);
