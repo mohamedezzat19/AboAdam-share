@@ -1431,6 +1431,60 @@ final class SocialMediaDownloadFlow {
         hintParams.topMargin = dp(activity, 4);
         root.addView(hint, hintParams);
 
+        LinearLayout tabs = new LinearLayout(activity);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setPadding(dp(activity, 3), dp(activity, 3), dp(activity, 3), dp(activity, 3));
+        tabs.setBackgroundColor(Color.rgb(238, 242, 247));
+        LinearLayout.LayoutParams tabsParams = new LinearLayout.LayoutParams(-1, dp(activity, 46));
+        tabsParams.topMargin = dp(activity, 12);
+        root.addView(tabs, tabsParams);
+        TextView videoTab = new TextView(activity);
+        videoTab.setText("فيديو");
+        videoTab.setGravity(Gravity.CENTER);
+        videoTab.setTextColor(Color.WHITE);
+        videoTab.setTextSize(13);
+        videoTab.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        videoTab.setBackground(roundDrawable(Color.rgb(18, 139, 170), 12));
+        TextView audioTab = new TextView(activity);
+        audioTab.setText("صوت MP3");
+        audioTab.setGravity(Gravity.CENTER);
+        audioTab.setTextColor(ink);
+        audioTab.setTextSize(13);
+        audioTab.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        audioTab.setBackground(roundDrawable(Color.TRANSPARENT, 12));
+        tabs.addView(videoTab, new LinearLayout.LayoutParams(0, -1, 1));
+        tabs.addView(audioTab, new LinearLayout.LayoutParams(0, -1, 1));
+        LinearLayout videoResults = new LinearLayout(activity);
+        videoResults.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout audioPanel = new LinearLayout(activity);
+        audioPanel.setOrientation(LinearLayout.VERTICAL);
+        audioPanel.setVisibility(View.GONE);
+        TextView audioInfo = new TextView(activity);
+        audioInfo.setText("استخراج مسارات الصوت المتاحة من الرابط، ثم اختيار الجودة قبل بدء التنزيل.");
+        audioInfo.setTextColor(muted);
+        audioInfo.setTextSize(12);
+        audioInfo.setGravity(Gravity.RIGHT);
+        audioInfo.setPadding(dp(activity, 4), dp(activity, 14), dp(activity, 4), dp(activity, 8));
+        audioPanel.addView(audioInfo, centeredParams());
+        Runnable showVideoTab = () -> {
+            videoResults.setVisibility(View.VISIBLE);
+            audioPanel.setVisibility(View.GONE);
+            videoTab.setTextColor(Color.WHITE);
+            videoTab.setBackground(roundDrawable(Color.rgb(18, 139, 170), 12));
+            audioTab.setTextColor(ink);
+            audioTab.setBackground(roundDrawable(Color.TRANSPARENT, 12));
+        };
+        Runnable showAudioTab = () -> {
+            videoResults.setVisibility(View.GONE);
+            audioPanel.setVisibility(View.VISIBLE);
+            audioTab.setTextColor(Color.WHITE);
+            audioTab.setBackground(roundDrawable(Color.rgb(18, 139, 170), 12));
+            videoTab.setTextColor(ink);
+            videoTab.setBackground(roundDrawable(Color.TRANSPARENT, 12));
+        };
+        videoTab.setOnClickListener(v -> showVideoTab.run());
+        audioTab.setOnClickListener(v -> showAudioTab.run());
+
         // Select only a video URL for the video preview; audio-only streams must never reach VideoView.
         Option previewOption = null;
         for (Option candidate : options) {
@@ -1554,6 +1608,8 @@ final class SocialMediaDownloadFlow {
         });
         final AlertDialog[] chooserHolder = new AlertDialog[1];
         String lastEngineGroup = null;
+        LinearLayout currentGridRow = null;
+        int currentGridCount = 0;
         for (int i = 0; i < options.size(); i++) {
             Option groupedOption = options.get(i);
             String groupName = groupedOption.sourceEngine == null
@@ -1567,8 +1623,10 @@ final class SocialMediaDownloadFlow {
                 groupTitle.setGravity(Gravity.RIGHT);
                 LinearLayout.LayoutParams groupParams = centeredParams();
                 groupParams.topMargin = dp(activity, 14);
-                root.addView(groupTitle, groupParams);
+                videoResults.addView(groupTitle, groupParams);
                 lastEngineGroup = groupName;
+                currentGridRow = null;
+                currentGridCount = 0;
             }
             final Option option = options.get(i);
             LinearLayout item = new LinearLayout(activity);
@@ -1606,9 +1664,20 @@ final class SocialMediaDownloadFlow {
             arrow.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             item.addView(arrow);
 
-            LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(-1, -2);
-            itemParams.topMargin = dp(activity, 9);
-            root.addView(item, itemParams);
+            if (currentGridRow == null || currentGridCount >= 2) {
+                currentGridRow = new LinearLayout(activity);
+                currentGridRow.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams gridRowParams = new LinearLayout.LayoutParams(-1, -2);
+                gridRowParams.topMargin = dp(activity, 8);
+                videoResults.addView(currentGridRow, gridRowParams);
+                currentGridCount = 0;
+            }
+            LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(0, -2, 1f);
+            itemParams.leftMargin = dp(activity, 4);
+            itemParams.rightMargin = dp(activity, 4);
+            item.setOrientation(LinearLayout.VERTICAL);
+            currentGridRow.addView(item, itemParams);
+            currentGridCount++;
             item.setOnClickListener(v -> Toast.makeText(activity,
                     "تم تحديد " + (option.label == null ? "المصدر" : option.label) + " — اضغط زر تنزيل بشكل مستقل",
                     Toast.LENGTH_SHORT).show());
@@ -1619,6 +1688,7 @@ final class SocialMediaDownloadFlow {
             });
         }
 
+        root.addView(videoResults, new LinearLayout.LayoutParams(-1, -2));
         TextView audio = new TextView(activity);
         audio.setText("♫     تنزيل صوت فقط  •  MP3");
         audio.setTextColor(Color.WHITE);
@@ -1632,7 +1702,8 @@ final class SocialMediaDownloadFlow {
         audio.setBackground(audioBg);
         LinearLayout.LayoutParams audioParams = new LinearLayout.LayoutParams(-1, -2);
         audioParams.topMargin = dp(activity, 13);
-        root.addView(audio, audioParams);
+        audioPanel.addView(audio, audioParams);
+        root.addView(audioPanel, new LinearLayout.LayoutParams(-1, -2));
         audio.setOnClickListener(v -> {
             if (chooserHolder[0] != null) chooserHolder[0].dismiss();
             startAudioExtraction(activity, referer, options);
