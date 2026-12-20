@@ -17,6 +17,10 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
     <queries>
+        <package android:name="com.aboadam.share.runtime.python" />
+        <package android:name="com.aboadam.share.runtime.javascript" />
+        <package android:name="com.aboadam.share.runtime.ffmpeg" />
+        <package android:name="com.aboadam.share.runtime.aria2" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
