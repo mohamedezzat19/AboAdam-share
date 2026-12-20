@@ -403,6 +403,18 @@ public final class HomeActivity extends Activity {
         linkPreviewImage = new ImageView(this);
         linkPreviewImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
         linkPreviewImage.setBackground(round(SURFACE, 10, Color.rgb(55, 76, 108)));
+        linkPreviewImage.setContentDescription("تشغيل معاينة الفيديو");
+        linkPreviewImage.setFocusable(true);
+        linkPreviewImage.setClickable(true);
+        linkPreviewImage.setOnClickListener(v -> {
+            Object tag = linkPreviewCard == null ? null : linkPreviewCard.getTag();
+            if (tag instanceof EditText) {
+                EditText sourceInput = (EditText) tag;
+                String source = SocialMediaDownloadFlow.findUrl(sourceInput.getText());
+                if (source != null) startDownloadFromInput(sourceInput);
+                else toast("أدخل رابط الفيديو أولًا");
+            }
+        });
         previewHeader.addView(linkPreviewImage, new LinearLayout.LayoutParams(dp(112), dp(72)));
         LinearLayout previewInfo = new LinearLayout(this);
         previewInfo.setOrientation(LinearLayout.VERTICAL);
