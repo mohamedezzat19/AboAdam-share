@@ -3,7 +3,7 @@ import yt_dlp
 
 MAX_FORMATS = 80
 
-def extract(url):
+def extract(url, cookies=""):
     options = {
         "quiet": True,
         "no_warnings": True,
@@ -14,6 +14,11 @@ def extract(url):
         "extractor_retries": 1,
         "ignoreerrors": False,
     }
+    # Use the current AboAdam Share WebView session when the user has signed in.
+    # The cookie string is passed in memory only and is never included in results/logs.
+    if cookies and isinstance(cookies, str):
+        options["http_headers"] = {"Cookie": cookies}
+
     with yt_dlp.YoutubeDL(options) as ydl:
         info = ydl.extract_info(url, download=False)
 
