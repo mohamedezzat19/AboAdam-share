@@ -1,32 +1,24 @@
 package com.aboezzat.share;
 
 import android.content.Context;
-import android.content.pm.PackageManager;
-import android.net.Uri;
-import android.os.Bundle;
+
+import com.chaquo.python.PyException;
+import com.chaquo.python.PyObject;
+import com.chaquo.python.Python;
+import com.chaquo.python.android.AndroidPlatform;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
-import java.util.List;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
-/**
- * Bridge to the separately signed yt-dlp runtime APK.
- *
- * The runtime exposes a ContentProvider so the host never executes downloaded binaries
- * from writable app storage (restricted on modern Android releases).
- */
+/** Runs the embedded yt-dlp Python engine inside the AboAdam Share process. */
 final class YtDlpPackageEngine {
-    static final String PACKAGE = "com.aboadam.share.runtime.python";
-    static final String AUTHORITY = "com.aboadam.share.runtime.python.ytdlp";
-    static final String METHOD_EXTRACT = "extract";
-    static final String KEY_URL = "url";
-    static final String KEY_RESULT = "result_json";
-    static final String KEY_ERROR = "error";
-    static final String KEY_STAGE = "stage";
+    private static final String KEY_RESULT = "result_json";
+    private static final Object PYTHON_LOCK = new Object();
 
     interface Callback {
         void onProgress(String stage);
@@ -37,13 +29,7 @@ final class YtDlpPackageEngine {
     private YtDlpPackageEngine() {}
 
     static boolean isInstalled(Context context) {
-        if (context == null) return false;
-        try {
-            context.getPackageManager().getPackageInfo(PACKAGE, 0);
-            return true;
-        } catch (PackageManager.NameNotFoundException ignored) {
-            return false;
-        }
+        return context != null;
     }
 
     static void extract(Context context, String url, Callback callback) {
@@ -52,34 +38,28 @@ final class YtDlpPackageEngine {
             callback.onFailure("رابط الاستخراج غير صالح.");
             return;
         }
-        if (!isInstalled(context)) {
-            callback.onFailure("حزمة محرك yt-dlp غير مثبتة بعد.");
-            return;
-        }
         try {
-            callback.onProgress("الاتصال بحزمة yt-dlp");
-            Bundle extras = new Bundle();
-            extras.putString(KEY_URL, url);
-            Bundle response = context.getContentResolver().call(
-                    Uri.parse("content://" + AUTHORITY), METHOD_EXTRACT, null, extras);
-            if (response == null) {
-                callback.onFailure("حزمة yt-dlp لم تُرجع استجابة.");
-                return;
+            callback.onProgress("تشغيل محرك yt-dlp المدمج");
+            String json;
+            synchronized (PYTHON_LOCK) {
+                Context appContext = context.getApplicationContext();
+                if (!Python.isStarted()) {
+                    Python.start(new AndroidPlatform(appContext == null ? context : appContext));
+                }
+                PyObject module = Python.getInstance().getModule("ytdlp_bridge");
+                json = module.callAttr("extract", url).toString();
             }
-            String error = response.getString(KEY_ERROR, "");
-            if (!error.isEmpty()) {
-                callback.onFailure(error);
-                return;
-            }
-            String json = response.getString(KEY_RESULT, "");
-            if (json.isEmpty()) {
+            if (json == null || json.trim().isEmpty()) {
                 callback.onFailure("استجابة yt-dlp فارغة.");
                 return;
             }
             callback.onSuccess(parse(url, new JSONObject(json)));
+        } catch (PyException error) {
+            callback.onFailure(safeMessage(error.getMessage()));
         } catch (Exception error) {
-            callback.onFailure("تعذر الاتصال بحزمة yt-dlp: "
-                    + (error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage()));
+            callback.onFailure(safeMessage(error.getMessage()));
+        } catch (Throwable error) {
+            callback.onFailure(safeMessage(error.getMessage()));
         }
     }
 
@@ -125,7 +105,13 @@ final class YtDlpPackageEngine {
                         height, bitrate, audioOnly, videoOnly, headers));
             }
         }
-        if (formats.isEmpty()) throw new IllegalStateException("لم يُرجع yt-dlp أي صيغة قابلة للتنزيل.");
+        if (formats.isEmpty()) throw new IllegalStateException("لم يُرجع yt-dlp أي صيغ قابلة للتنزيل.");
         return new ExtractionResult(sourceUrl, title, thumbnail, duration, formats);
+    }
+
+    private static String safeMessage(String value) {
+        if (value == null || value.trim().isEmpty()) return "تعذر تشغيل محرك yt-dlp المدمج.";
+        String clean = value.replaceAll("[\\r\\n\\t]+", " ").trim();
+        return clean.length() > 500 ? clean.substring(0, 500) : clean;
     }
 }
