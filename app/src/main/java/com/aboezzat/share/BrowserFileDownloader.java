@@ -147,8 +147,7 @@ final class BrowserFileDownloader {
             if (!activity.isFinishing() && !DownloadManagerDialog.isShowing()) {
                 DownloadManagerDialog.show(activity, "all", referer == null ? "" : referer);
             }
-        });
-    }
+        });    }
 
 
     private static void reportImmediateFailure(Activity activity, String url, String reason) {
@@ -167,6 +166,21 @@ final class BrowserFileDownloader {
 
     static void start(Activity activity, String url, String type, String hintedMime, String referer,
                       String contentTitle, String posterUrl, Map<String, String> capturedHeaders) {
+        startInternal(activity, url, type, hintedMime, referer, contentTitle, posterUrl, capturedHeaders, null, null);
+    }
+
+    static void retryDirect(Activity activity, JSONObject previous) {
+        if (activity == null || previous == null) return;
+        startInternal(activity, previous.optString("url", ""), previous.optString("type", "video"),
+                previous.optString("mime", "video/mp4"),
+                previous.optString("referer", previous.optString("source_url", "")),
+                previous.optString("title", ""), previous.optString("poster", ""),
+                java.util.Collections.emptyMap(), previous.optLong("id", -1L), previous);
+    }
+
+    private static void startInternal(Activity activity, String url, String type, String hintedMime, String referer,
+                      String contentTitle, String posterUrl, Map<String, String> capturedHeaders,
+                      Long resumeId, JSONObject resumeItem) {
         if (activity == null || url == null || url.trim().isEmpty()) {
             reportImmediateFailure(activity, url, "رابط التنزيل غير صالح أو فارغ");
             return;
@@ -194,12 +208,13 @@ final class BrowserFileDownloader {
             mime = normalizeMime(hintedMime, extension, type);
             if (extension.isEmpty()) extension = extensionForMime(mime, type);
         }
-        long id = nextDownloadId();
+        long id = resumeId == null ? nextDownloadId() : resumeId;
         String fallbackTitle = "image".equals(type) ? "صورة" : "audio".equals(type) ? "ملف صوتي" : "فيديو";
         String title = contentTitle == null || contentTitle.trim().isEmpty() ? fallbackTitle : contentTitle.trim();
         String fileName = safeFileBase(title) + "_" + id + extension;
-        JSONObject item = new JSONObject();
+        JSONObject item;
         try {
+            item = resumeItem == null ? new JSONObject() : new JSONObject(resumeItem.toString());
             item.put("id", id);
             item.put("title", title);
             item.put("file", fileName);
@@ -212,12 +227,15 @@ final class BrowserFileDownloader {
             item.put("referer", savedReferer);
             if (posterUrl != null && (posterUrl.startsWith("http://") || posterUrl.startsWith("https://"))) item.put("poster", posterUrl);
             item.put("status", "queued");
-            item.put("bytes", 0L);
-            item.put("total", -1L);
-            item.put("progress", -1);
-            item.put("created", System.currentTimeMillis());
+            item.put("error", "");
+            if (resumeItem == null) {
+                item.put("bytes", 0L);
+                item.put("total", -1L);
+                item.put("progress", -1);
+                item.put("created", System.currentTimeMillis());
+            }
             saveItem(activity, item);
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) { item = new JSONObject(); }
         openDownloadManager(activity, referer);
         BackgroundWorkService.start(activity, "download:" + id, "جارٍ تنزيل الملف");
 
@@ -275,10 +293,40 @@ final class BrowserFileDownloader {
                     requestBuilder.header("Origin", originHeader);
                 }
 
+                File partial = partialFile(app, recordId);
+                long offset = partial.isFile() ? partial.length() : 0L;
+                JSONObject saved = findItem(app, recordId);
+                String validator = saved == null ? "" : saved.optString("etag", "");
+                String modified = saved == null ? "" : saved.optString("last_modified", "");
+                if (offset > 0 && validator.isEmpty() && modified.isEmpty()) {
+                    partial.delete();
+                    offset = 0L;
+                }
+                if (offset > 0) {
+                    requestBuilder.header("Range", "bytes=" + offset + "-");
+                    requestBuilder.header("If-Range", !validator.isEmpty() ? validator : modified);
+                }
                 Call activeCall = CLIENT.newCall(requestBuilder.build());
                 ACTIVE_CALLS.put(recordId, activeCall);
                 try (Response response = activeCall.execute()) {
+                    if (response.code() == 416) {
+                        partial.delete();
+                        throw new java.io.IOException("انتهت صلاحية نقطة الاستكمال؛ أُعيد ضبط الجزء المؤقت، اضغط إعادة المحاولة");
+                    }
                     if (!response.isSuccessful()) throw new java.io.IOException("HTTP " + response.code());
+                    if (offset > 0 && response.code() == 200) {
+                        partial.delete();
+                        offset = 0L;
+                    } else if (response.code() == 206) {
+                        String range = response.header("Content-Range", "");
+                        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                                .compile("^bytes\\s+(\\d+)-\\d+/(?:\\d+|\\*)$", java.util.regex.Pattern.CASE_INSENSITIVE)
+                                .matcher(range.trim());
+                        if (!matcher.matches() || Long.parseLong(matcher.group(1)) != offset) {
+                            partial.delete();
+                            throw new java.io.IOException("رفض السيرفر نقطة الاستكمال؛ أُعيد ضبط الجزء المؤقت، أعد المحاولة");
+                        }
+                    }
                     ResponseBody body = response.body();
                     if (body == null) throw new java.io.IOException("السيرفر أرسل استجابة فارغة");
                     String responseMime = body.contentType() == null ? "" : body.contentType().toString().toLowerCase(Locale.ROOT);
@@ -286,16 +334,23 @@ final class BrowserFileDownloader {
                             || responseMime.startsWith("text/plain") && body.contentLength() < 1024) {
                         throw new java.io.IOException("الموقع أرسل صفحة ويب بدلاً من ملف الوسائط؛ قد يحتاج تسجيل دخول أو رابطاً صالحاً");
                     }
-                    long total = body.contentLength();
-                    // Switch from "connecting" to a real byte-based progress value
-                    // as soon as the response headers arrive.
-                    updateProgress(app, recordId, 0L, total);
-                    destination = createDestination(app, finalName, finalMime);
-                    if (destination == null) throw new java.io.IOException("تعذر إنشاء ملف في مجلد التنزيلات");
-
+                    String responseEtag = response.header("ETag", "");
+                    String responseModified = response.header("Last-Modified", "");
+                    JSONObject current = findItem(app, recordId);
+                    if (current != null) {
+                        if (!responseEtag.isEmpty()) current.put("etag", responseEtag);
+                        if (!responseModified.isEmpty()) current.put("last_modified", responseModified);
+                        current.put("partial_file", partial.getAbsolutePath());
+                        saveItem(app, current);
+                    }
+                    long bodyLength = body.contentLength();
+                    long total = bodyLength > 0 ? offset + bodyLength : -1L;
+                    updateProgress(app, recordId, offset, total);
+                    File parent = partial.getParentFile();
+                    if (parent != null && !parent.isDirectory() && !parent.mkdirs())
+                        throw new java.io.IOException("تعذر إنشاء مساحة الاستكمال المؤقتة");
                     try (InputStream input = body.byteStream();
-                         OutputStream output = app.getContentResolver().openOutputStream(destination, "w")) {
-                        if (output == null) throw new java.io.IOException("تعذر فتح ملف التنزيل للكتابة");
+                         FileOutputStream output = new FileOutputStream(partial, offset > 0)) {
                         byte[] buffer = new byte[256 * 1024];
                         int count;
                         long lastUpdate = 0L;
@@ -305,17 +360,28 @@ final class BrowserFileDownloader {
                             received += count;
                             long now = System.currentTimeMillis();
                             if (now - lastUpdate >= 500) {
-                                updateProgress(app, recordId, received, total);
+                                updateProgress(app, recordId, offset + received, total);
                                 lastUpdate = now;
                             }
                         }
                         output.flush();
                     }
-
-                    if (received <= 0) throw new java.io.IOException("الملف المستلم حجمه صفر بايت");
-                    if (total > 0 && received != total) {
-                        throw new java.io.IOException("التنزيل غير مكتمل: وصل " + received + " من " + total + " بايت");
+                    long finalLength = partial.length();
+                    if (finalLength <= 0) throw new java.io.IOException("الملف المستلم حجمه صفر بايت");
+                    if (total > 0 && finalLength != total) {
+                        throw new java.io.IOException("التنزيل غير مكتمل: وصل " + finalLength + " من " + total + " بايت");
                     }
+                    destination = createDestination(app, finalName, finalMime);
+                    if (destination == null) throw new java.io.IOException("تعذر إنشاء ملف في مجلد التنزيلات");
+                    try (InputStream input = new FileInputStream(partial);
+                         OutputStream output = openDestination(app, destination)) {
+                        if (output == null) throw new java.io.IOException("تعذر فتح ملف التنزيل النهائي");
+                        byte[] copyBuffer = new byte[256 * 1024];
+                        int copied;
+                        while ((copied = input.read(copyBuffer)) != -1) output.write(copyBuffer, 0, copied);
+                        output.flush();
+                    }
+                    received = finalLength;
                     if (Build.VERSION.SDK_INT >= 29) {
                         ContentValues ready = new ContentValues();
                         ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
@@ -323,6 +389,7 @@ final class BrowserFileDownloader {
                     }
                     published = true;
                     updateComplete(app, recordId, destination, received);
+                    try { partialFile(app, recordId).delete(); } catch (Exception ignored) { }
                     Uri finalUri = destination;
                     long finalBytes = received;
                     if (activity != null) activity.runOnUiThread(() ->
@@ -447,8 +514,7 @@ final class BrowserFileDownloader {
                             + session.getReturnCode() + "): " + details);
                 }
                 // FFmpeg can exit successfully after receiving only a playlist fragment.
-                // Never publish an invalid or trackless MP4 as a completed download.
-                verifySourceTrack(output, "video/", "ملف HLS/DASH الناتج");
+                // Never publish an invalid or trackless MP4 as a completed download.                verifySourceTrack(output, "video/", "ملف HLS/DASH الناتج");
                 long bytes = output.length();
                 updateProgressStage(app, id, bytes, "حفظ الفيديو في مجلد التنزيلات");
                 destination = createDestination(app, fileName, "video/mp4");
@@ -597,8 +663,7 @@ final class BrowserFileDownloader {
                 String message = error.getMessage() == null ? "فشل تحويل الصوت إلى MP3" : error.getMessage();
                 updateFailed(app, id, message);
                 DownloadDiagnostics.recordDownloadFailure(app, findItem(app, id), message);
-                if (activity != null) activity.runOnUiThread(() -> DownloadDiagnostics.showLatest(activity));
-                activity.runOnUiThread(() -> Toast.makeText(activity, "تعذر إنشاء MP3: " + message, Toast.LENGTH_LONG).show());
+                if (activity != null) activity.runOnUiThread(() -> DownloadDiagnostics.showLatest(activity));                activity.runOnUiThread(() -> Toast.makeText(activity, "تعذر إنشاء MP3: " + message, Toast.LENGTH_LONG).show());
             } finally {
                 if (input != null) input.delete();
                 if (output != null) output.delete();
@@ -747,8 +812,7 @@ final class BrowserFileDownloader {
                 if (activity != null && !refreshYouTube)
                     activity.runOnUiThread(() -> DownloadDiagnostics.showLatest(activity));
                 if (activity != null && !refreshYouTube)
-                    activity.runOnUiThread(() ->
-                        Toast.makeText(activity, "تعذر إنشاء فيديو بصوت وصورة: " + message, Toast.LENGTH_LONG).show());
+                    activity.runOnUiThread(() ->                        Toast.makeText(activity, "تعذر إنشاء فيديو بصوت وصورة: " + message, Toast.LENGTH_LONG).show());
             } finally {
                 if (videoTemp != null) videoTemp.delete();
                 if (audioTemp != null) audioTemp.delete();
@@ -897,8 +961,7 @@ final class BrowserFileDownloader {
 
     private static OutputStream openDestination(Context context, Uri destination) throws Exception {
         if ("file".equalsIgnoreCase(destination.getScheme())) {
-            return new FileOutputStream(new File(destination.getPath()));
-        }
+            return new FileOutputStream(new File(destination.getPath()));        }
         return context.getContentResolver().openOutputStream(destination, "w");
     }
 
@@ -1047,8 +1110,7 @@ final class BrowserFileDownloader {
     }
 
     private static boolean activeCallWasCancelled(long id, String reason) {
-        Call call = ACTIVE_CALLS.get(id);
-        return (call != null && call.isCanceled())
+        Call call = ACTIVE_CALLS.get(id);        return (call != null && call.isCanceled())
                 || (reason != null && (reason.equalsIgnoreCase("Canceled")
                 || reason.toLowerCase(Locale.ROOT).contains("cancelled")
                 || reason.contains("تم إلغاء التنزيل")));
@@ -1105,10 +1167,18 @@ final class BrowserFileDownloader {
         catch (Exception ignored) { return new JSONArray(); }
     }
 
+    private static File partialFile(Context context, long id) {
+        File directory = new File(context.getFilesDir(), "download_partials");
+        return new File(directory, id + ".part");
+    }
+
     static void deleteFile(Context context, JSONObject item) {
         String value = item == null ? "" : item.optString("uri", "");
         if (!value.isEmpty()) {
             try { context.getContentResolver().delete(Uri.parse(value), null, null); } catch (Exception ignored) {}
+        }
+        if (item != null) {
+            try { partialFile(context, item.optLong("id", -1L)).delete(); } catch (Exception ignored) {}
         }
     }
 
