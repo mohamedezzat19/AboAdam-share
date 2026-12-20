@@ -483,9 +483,8 @@ final class SocialMediaDownloadFlow {
                     supported.add(id);
                 }
             }
-            // Prefer the universal yt-dlp backend when its signed runtime package is installed.
-            // Existing extractors remain the automatic fallback for devices without that package.
-            supported.add(0, "yt_dlp");
+            // Engine order, including yt-dlp, is user-configurable per platform.
+            // Existing extractors remain automatic fallbacks when the runtime package is absent.
             order = supported;
         }
     }
