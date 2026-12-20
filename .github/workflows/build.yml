@@ -124,5 +124,7 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: AboAdam Share Build ${{ github.run_number }}
           body: "versionCode: ${{ github.run_number }}\nAutomated signed APK build."
-          files: app/build/outputs/apk/release/app-release.apk
+          files: |
+            app/build/outputs/apk/release/app-release.apk
+            runtime-python/build/outputs/apk/release/runtime-python-release.apk
           generate_release_notes: true
