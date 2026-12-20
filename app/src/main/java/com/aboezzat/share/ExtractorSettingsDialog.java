@@ -217,6 +217,26 @@ final class ExtractorSettingsDialog {
                         }).setNegativeButton("إغلاق", null).show();
     }
 
+    static List<String> orderForUrl(Activity activity, String pageUrl) {
+        String key = "other";
+        try {
+            String host = android.net.Uri.parse(pageUrl).getHost();
+            if (host != null) {
+                host = host.toLowerCase(java.util.Locale.ROOT);
+                if (host.equals("instagram.com") || host.endsWith(".instagram.com")) key = "instagram";
+                else if (host.equals("tiktok.com") || host.endsWith(".tiktok.com")) key = "tiktok";
+                else if (host.equals("facebook.com") || host.endsWith(".facebook.com") || host.equals("fb.watch")) key = "facebook";
+                else if (host.equals("youtube.com") || host.endsWith(".youtube.com") || host.equals("youtu.be")) key = "youtube";
+                else if (host.equals("x.com") || host.endsWith(".x.com") || host.equals("twitter.com") || host.endsWith(".twitter.com")) key = "x";
+                else if (host.equals("threads.net") || host.endsWith(".threads.net") || host.equals("threads.com") || host.endsWith(".threads.com")) key = "threads";
+            }
+        } catch (Exception ignored) { }
+        SharedPreferences prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
+        String raw = prefs.getString("order_" + key, "");
+        if (raw == null || raw.trim().isEmpty()) raw = prefs.getString("order_global", "");
+        return readOrder(raw);
+    }
+
     private static ArrayList<String> readOrder(String raw) {
         ArrayList<String> out = new ArrayList<>();
         if (raw != null && !raw.trim().isEmpty()) for (String id : raw.split(",")) if (Arrays.asList(IDS).contains(id) && !out.contains(id)) out.add(id);
