@@ -282,7 +282,9 @@ final class BrowserFileDownloader {
                     try { app.getContentResolver().delete(destination, null, null); } catch (Exception ignored) {}
                 }
                 String failureReason = error.getMessage() == null ? "فشل التنزيل" : error.getMessage();
-                updateFailed(app, recordId, failureReason);
+                boolean wasCancelled = activeCallWasCancelled(recordId, failureReason);
+                if (wasCancelled) updateCancelled(app, recordId);
+                else updateFailed(app, recordId, failureReason);
                 // Persist the actual HTTP/network failure before opening the report.
                 // This replaces the earlier "extraction started" snapshot with the
                 // current download-stage result and includes the selected media URL.
@@ -959,6 +961,26 @@ final class BrowserFileDownloader {
             saveItem(context, item);
             BackgroundWorkService.finish(context, "download:" + id);
         } catch (Exception ignored) {}
+    }
+
+    private static void updateCancelled(Context context, long id) {
+        JSONObject item = findItem(context, id);
+        if (item == null) return;
+        try {
+            item.put("status", "cancelled");
+            item.put("error", "تم إلغاء التنزيل");
+            item.put("progress", 0);
+            saveItem(context, item);
+            BackgroundWorkService.finish(context, "download:" + id);
+        } catch (Exception ignored) {}
+    }
+
+    private static boolean activeCallWasCancelled(long id, String reason) {
+        Call call = ACTIVE_CALLS.get(id);
+        return (call != null && call.isCanceled())
+                || (reason != null && (reason.equalsIgnoreCase("Canceled")
+                || reason.toLowerCase(Locale.ROOT).contains("cancelled")
+                || reason.contains("تم إلغاء التنزيل")));
     }
 
     private static void updateFailed(Context context, long id, String error) {
