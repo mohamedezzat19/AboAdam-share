@@ -69,4 +69,4 @@ The runtime should return only real, validated downloadable format URLs. If yt-d
 
 ## Current status
 
-The host-side bridge and extraction-format parser are implemented. The separate Python/yt-dlp runtime APK and its provider are not yet implemented; until that package is installed, AboAdam Share automatically uses its existing extraction engines.
+The host-side bridge and extraction-format parser are implemented. A first standalone Python/yt-dlp runtime APK implementation now exists in `runtime-python/` using Chaquopy and the pure-Python yt-dlp package. Its exported ContentProvider is protected by a signature permission, and the host and runtime are configured to use the same release signing certificate. The workflow builds the host APK and runtime APK as separate artifacts. The runtime is not yet considered production-verified until CI succeeds and real URLs are tested on-device. The host currently detects the runtime package and invokes it when installed; automatic in-app runtime download/installation is a follow-up step.
