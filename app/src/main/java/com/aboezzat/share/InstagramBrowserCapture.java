@@ -53,6 +53,10 @@ final class InstagramBrowserCapture {
     private InstagramBrowserCapture() {}
 
     static void show(Activity activity, String pageUrl, Callback callback) {
+        show(activity, pageUrl, callback, false);
+    }
+
+    static void show(Activity activity, String pageUrl, Callback callback, boolean windowsUserAgent) {
         if (activity == null || activity.isFinishing() || callback == null
                 || pageUrl == null || pageUrl.trim().isEmpty()) return;
 
@@ -65,7 +69,9 @@ final class InstagramBrowserCapture {
         final AtomicBoolean finished = new AtomicBoolean(false);
         final AtomicReference<String> resolvedPageUrl = new AtomicReference<>(pageUrl);
         // Instagram's mobile Reels player is more reliable with Android's native WebView identity.
-        final String fallbackAgent = WebSettings.getDefaultUserAgent(activity);
+        final String fallbackAgent = windowsUserAgent
+                ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                : WebSettings.getDefaultUserAgent(activity);
         final WebView webView = new WebView(activity);
         final android.view.ViewGroup decor = (android.view.ViewGroup) activity.getWindow().getDecorView();
 
@@ -278,6 +284,7 @@ final class InstagramBrowserCapture {
         });
 
         MAIN.postDelayed(timeout, 30000L);
+        callback.onProgress(1, 3, windowsUserAgent ? "WebView Windows" : "WebView Android");
         webView.loadUrl(pageUrl);
     }
 
