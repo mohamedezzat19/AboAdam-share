@@ -468,11 +468,21 @@ final class SocialMediaDownloadFlow {
         final String pageUrl;
         final AlertDialog loading;
         final List<String> order;
+        final List<String> skipped = new ArrayList<>();
         int index = 0;
         String successfulEngine = null;
         OrderedExtraction(Activity a, String url, AlertDialog dialog) {
             activity = a; pageUrl = url; loading = dialog;
-            order = ExtractorSettingsDialog.orderForUrl(a, url);
+            List<String> configured = ExtractorSettingsDialog.orderForUrl(a, url);
+            ArrayList<String> supported = new ArrayList<>();
+            for (String id : configured) {
+                if ("newpipe".equals(id) && !NewPipeDirectExtractor.supportsUrl(url)) {
+                    skipped.add(id);
+                } else {
+                    supported.add(id);
+                }
+            }
+            order = supported;
         }
     }
 
@@ -480,7 +490,11 @@ final class SocialMediaDownloadFlow {
         if (activity == null || activity.isFinishing()) return;
         OrderedExtraction state = new OrderedExtraction(activity, pageUrl, showExtractionLoading(activity));
         DownloadDiagnostics.recordExtraction(activity, pageUrl,
-                "سيتم تنفيذ محركات الاستخراج حسب الترتيب المحفوظ لهذه المنصة: " + state.order);
+                "ترتيب التنفيذ الفعلي للمحركات المدعومة: " + state.order);
+        for (String skipped : state.skipped) {
+            DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                    "تم تجاوز " + skipped + " لأنه لا يدعم رابط المنصة؛ لم يدخل في الترقيم أو عدد المحاولات.");
+        }
         runNextOrderedEngine(state);
     }
 
@@ -491,22 +505,14 @@ final class SocialMediaDownloadFlow {
             finishPendingOptions(activity, state.pageUrl, state.loading, "وسائط", state.successfulEngine);
             return;
         }
-        String nextEngine = state.order.get(state.index);
-        if ("newpipe".equals(nextEngine) && !NewPipeDirectExtractor.supportsUrl(state.pageUrl)) {
-            state.index++;
-            DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
-                    "تم تجاوز NewPipe لأن الرابط لا تدعمه هذه المكتبة؛ لم تُحسب كمحاولة فاشلة.");
-            runNextOrderedEngine(state);
-            return;
-        }
         String engine = state.order.get(state.index++);
         int attempt = state.index;
         updateExtractionAttempt(state.loading, attempt, state.order.size(), engine);
         DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
                 "بدء المحرك " + attempt + "/" + state.order.size() + ": " + engine);
         if ("web_android".equals(engine) || "web_windows".equals(engine)) {
-            String agent = "web_windows".equals(engine)
-                    ? ExtractorPreferences.windowsUserAgent() : null;
+            // The global User-Agent preference applies equally to both WebView engines.
+            // "Windows" selects the engine label/order only; it must not silently override the user's choice.
             UniversalBrowserCapture.show(activity, state.pageUrl, new UniversalBrowserCapture.Callback() {
                 @Override public void onProgress(int ignored, int total, String label) {
                     // Keep the visible attempt row limited to number + active engine name.
@@ -521,7 +527,7 @@ final class SocialMediaDownloadFlow {
                             "فشل " + engine + ": " + reason);
                     MAIN.post(() -> runNextOrderedEngine(state));
                 }
-            }, agent);
+            }, null);
             return;
         }
         if ("newpipe".equals(engine)) {
