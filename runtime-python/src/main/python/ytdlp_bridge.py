@@ -13,7 +13,6 @@ def extract(url, cookie_file=''):
         "retries": 1,
         "extractor_retries": 1,
         "ignoreerrors": False,
-        "noplaylist": True,
     }
     if cookie_file:
         import os
