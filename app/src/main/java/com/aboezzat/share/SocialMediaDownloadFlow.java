@@ -1683,6 +1683,13 @@ final class SocialMediaDownloadFlow {
             currentGridCount++;
             item.setOnClickListener(v -> {
                 selectedVideoOption[0] = option;
+                String formatDetails = "الجودة والصيغة: " +
+                        (option.label == null || option.label.trim().isEmpty() ? "تفاصيل غير متاحة من المصدر" : option.label) +
+                        "\\nالصوت: " + (option.audio != null && !option.audio.trim().isEmpty()
+                                ? "مسار منفصل سيتم دمجه مع الفيديو" : "ضمن المسار أو غير موضح من المصدر") +
+                        "\\nالعنوان: " + (option.title == null || option.title.trim().isEmpty()
+                                ? "غير متاح" : option.title);
+                selectedDetails.setText(formatDetails);
                 if (selectedVideoView[0] != null) {
                     GradientDrawable oldBg = new GradientDrawable();
                     oldBg.setColor(Color.rgb(43, 43, 57));
@@ -1707,6 +1714,16 @@ final class SocialMediaDownloadFlow {
         LinearLayout.LayoutParams selectedDownloadParams = new LinearLayout.LayoutParams(-1, -2);
         selectedDownloadParams.topMargin = dp(activity, 12);
         root.addView(downloadSelected, selectedDownloadParams);
+        TextView selectedDetails = new TextView(activity);
+        selectedDetails.setText("اختر جودة لعرض تفاصيل الصيغة المتاحة من المصدر.");
+        selectedDetails.setTextColor(muted);
+        selectedDetails.setTextSize(12);
+        selectedDetails.setGravity(Gravity.RIGHT);
+        selectedDetails.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
+        selectedDetails.setBackground(pillBackground(Color.rgb(35, 39, 54), dp(activity, 12)));
+        LinearLayout.LayoutParams selectedDetailsParams = new LinearLayout.LayoutParams(-1, -2);
+        selectedDetailsParams.topMargin = dp(activity, 8);
+        root.addView(selectedDetails, selectedDetailsParams);
         downloadSelected.setOnClickListener(v -> {
             Option option = selectedVideoOption[0];
             if (option == null) return;
