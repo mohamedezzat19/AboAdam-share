@@ -453,7 +453,7 @@ public final class HomeActivity extends Activity {
         extractedPreviewCard.addView(extractedPreviewTitle, params(-1, -2, 0, 0, 0, 0));
         FrameLayout extractedFrame = new FrameLayout(this);
         extractedFrame.setBackgroundColor(Color.BLACK);
-        LinearLayout.LayoutParams extractedFrameParams = params(-1, dp(205), 0, 0, 0, 0);
+        LinearLayout.LayoutParams extractedFrameParams = params(-1, dp(148), 0, 0, 0, 0);
         extractedFrameParams.topMargin = dp(8);
         extractedPreviewCard.addView(extractedFrame, extractedFrameParams);
         extractedPreviewVideo = new VideoView(this);
@@ -495,12 +495,6 @@ public final class HomeActivity extends Activity {
             @Override public void afterTextChanged(android.text.Editable value) {}
         });
 
-        page.addView(sectionTitle("التنزيلات", "تابع الملفات التي يجري تنزيلها أو اكتملت"),
-                params(-1, -2, 0, 0, 0, 8));
-        page.addView(actionCard("سجل التنزيلات", "التقدم والملفات المكتملة وإدارة التنزيل", 
-                R.drawable.ic_share_history, new int[]{Color.rgb(34, 105, 160), Color.rgb(25, 66, 118)},
-                () -> DownloadManagerDialog.show(this, "all", "")),
-                new LinearLayout.LayoutParams(-1, dp(118)));
         page.addView(text("للتنزيل من منصات التواصل: افتح الفيديو ثم مشاركة ← AboAdam Share. ستظهر خيارات الفيديو والصوت والجودات التي يوفرها المصدر.",
                 12, MUTED, false), params(-1, -2, 0, 0, 0, 18));
     }
@@ -519,10 +513,6 @@ public final class HomeActivity extends Activity {
         panel.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         TextView heading = text("AboAdam Downloader", 18, TEXT, true);
         panel.addView(heading, params(-1, -2, 0, 0, 0, 20));
-        panel.addView(drawerAction("الرئيسية", R.drawable.ic_share_globe, () -> {
-            if (downloaderDrawer != null) downloaderDrawer.dismiss();
-            switchHomeMode(true);
-        }));
         panel.addView(drawerAction("التنزيلات والسجل", R.drawable.ic_share_history, () -> {
             if (downloaderDrawer != null) downloaderDrawer.dismiss();
             DownloadManagerDialog.show(this, "all", "");
@@ -534,10 +524,6 @@ public final class HomeActivity extends Activity {
         panel.addView(drawerAction("الإعدادات", R.drawable.ic_share_settings, () -> {
             if (downloaderDrawer != null) downloaderDrawer.dismiss();
             showSettingsMenu();
-        }));
-        panel.addView(drawerAction("العودة إلى المشاركة", R.drawable.ic_share_send, () -> {
-            if (downloaderDrawer != null) downloaderDrawer.dismiss();
-            switchHomeMode(false);
         }));
         int drawerWidth = Math.min(dp(320), Math.max(dp(248),
                 getResources().getDisplayMetrics().widthPixels - dp(48)));
@@ -1435,89 +1421,27 @@ public final class HomeActivity extends Activity {
     private void showExtractedPreview(String sourceUrl, String title, String mediaUrl,
                                       java.util.Map<String, String> headers) {
         if (isFinishing() || !sourceUrl.equals(previewRequestedUrl)
-                || mediaUrl == null || mediaUrl.trim().isEmpty()) return;
+                || mediaUrl == null || mediaUrl.trim().isEmpty()
+                || extractedPreviewCard == null || extractedPreviewVideo == null) return;
         try {
-            LinearLayout content = new LinearLayout(this);
-            content.setOrientation(LinearLayout.VERTICAL);
-            content.setPadding(dp(12), dp(10), dp(12), dp(8));
-            content.setBackground(round(SURFACE_2, 16, Color.rgb(35, 48, 69)));
-            TextView heading = text(title == null || title.trim().isEmpty()
-                    ? "معاينة الفيديو" : title, 15, TEXT, true);
-            heading.setMaxLines(2);
-            content.addView(heading, params(-1, -2, 0, 0, 0, 8));
-            VideoView player = new VideoView(this);
-            FrameLayout frame = new FrameLayout(this);
-            frame.setBackgroundColor(Color.BLACK);
-            frame.addView(player, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
-            MediaController previewControls = new MediaController(this);
-            previewControls.setAnchorView(frame);
-            player.setMediaController(previewControls);
-            content.addView(frame, params(-1, dp(218), 0, 0, 0, 8));
-            LinearLayout sourceActions = new LinearLayout(this);
-            sourceActions.setGravity(Gravity.CENTER_VERTICAL);
-            sourceActions.setOrientation(LinearLayout.HORIZONTAL);
-            TextView source = text("فتح المصدر", 12, Color.rgb(115, 190, 255), true);
-            source.setGravity(Gravity.CENTER);
-            source.setPadding(dp(5), dp(10), dp(5), dp(10));
-            source.setOnClickListener(v -> {
-                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(sourceUrl))); }
-                catch (Exception ignored) { toast("لا يوجد تطبيق مناسب لفتح الرابط."); }
+            extractedPreviewTitle.setText(title == null || title.trim().isEmpty()
+                    ? "معاينة الفيديو" : title.trim());
+            extractedPreviewCard.setVisibility(View.VISIBLE);
+            extractedPreviewCard.bringToFront();
+            extractedPreviewVideo.setVideoURI(Uri.parse(mediaUrl), headers == null
+                    ? java.util.Collections.emptyMap() : headers);
+            extractedPreviewVideo.setOnPreparedListener(player -> {
+                player.setLooping(false);
+                extractedPreviewVideo.start();
+                if (extractedPreviewControls != null) extractedPreviewControls.show(2500);
             });
-            sourceActions.addView(source, new LinearLayout.LayoutParams(0, -2, 1f));
-            TextView copySource = text("نسخ الرابط", 12, TEXT, true);
-            copySource.setGravity(Gravity.CENTER);
-            copySource.setPadding(dp(5), dp(10), dp(5), dp(10));
-            copySource.setOnClickListener(v -> {
-                android.content.ClipboardManager clipboard =
-                        (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                if (clipboard != null) {
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Video source", sourceUrl));
-                    toast("تم نسخ رابط المصدر.");
-                }
+            extractedPreviewVideo.setOnErrorListener((player, what, extra) -> {
+                toast("تعذرت معاينة الفيديو داخل الصفحة؛ يمكنك اختيار جودة أخرى.");
+                return true;
             });
-            sourceActions.addView(copySource, new LinearLayout.LayoutParams(0, -2, 1f));
-            TextView shareSource = text("مشاركة", 12, TEXT, true);
-            shareSource.setGravity(Gravity.CENTER);
-            shareSource.setPadding(dp(5), dp(10), dp(5), dp(10));
-            shareSource.setOnClickListener(v -> {
-                Intent share = new Intent(Intent.ACTION_SEND);
-                share.setType("text/plain");
-                share.putExtra(Intent.EXTRA_TEXT, sourceUrl);
-                startActivity(Intent.createChooser(share, "مشاركة رابط المصدر"));
-            });
-            sourceActions.addView(shareSource, new LinearLayout.LayoutParams(0, -2, 1f));
-            content.addView(sourceActions, params(-1, -2, 0, 0, 0, 0));
-            AlertDialog dialog = new AlertDialog.Builder(this)
-                    .setView(content).setNegativeButton("إغلاق", null).create();
-            dialog.setOnDismissListener(d -> {
-                try { player.stopPlayback(); } catch (Exception ignored) { }
-            });
-            dialog.setOnShowListener(d -> {
-                try {
-                    if (headers != null && !headers.isEmpty())
-                        player.setVideoURI(Uri.parse(mediaUrl), headers);
-                    else player.setVideoURI(Uri.parse(mediaUrl));
-                    player.setOnPreparedListener(mp -> {
-                        player.start();
-                        previewControls.show(0);
-                    });
-                    player.setOnErrorListener((mp, what, extra) -> {
-                        toast("تعذرت معاينة هذا الفيديو بالمشغل الداخلي.");
-                        dialog.dismiss();
-                        return true;
-                    });
-                } catch (Exception error) {
-                    toast("تعذر تجهيز معاينة الفيديو.");
-                    dialog.dismiss();
-                }
-                if (dialog.getWindow() != null)
-                    dialog.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT,
-                            WindowManager.LayoutParams.WRAP_CONTENT);
-            });
-            dialog.setCanceledOnTouchOutside(true);
-            dialog.show();
         } catch (Exception error) {
-            toast("تعذر فتح نافذة معاينة الفيديو.");
+            extractedPreviewCard.setVisibility(View.GONE);
+            toast("تعذر تجهيز المعاينة المصغرة.");
         }
     }
 
