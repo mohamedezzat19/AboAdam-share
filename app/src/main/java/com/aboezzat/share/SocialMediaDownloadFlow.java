@@ -517,7 +517,10 @@ final class SocialMediaDownloadFlow {
             if (!YtDlpPackageEngine.isInstalled(activity)) {
                 DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
                         "تم تجاوز yt-dlp: حزمة التشغيل المنفصلة غير مثبتة؛ الانتقال للمحركات الاحتياطية.");
-                MAIN.post(() -> runNextOrderedEngine(state));
+                MAIN.post(() -> {
+                    DownloaderRuntimeInstaller.offer(activity);
+                    runNextOrderedEngine(state);
+                });
                 return;
             }
             WORKER.execute(() -> YtDlpPackageEngine.extract(activity, state.pageUrl,
