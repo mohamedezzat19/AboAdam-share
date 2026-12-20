@@ -111,7 +111,15 @@ final class SocialMediaDownloadFlow {
         } catch (Exception ignored) { return false; }
     }
 
+    interface PreviewListener {
+        void onPreviewReady(String title, String mediaUrl, Map<String, String> headers);
+    }
+
     static void start(Activity activity, String pageUrl) {
+        start(activity, pageUrl, null);
+    }
+
+    static void start(Activity activity, String pageUrl, PreviewListener previewListener) {
         if (activity == null || activity.isFinishing()) return;
         if (!isSupportedPage(pageUrl)) {
             Toast.makeText(activity, "رابط المنصة غير مدعوم", Toast.LENGTH_LONG).show();
@@ -123,8 +131,7 @@ final class SocialMediaDownloadFlow {
         PENDING_AUDIO_HEADERS.remove(pageUrl);
         // Every supported platform now uses the same configurable extraction pipeline.
         // The saved global order is the fallback; a platform-specific order overrides it.
-        startUniversalBrowserCapture(activity, pageUrl);
-        return;
+        startUniversalBrowserCapture(activity, pageUrl, previewListener);
     }
 
     // Extraction overlay with live phase, attempt counter and active extractor.
@@ -401,12 +408,8 @@ final class SocialMediaDownloadFlow {
     }
 
     private static void finishPendingOptions(Activity activity, String pageUrl,
-                                             AlertDialog loading, String platform) {
-        finishPendingOptions(activity, pageUrl, loading, platform, null);
-    }
-
-    private static void finishPendingOptions(Activity activity, String pageUrl,
-                                             AlertDialog loading, String platform, String successfulEngine) {
+                                             AlertDialog loading, String platform, String successfulEngine,
+                                             PreviewListener previewListener) {
         if (activity == null || activity.isFinishing()) return;
         ArrayList<Option> collected = PENDING_OPTIONS.remove(pageUrl);
         LinkedHashMap<String, Option> unique = new LinkedHashMap<>();
@@ -426,7 +429,7 @@ final class SocialMediaDownloadFlow {
                 showFailure(activity, pageUrl, "فشلت طرق الاستخراج الثلاث؛ تم حفظ تفاصيل المحاولات في تقرير التشخيص.");
             }
         } else {
-            showChooser(activity, pageUrl, finalOptions, platform, successfulEngine);
+            showChooser(activity, pageUrl, finalOptions, platform, successfulEngine, previewListener);
         }
     }
 
@@ -471,11 +474,12 @@ final class SocialMediaDownloadFlow {
         final String pageUrl;
         final AlertDialog loading;
         final List<String> order;
+        final PreviewListener previewListener;
         final List<String> skipped = new ArrayList<>();
         int index = 0;
         String successfulEngine = null;
-        OrderedExtraction(Activity a, String url, AlertDialog dialog) {
-            activity = a; pageUrl = url; loading = dialog;
+        OrderedExtraction(Activity a, String url, AlertDialog dialog, PreviewListener listener) {
+            activity = a; pageUrl = url; loading = dialog; previewListener = listener;
             List<String> configured = ExtractorSettingsDialog.enabledOrderForUrl(a, url);
             ArrayList<String> supported = new ArrayList<>();
             for (String id : configured) {
@@ -492,8 +496,12 @@ final class SocialMediaDownloadFlow {
     }
 
     static void startUniversalBrowserCapture(Activity activity, String pageUrl) {
+        startUniversalBrowserCapture(activity, pageUrl, null);
+    }
+
+    private static void startUniversalBrowserCapture(Activity activity, String pageUrl, PreviewListener previewListener) {
         if (activity == null || activity.isFinishing()) return;
-        OrderedExtraction state = new OrderedExtraction(activity, pageUrl, showExtractionLoading(activity));
+        OrderedExtraction state = new OrderedExtraction(activity, pageUrl, showExtractionLoading(activity), previewListener);
         DownloadDiagnostics.recordExtraction(activity, pageUrl,
                 "ترتيب التنفيذ الفعلي للمحركات المدعومة: " + state.order);
         for (String skipped : state.skipped) {
@@ -507,7 +515,7 @@ final class SocialMediaDownloadFlow {
         Activity activity = state.activity;
         if (activity.isFinishing() || !state.loading.isShowing()) return;
         if (state.index >= state.order.size()) {
-            finishPendingOptions(activity, state.pageUrl, state.loading, "وسائط", state.successfulEngine);
+            finishPendingOptions(activity, state.pageUrl, state.loading, "وسائط", state.successfulEngine, state.previewListener);
             return;
         }
         String engine = state.order.get(state.index++);
@@ -1070,7 +1078,7 @@ final class SocialMediaDownloadFlow {
         showChooser(activity, referer, options, platform, null);
     }
 
-    private static void showChooser(Activity activity, String referer, ArrayList<Option> options, String platform, String successfulEngine) {
+    private static void showChooser(Activity activity, String referer, ArrayList<Option> options, String platform, String successfulEngine, PreviewListener previewListener) {
         if (options == null || options.isEmpty()) {
             showFailure(activity, referer, "لم تُرجع المنصة أي جودة قابلة للتنزيل");
             return;
@@ -1136,6 +1144,13 @@ final class SocialMediaDownloadFlow {
             }
         }
         if (previewOption != null) {
+            if (previewListener != null) {
+                try {
+                    previewListener.onPreviewReady(
+                            previewOption.title == null ? "" : previewOption.title,
+                            previewOption.video, previewOption.headers);
+                } catch (Exception ignored) { }
+            }
             LinearLayout previewCard = new LinearLayout(activity);
             previewCard.setOrientation(LinearLayout.VERTICAL);
             previewCard.setPadding(dp(activity, 9), dp(activity, 9), dp(activity, 9), dp(activity, 9));
