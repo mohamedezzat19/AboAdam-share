@@ -320,7 +320,7 @@ final class InstagramBrowserCapture {
         String script = "(function(){try{var out=[],seen={};"
                 + "function add(u){if(!u)return;u=String(u).replace(/\\\\\\//g,'/').replace(/&amp;/g,'&').replace(/\\\\u0026/g,'&');"
                 + "if(/^https?:\\/\\//i.test(u)&&!seen[u]){seen[u]=1;out.push(u);}}"
-                + "function scan(t){if(!t)return;var re=/https?:\\\\\\/\\\\\\/[^\\\\\\"'\\\\\\s<>]+/gi,m;while((m=re.exec(t))!==null)add(m[0].replace(/\\\\\\\\\\\\\\\\u0026/g,'&'));}"
+                + "function scan(t){if(!t)return;var re=/(https?:\\/\\/[^ ]+)/gi,m;while((m=re.exec(t))!==null)add(m[1].replace(/[\\\"'<>]+$/g,''));}"
                 + "document.querySelectorAll('video,video source,source').forEach(function(v){add(v.currentSrc||v.src||v.getAttribute('src'));});"
                 + "performance.getEntriesByType('resource').forEach(function(e){add(e.name);});"
                 + "document.querySelectorAll('script[type=\\\"application/json\\\"],script:not([src])').forEach(function(s){scan(s.textContent||'');});"
