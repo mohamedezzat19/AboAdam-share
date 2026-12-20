@@ -627,15 +627,34 @@ final class DownloadManagerDialog {
     }
 
     private void retry(JSONObject item) {
-        String url = item.optString("url", "");
+        String url = item.optString("url", "").trim();
+        String operation = item.optString("operation", "direct");
+        String sourceReferer = item.optString("referer", item.optString("source_url", referer));
+        String title = item.optString("title", "");
+        String poster = item.optString("poster", item.optString("thumbnail", ""));
         if (url.isEmpty()) {
-            Toast.makeText(activity, "لا يوجد رابط مباشر محفوظ لإعادة المحاولة", Toast.LENGTH_LONG).show();
+            Toast.makeText(activity, "لا يوجد رابط مصدر محفوظ لإعادة المحاولة", Toast.LENGTH_LONG).show();
             return;
         }
+        // Retry the same pipeline that created the record. Sending an HLS manifest
+        // through the direct-file path or retrying MP3/mux as a plain video corrupts
+        // the result or saves a manifest instead of playable media.
         removeRecord(item.optLong("id", -1));
-        BrowserFileDownloader.start(activity, url, item.optString("type", "video"),
-                item.optString("mime", "video/mp4"), referer,
-                item.optString("title", ""), item.optString("poster", item.optString("thumbnail", "")));
+        if ("adaptive-video".equals(operation)) {
+            BrowserFileDownloader.startAdaptiveVideo(activity, url, sourceReferer, title);
+        } else if ("mp3".equals(operation)) {
+            BrowserFileDownloader.startMp3(activity, url, sourceReferer, title);
+        } else if ("mux".equals(operation)) {
+            String audioUrl = item.optString("audio_url", "").trim();
+            if (audioUrl.isEmpty()) {
+                Toast.makeText(activity, "تعذر إعادة المحاولة: رابط مسار الصوت غير محفوظ", Toast.LENGTH_LONG).show();
+                return;
+            }
+            BrowserFileDownloader.startMux(activity, url, audioUrl, sourceReferer, title, poster);
+        } else {
+            BrowserFileDownloader.start(activity, url, item.optString("type", "video"),
+                    item.optString("mime", "video/mp4"), sourceReferer, title, poster);
+        }
         render();
     }
 
