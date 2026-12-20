@@ -393,14 +393,16 @@ public final class HomeActivity extends Activity {
         page.addView(inputCard, params(-1, -2, 0, 0, 0, 12));
 
         linkPreviewCard = new LinearLayout(this);
-        linkPreviewCard.setOrientation(LinearLayout.HORIZONTAL);
-        linkPreviewCard.setGravity(Gravity.CENTER_VERTICAL);
+        linkPreviewCard.setOrientation(LinearLayout.VERTICAL);
         linkPreviewCard.setPadding(dp(11), dp(11), dp(11), dp(11));
         linkPreviewCard.setBackground(round(SURFACE_2, 16, Color.rgb(48, 68, 98)));
+        LinearLayout previewHeader = new LinearLayout(this);
+        previewHeader.setOrientation(LinearLayout.HORIZONTAL);
+        previewHeader.setGravity(Gravity.CENTER_VERTICAL);
         linkPreviewImage = new ImageView(this);
         linkPreviewImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
         linkPreviewImage.setBackground(round(SURFACE, 10, Color.rgb(55, 76, 108)));
-        linkPreviewCard.addView(linkPreviewImage, new LinearLayout.LayoutParams(dp(112), dp(72)));
+        previewHeader.addView(linkPreviewImage, new LinearLayout.LayoutParams(dp(112), dp(72)));
         LinearLayout previewInfo = new LinearLayout(this);
         previewInfo.setOrientation(LinearLayout.VERTICAL);
         previewInfo.setPadding(dp(11), 0, 0, 0);
@@ -411,7 +413,8 @@ public final class HomeActivity extends Activity {
         LinearLayout.LayoutParams previewSub = params(-1, -2, 0, 0, 0, 0);
         previewSub.topMargin = dp(5);
         previewInfo.addView(linkPreviewDuration, previewSub);
-        linkPreviewCard.addView(previewInfo, new LinearLayout.LayoutParams(0, -2, 1));
+        previewHeader.addView(previewInfo, new LinearLayout.LayoutParams(0, -2, 1));
+        linkPreviewCard.addView(previewHeader, params(-1, -2, 0, 0, 0, 0));
         linkPreviewCard.setVisibility(View.GONE);
         linkPreviewCard.setTag(url);
         page.addView(linkPreviewCard, params(-1, -2, 0, 0, 0, 8));
@@ -441,7 +444,8 @@ public final class HomeActivity extends Activity {
             return true;
         });
         extractedPreviewCard.setVisibility(View.GONE);
-        page.addView(extractedPreviewCard, params(-1, -2, 0, 0, 0, 15));
+        LinearLayout.LayoutParams embeddedPreviewParams = params(-1, -2, 0, 0, 0, 12);
+        linkPreviewCard.addView(extractedPreviewCard, embeddedPreviewParams);
 
         url.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) {}
