@@ -109,6 +109,7 @@ final class SocialMediaDownloadFlow {
             Toast.makeText(activity, "رابط المنصة غير مدعوم", Toast.LENGTH_LONG).show();
             return;
         }
+        DownloadDiagnostics.beginExtraction(activity, pageUrl);
         PENDING_OPTIONS.remove(pageUrl);
         PENDING_CAPTURED_AUDIO.remove(pageUrl);
         PENDING_AUDIO_HEADERS.remove(pageUrl);
@@ -574,7 +575,6 @@ final class SocialMediaDownloadFlow {
     // then pass the exact headers to the downloader.
     static void startInstagramBrowserCapture(Activity activity, String pageUrl) {
         if (activity == null || activity.isFinishing() || pageUrl == null || pageUrl.trim().isEmpty()) return;
-        DownloadDiagnostics.beginExtraction(activity, pageUrl);
         final AlertDialog loading = showExtractionLoading(activity);
         final String[] resolvedPageUrl = new String[] { pageUrl };
         InstagramBrowserCapture.show(activity, pageUrl, new InstagramBrowserCapture.Callback() {
