@@ -639,17 +639,17 @@ final class DownloadManagerDialog {
         // Retry the same pipeline that created the record. Sending an HLS manifest
         // through the direct-file path or retrying MP3/mux as a plain video corrupts
         // the result or saves a manifest instead of playable media.
+        String audioUrl = item.optString("audio_url", "").trim();
+        if ("mux".equals(operation) && audioUrl.isEmpty()) {
+            Toast.makeText(activity, "تعذر إعادة المحاولة: رابط مسار الصوت غير محفوظ", Toast.LENGTH_LONG).show();
+            return;
+        }
         removeRecord(item.optLong("id", -1));
         if ("adaptive-video".equals(operation)) {
             BrowserFileDownloader.startAdaptiveVideo(activity, url, sourceReferer, title);
         } else if ("mp3".equals(operation)) {
             BrowserFileDownloader.startMp3(activity, url, sourceReferer, title);
         } else if ("mux".equals(operation)) {
-            String audioUrl = item.optString("audio_url", "").trim();
-            if (audioUrl.isEmpty()) {
-                Toast.makeText(activity, "تعذر إعادة المحاولة: رابط مسار الصوت غير محفوظ", Toast.LENGTH_LONG).show();
-                return;
-            }
             BrowserFileDownloader.startMux(activity, url, audioUrl, sourceReferer, title, poster);
         } else {
             BrowserFileDownloader.start(activity, url, item.optString("type", "video"),
