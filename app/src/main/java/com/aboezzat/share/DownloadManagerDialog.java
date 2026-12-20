@@ -248,8 +248,8 @@ final class DownloadManagerDialog {
 
     private void buildStatusFilters() {
         statusFilters.removeAllViews();
-        String[] values = {"all", "downloading", "cancelled", "failed", "complete"};
-        String[] labels = {"الكل", "جاري", "الملغاة", "الفاشلة", "المكتملة"};
+        String[] values = {"all", "queued", "downloading", "cancelled", "failed", "complete"};
+        String[] labels = {"الكل", "في الطابور", "جاري", "الملغاة", "الفاشلة", "المكتملة"};
         for (int i = 0; i < values.length; i++) {
             final String value = values[i];
             Button b = new Button(activity);
@@ -321,13 +321,14 @@ final class DownloadManagerDialog {
         int oldY = scroll.getScrollY();
         JSONArray data = readItems();
         List<JSONObject> all = new ArrayList<>();
-        int downloading = 0, complete = 0, cancelled = 0, failed = 0;
+        int queued = 0, downloading = 0, complete = 0, cancelled = 0, failed = 0;
         for (int i = 0; i < data.length(); i++) {
             JSONObject item = data.optJSONObject(i);
             if (item == null) continue;
             all.add(item);
             String status = item.optString("status", "failed");
-            if ("downloading".equals(status)) downloading++;
+            if ("queued".equals(status)) queued++;
+            else if ("downloading".equals(status)) downloading++;
             else if ("complete".equals(status)) complete++;
             else if ("cancelled".equals(status)) cancelled++;
             else failed++;
@@ -337,7 +338,7 @@ final class DownloadManagerDialog {
             long right = b.optLong("created", b.optLong("id", 0));
             return newestFirst ? Long.compare(right, left) : Long.compare(left, right);
         });
-        stats.setText("قيد التنزيل  " + downloading + "     •     مكتمل  " + complete
+        stats.setText("في الطابور  " + queued + "     •     قيد التنزيل  " + downloading + "     •     مكتمل  " + complete
                 + "     •     ملغى  " + cancelled + "     •     فشل  " + failed + "     •     الإجمالي  " + all.size());
 
         rows.removeAllViews();
@@ -447,6 +448,9 @@ final class DownloadManagerDialog {
         if ("complete".equals(status)) {
             state = "اكتمل التنزيل";
             stateColor = Color.rgb(104, 220, 150);
+        } else if ("queued".equals(status)) {
+            state = "في انتظار بدء التنزيل";
+            stateColor = Color.rgb(125, 190, 245);
         } else if ("cancelled".equals(status)) {
             state = "تم إلغاء التنزيل";
             stateColor = Color.rgb(255, 190, 125);
@@ -482,7 +486,8 @@ final class DownloadManagerDialog {
                     + (progressValue >= 0 ? "  •  " + progressValue + "%" : "");
         } else {
             progressLine = "تم استلام " + formatSize(received)
-                    + (received == 0 && "downloading".equals(status) ? "  •  في انتظار البيانات" : "");
+                    + ("queued".equals(status) ? "  •  في انتظار دوره" :
+                    received == 0 && "downloading".equals(status) ? "  •  في انتظار البيانات" : "");
         }
         TextView bytes = text(progressLine, 11, MUTED, false);
         LinearLayout.LayoutParams bytesP = params(-1, -2);
@@ -502,9 +507,9 @@ final class DownloadManagerDialog {
             card.addView(done);
         }
 
-        if ("downloading".equals(status)) {
+        if ("downloading".equals(status) || "queued".equals(status)) {
             Button cancel = new Button(activity);
-            cancel.setText("إلغاء التنزيل");
+            cancel.setText("queued".equals(status) ? "إلغاء من الطابور" : "إلغاء التنزيل");
             cancel.setAllCaps(false);
             cancel.setTextSize(12);
             cancel.setTextColor(Color.rgb(255, 190, 175));
@@ -516,7 +521,7 @@ final class DownloadManagerDialog {
             cancelParams.topMargin = dp(9);
             card.addView(cancel, cancelParams);
             cancel.setOnClickListener(v -> {
-                BrowserFileDownloader.cancel(item.optLong("id", -1));
+                BrowserFileDownloader.cancel(activity, item.optLong("id", -1));
                 Toast.makeText(activity, "جارٍ إلغاء التنزيل…", Toast.LENGTH_SHORT).show();
                 render();
             });
@@ -552,7 +557,7 @@ final class DownloadManagerDialog {
         String status = item.optString("status", "");
         String uri = item.optString("uri", "");
         boolean complete = "complete".equals(status) && item.optLong("bytes", 0) > 0 && !uri.isEmpty();
-        boolean active = "downloading".equals(status);
+        boolean active = "downloading".equals(status) || "queued".equals(status);
         List<String> options = new ArrayList<>();
         if (complete) {
             options.add("فتح الملف");
