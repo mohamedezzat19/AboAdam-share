@@ -223,9 +223,6 @@ final class BrowserFileDownloader {
 
         AsyncTask.execute(() -> {
             if (!markStarted(app, recordId)) return;
-            if (!markStarted(app, id)) return;
-            if (!markStarted(app, id)) return;
-            if (!markStarted(app, recordId)) return;
             Uri destination = null;
             boolean published = false;
             long received = 0L;
@@ -381,6 +378,7 @@ final class BrowserFileDownloader {
         final String ua = capturedAgent == null || capturedAgent.trim().isEmpty()
                 ? WebSettings.getDefaultUserAgent(activity) : capturedAgent.trim();
         AsyncTask.execute(() -> {
+            if (!markStarted(app, id)) return;
             File output = null;
             Uri destination = null;
             boolean published = false;
@@ -488,7 +486,7 @@ final class BrowserFileDownloader {
         try {
             record.put("id", id); record.put("title", safeTitle); record.put("file", fileName);
             record.put("type", "audio"); record.put("mime", "audio/mpeg");
-            record.put("url", source); record.put("source_url", pageReferer.isEmpty() ? source : pageReferer); record.put("referer", pageReferer); record.put("status", "downloading");
+            record.put("url", source); record.put("source_url", pageReferer.isEmpty() ? source : pageReferer); record.put("referer", pageReferer); record.put("status", "queued");
             record.put("bytes", 0L); record.put("total", -1L); record.put("progress", -1);
             record.put("created", System.currentTimeMillis()); record.put("operation", "mp3");
             saveItem(activity, record);
@@ -497,6 +495,7 @@ final class BrowserFileDownloader {
         BackgroundWorkService.start(activity, "download:" + id, "جارٍ استخراج الصوت وتنزيله");
         Toast.makeText(activity, "بدأ استخراج الصوت وتحويله إلى MP3", Toast.LENGTH_SHORT).show();
         AsyncTask.execute(() -> {
+            if (!markStarted(app, id)) return;
             File input = null, output = null;
             Uri destination = null;
             boolean published = false;
@@ -643,6 +642,7 @@ final class BrowserFileDownloader {
         final String userAgent = capturedMuxAgent == null || capturedMuxAgent.isEmpty()
                 ? WebSettings.getDefaultUserAgent(activity) : capturedMuxAgent;
         AsyncTask.execute(() -> {
+            if (!markStarted(app, recordId)) return;
             File videoTemp = null;
             File audioTemp = null;
             File mergedTemp = null;
