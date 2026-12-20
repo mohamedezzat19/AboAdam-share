@@ -20,9 +20,20 @@ final class YtDlpPackageEngine {
     private static final String KEY_RESULT = "result_json";
     private static final Object PYTHON_LOCK = new Object();
 
+    static final class PlaylistEntry {
+        final String title;
+        final String url;
+        final String thumbnail;
+        final long duration;
+        PlaylistEntry(String title, String url, String thumbnail, long duration) {
+            this.title = title; this.url = url; this.thumbnail = thumbnail; this.duration = duration;
+        }
+    }
+
     interface Callback {
         void onProgress(String stage);
         void onSuccess(ExtractionResult result);
+        void onPlaylist(String title, List<PlaylistEntry> entries, boolean limited);
         void onFailure(String reason);
     }
 
@@ -56,7 +67,25 @@ final class YtDlpPackageEngine {
                 callback.onFailure("استجابة yt-dlp فارغة.");
                 return;
             }
-            callback.onSuccess(parse(url, new JSONObject(json)));
+            JSONObject root = new JSONObject(json);
+            if (root.optBoolean("is_playlist", false)) {
+                JSONArray rows = root.optJSONArray("entries");
+                ArrayList<PlaylistEntry> entries = new ArrayList<>();
+                if (rows != null) for (int i = 0; i < rows.length(); i++) {
+                    JSONObject row = rows.optJSONObject(i);
+                    if (row == null) continue;
+                    String itemUrl = row.optString("url", "");
+                    if (itemUrl.startsWith("http://") || itemUrl.startsWith("https://")) {
+                        entries.add(new PlaylistEntry(row.optString("title", "عنصر بدون عنوان"),
+                                itemUrl, row.optString("thumbnail", ""), row.optLong("duration", 0L)));
+                    }
+                }
+                if (entries.isEmpty()) callback.onFailure("قائمة التشغيل لا تحتوي على روابط فيديو صالحة.");
+                else callback.onPlaylist(root.optString("title", "قائمة تشغيل"), entries,
+                        root.optBoolean("entries_limited", false));
+                return;
+            }
+            callback.onSuccess(parse(url, root));
         } catch (PyException error) {
             callback.onFailure(safeMessage(error.getMessage()));
         } catch (Exception error) {
