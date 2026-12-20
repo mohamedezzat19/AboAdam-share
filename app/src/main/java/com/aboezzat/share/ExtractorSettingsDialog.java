@@ -52,8 +52,8 @@ final class ExtractorSettingsDialog {
         sub.topMargin = dp(activity, 5);
         root.addView(subtitle, sub);
 
-        addSwitchCard(activity, root, "إظهار المتصفح أثناء الاستخراج",
-                "يعرض صفحة المنصة لتتمكن من التفاعل مع «متابعة على الويب» أو تسجيل الدخول بنفسك.",
+        addSwitchCard(activity, root, "إظهار المتصفح أثناء الاستخراج — عام لكل المنصات",
+                "يعرض صفحة أي منصة لتتفاعل مع «متابعة على الويب» أو تسجّل الدخول بنفسك.",
                 prefs.getBoolean("browser_visible", false), value -> prefs.edit().putBoolean("browser_visible", value).apply());
 
         addSwitchCard(activity, root, "تذكّر المحرك الناجح لكل منصة",
@@ -63,7 +63,7 @@ final class ExtractorSettingsDialog {
         addActionCard(activity, root, "ترتيب المحركات", "أربع خانات مستقلة لكل منصة، بدون تكرار المحرك.",
                 "تخصيص الترتيب", () -> showPlatformPicker(activity, prefs));
 
-        addActionCard(activity, root, "نوع المتصفح (User-Agent)", "اختر هوية المتصفح المستخدمة في جلسة WebView.",
+        addActionCard(activity, root, "نوع المتصفح (User-Agent) — عام لكل المنصات", "يُطبّق الاختيار نفسه على جلسات WebView في جميع المنصات.",
                 prefs.getString("agent_name", AGENTS[0]), () -> showAgentPicker(activity, prefs));
 
         addActionCard(activity, root, "User-Agent مخصص", "اختياري — استخدمه إذا اخترت «User-Agent مخصص».",
