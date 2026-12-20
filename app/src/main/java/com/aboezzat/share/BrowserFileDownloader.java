@@ -444,6 +444,7 @@ final class BrowserFileDownloader {
         // the playlist as a regular file would only save a tiny manifest.
         final boolean adaptiveSource = isAdaptiveOrLive(source);
         final Context app = activity.getApplicationContext();
+        cleanTemporaryWork(app);
         final long id = System.currentTimeMillis();
         final String safeTitle = title == null || title.trim().isEmpty() ? "صوت" : title.trim();
         final String fileName = safeFileBase(safeTitle) + "_" + id + ".mp3";
