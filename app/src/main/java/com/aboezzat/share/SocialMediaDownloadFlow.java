@@ -1948,6 +1948,13 @@ final class SocialMediaDownloadFlow {
         title.setTextSize(19);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         root.addView(title, centeredParams());
+        TextView audioDetails = new TextView(activity);
+        audioDetails.setText("تظهر جودة المسار ومعدل البت واللغة التي يوفرها المصدر. سيتم حفظ الملف بصيغة MP3.");
+        audioDetails.setTextColor(Color.rgb(174, 178, 194));
+        audioDetails.setTextSize(12);
+        audioDetails.setGravity(Gravity.RIGHT);
+        audioDetails.setPadding(0, dp(activity, 7), 0, dp(activity, 5));
+        root.addView(audioDetails, centeredParams());
         LinearLayout choices = new LinearLayout(activity);
         choices.setOrientation(LinearLayout.VERTICAL);
         root.addView(choices, centeredParams());
