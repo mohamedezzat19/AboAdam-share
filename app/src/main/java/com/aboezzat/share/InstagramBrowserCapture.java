@@ -72,7 +72,7 @@ final class InstagramBrowserCapture {
         android.content.SharedPreferences extractorPrefs =
                 activity.getSharedPreferences("extractor_preferences", Activity.MODE_PRIVATE);
         final boolean visibleBrowser = extractorPrefs.getBoolean("browser_visible", false);
-        final String fallbackAgent = resolveUserAgent(activity, extractorPrefs, windowsUserAgent);
+        final String fallbackAgent = ExtractorPreferences.userAgent(activity);
         final WebView webView = new WebView(activity);
         final android.view.ViewGroup decor = (android.view.ViewGroup) activity.getWindow().getDecorView();
 
@@ -303,27 +303,8 @@ final class InstagramBrowserCapture {
         webView.loadUrl(pageUrl);
     }
 
-    private static String resolveUserAgent(Activity activity,
-                                             android.content.SharedPreferences prefs,
-                                             boolean forceWindows) {
-        if (forceWindows) {
-            return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-        }
-        String id = prefs.getString("agent_id", "android_default");
-        if ("custom".equals(id)) {
-            String custom = prefs.getString("custom_agent", "").trim();
-            if (custom.length() >= 20 && custom.length() <= 1024
-                    && !custom.contains("\\r") && !custom.contains("\\n")) return custom;
-        }
-        if ("chrome_android".equals(id))
-            return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
-        if ("chrome_windows".equals(id))
-            return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-        if ("chrome_macos".equals(id))
-            return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Chrome/131.0.0.0 Safari/605.1.15";
-        if ("safari_iphone".equals(id))
-            return "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-        return WebSettings.getDefaultUserAgent(activity);
+    private static String resolveUserAgent(Activity activity, android.content.SharedPreferences prefs, boolean forceWindows) {
+        return ExtractorPreferences.userAgent(activity);
     }
 
     private static void attachCloseControl(Activity activity, android.view.ViewGroup parent,
