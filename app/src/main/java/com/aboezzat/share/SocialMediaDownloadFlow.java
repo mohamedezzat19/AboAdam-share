@@ -491,6 +491,14 @@ final class SocialMediaDownloadFlow {
             finishPendingOptions(activity, state.pageUrl, state.loading, "وسائط", state.successfulEngine);
             return;
         }
+        String nextEngine = state.order.get(state.index);
+        if ("newpipe".equals(nextEngine) && !NewPipeDirectExtractor.supportsUrl(state.pageUrl)) {
+            state.index++;
+            DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                    "تم تجاوز NewPipe لأن الرابط لا تدعمه هذه المكتبة؛ لم تُحسب كمحاولة فاشلة.");
+            runNextOrderedEngine(state);
+            return;
+        }
         String engine = state.order.get(state.index++);
         int attempt = state.index;
         updateExtractionAttempt(state.loading, attempt, state.order.size(), engine);
@@ -518,10 +526,6 @@ final class SocialMediaDownloadFlow {
         }
         if ("newpipe".equals(engine)) {
             YoutubeDirectExtractor.initialize();
-            if (!NewPipeDirectExtractor.supportsUrl(state.pageUrl)) {
-                runNextOrderedEngine(state);
-                return;
-            }
             final java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean(false);
             final Runnable timeout = () -> {
                 if (!done.compareAndSet(false, true)) return;
@@ -540,6 +544,8 @@ final class SocialMediaDownloadFlow {
                             if (q != null && q.videoUrl != null && !q.videoUrl.trim().isEmpty())
                                 options.add(new Option(q.quality, q.videoUrl, q.audioUrl, q.title));
                         if (!options.isEmpty() && state.successfulEngine == null) state.successfulEngine = engineDisplayName(engine, attempt);
+                        if (options.isEmpty()) DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                                "فشل NewPipe: انتهى الاستخراج دون إرجاع أي جودة فيديو صالحة.");
                         addPendingOptions(state.pageUrl, options);
                     }
                     MAIN.post(() -> runNextOrderedEngine(state));
@@ -566,6 +572,8 @@ final class SocialMediaDownloadFlow {
                             options.add(new Option("جودة المصدر الأصلية", videoUrl, audioUrl, platform));
                         MAIN.post(() -> {
                             if (!options.isEmpty() && state.successfulEngine == null) state.successfulEngine = engineDisplayName(engine, attempt);
+                            if (options.isEmpty()) DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                                    "فشل FastMediaExtractor: لم يُرجع رابط فيديو قابلًا للاستخدام.");
                             addPendingOptions(state.pageUrl, options);
                             runNextOrderedEngine(state);
                         });
