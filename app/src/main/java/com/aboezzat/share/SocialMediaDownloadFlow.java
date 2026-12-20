@@ -13,6 +13,8 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.VideoView;
+import android.widget.MediaController;
 import android.widget.TextView;
 import android.net.Uri;
 import android.os.Handler;
@@ -1116,13 +1118,88 @@ final class SocialMediaDownloadFlow {
         root.addView(heading, headingParams);
 
         TextView hint = new TextView(activity);
-        hint.setText("اختر الجودة المناسبة، أو انتقل إلى تنزيل الصوت فقط");
+        hint.setText("شاهد معاينة الفيديو أولاً، ثم اختر الجودة أو نزّل الصوت فقط");
         hint.setTextColor(muted);
         hint.setTextSize(12);
         hint.setGravity(Gravity.RIGHT);
         LinearLayout.LayoutParams hintParams = centeredParams();
         hintParams.topMargin = dp(activity, 4);
         root.addView(hint, hintParams);
+
+        // Inline preview, matching the reference flow: inspect the media before choosing a download.
+        Option previewOption = null;
+        for (Option candidate : options) {
+            if (candidate != null && candidate.video != null && !candidate.video.trim().isEmpty()) {
+                previewOption = candidate;
+                if (candidate.audio == null || candidate.audio.trim().isEmpty()
+                        || candidate.video.toLowerCase(Locale.ROOT).contains(".m3u8")) break;
+            }
+        }
+        if (previewOption != null) {
+            LinearLayout previewCard = new LinearLayout(activity);
+            previewCard.setOrientation(LinearLayout.VERTICAL);
+            previewCard.setPadding(dp(activity, 9), dp(activity, 9), dp(activity, 9), dp(activity, 9));
+            GradientDrawable previewBg = new GradientDrawable();
+            previewBg.setColor(Color.rgb(239, 243, 248));
+            previewBg.setCornerRadius(dp(activity, 16));
+            previewCard.setBackground(previewBg);
+            LinearLayout.LayoutParams previewCardParams = new LinearLayout.LayoutParams(-1, -2);
+            previewCardParams.topMargin = dp(activity, 13);
+            root.addView(previewCard, previewCardParams);
+
+            TextView previewTitle = new TextView(activity);
+            previewTitle.setText("معاينة الفيديو");
+            previewTitle.setTextColor(ink);
+            previewTitle.setTextSize(13);
+            previewTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            previewCard.addView(previewTitle);
+
+            FrameLayout videoFrame = new FrameLayout(activity);
+            videoFrame.setBackgroundColor(Color.BLACK);
+            LinearLayout.LayoutParams videoFrameParams = new LinearLayout.LayoutParams(-1, dp(activity, 190));
+            videoFrameParams.topMargin = dp(activity, 7);
+            previewCard.addView(videoFrame, videoFrameParams);
+            VideoView videoPreview = new VideoView(activity);
+            videoFrame.addView(videoPreview, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+            MediaController mediaControls = new MediaController(activity);
+            mediaControls.setAnchorView(videoFrame);
+            videoPreview.setMediaController(mediaControls);
+            try {
+                if (previewOption.headers != null && !previewOption.headers.isEmpty())
+                    videoPreview.setVideoURI(Uri.parse(previewOption.video), previewOption.headers);
+                else videoPreview.setVideoURI(Uri.parse(previewOption.video));
+                videoPreview.setOnPreparedListener(player -> {
+                    player.setLooping(false);
+                    mediaControls.show(5000);
+                });
+                videoPreview.setOnErrorListener((player, what, extra) -> {
+                    Toast.makeText(activity, "تعذرت معاينة هذا المسار؛ يمكنك تجربة جودة أخرى.", Toast.LENGTH_LONG).show();
+                    return true;
+                });
+            } catch (Exception previewError) {
+                TextView unavailable = new TextView(activity);
+                unavailable.setText("المعاينة غير متاحة لهذا المسار");
+                unavailable.setTextColor(Color.WHITE);
+                unavailable.setGravity(Gravity.CENTER);
+                videoFrame.addView(unavailable, new FrameLayout.LayoutParams(-1, -1));
+            }
+            TextView previewName = new TextView(activity);
+            previewName.setText(previewOption.title == null || previewOption.title.trim().isEmpty()
+                    ? "وسائط المصدر" : previewOption.title);
+            previewName.setTextColor(ink);
+            previewName.setTextSize(12);
+            previewName.setMaxLines(2);
+            LinearLayout.LayoutParams previewNameParams = new LinearLayout.LayoutParams(-1, -2);
+            previewNameParams.topMargin = dp(activity, 7);
+            previewCard.addView(previewName, previewNameParams);
+            if (previewOption.audio != null && !previewOption.audio.trim().isEmpty()) {
+                TextView silentHint = new TextView(activity);
+                silentHint.setText("قد تعمل المعاينة بدون صوت لأن الصوت يُنزّل كمسار منفصل.");
+                silentHint.setTextColor(muted);
+                silentHint.setTextSize(10);
+                previewCard.addView(silentHint);
+            }
+        }
 
         final AlertDialog[] chooserHolder = new AlertDialog[1];
         for (int i = 0; i < options.size(); i++) {
