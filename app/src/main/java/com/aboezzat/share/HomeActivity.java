@@ -502,11 +502,9 @@ public final class HomeActivity extends Activity {
             if (downloaderDrawer != null) downloaderDrawer.dismiss();
             DownloadManagerDialog.show(this, "all", "");
         }));
-        panel.addView(drawerAction("جدول التنزيلات", R.drawable.ic_share_history, () -> {
+        panel.addView(drawerAction("قائمة انتظار التنزيلات", R.drawable.ic_share_history, () -> {
             if (downloaderDrawer != null) downloaderDrawer.dismiss();
-            new AlertDialog.Builder(this).setTitle("جدول التنزيلات")
-                    .setMessage("جدولة التنزيلات غير مفعّلة بعد في هذا الإصدار.")
-                    .setPositiveButton("حسنًا", null).show();
+            DownloadManagerDialog.showQueued(this);
         }));
         panel.addView(drawerAction("الإعدادات", R.drawable.ic_share_settings, () -> {
             if (downloaderDrawer != null) downloaderDrawer.dismiss();
