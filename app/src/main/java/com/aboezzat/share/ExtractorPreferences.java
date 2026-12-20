@@ -55,7 +55,14 @@ final class ExtractorPreferences {
         GradientDrawable bg = new GradientDrawable(); bg.setColor(Color.rgb(18,139,170)); bg.setCornerRadius(48);
         close.setBackground(bg);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.END);
-        lp.topMargin=24; lp.rightMargin=16; parent.addView(close,lp);
+        int topInset = 0;
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+            android.view.WindowInsets insets = parent.getRootWindowInsets();
+            if (insets != null) topInset = insets.getSystemWindowInsetTop();
+        }
+        lp.topMargin = topInset + (int) (64 * a.getResources().getDisplayMetrics().density + 0.5f);
+        lp.rightMargin = (int) (16 * a.getResources().getDisplayMetrics().density + 0.5f);
+        parent.addView(close,lp);
         close.setOnClickListener(v -> {
             try { web.stopLoading(); web.loadUrl("about:blank"); if(web.getParent()==parent) parent.removeView(web); web.destroy(); } catch(Exception ignored) {}
             if(close.getParent()==parent) parent.removeView(close);
