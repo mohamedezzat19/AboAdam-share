@@ -47,6 +47,10 @@ public final class FastMediaExtractor {
     private static final Pattern CONTENT = Pattern.compile("content\\s*=\\s*['\\\"]([^'\\\"]*)['\\\"]", Pattern.CASE_INSENSITIVE);
     private static final Pattern JSON_VIDEO = Pattern.compile("['\\\"](browser_native_hd_url|browser_native_sd_url|playable_url_quality_hd|playable_url|playAddr|play_addr|downloadAddr|video_url|video_url_https|playbackUrl|hlsUrl|manifestUrl)['\\\"]\\s*:\\s*['\\\"]((?:\\\\.|[^'\\\"])*)['\\\"]", Pattern.CASE_INSENSITIVE);
     private static final Pattern JSON_AUDIO = Pattern.compile("\"(?:audio_url|audio_url_https|audioUrl|audioOnlyUrl|audio_play_url|audio_stream_url)\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"", Pattern.CASE_INSENSITIVE);
+    // Threads embeds public video renditions as objects inside video_versions[].url.
+    private static final Pattern THREADS_VIDEO_VERSION = Pattern.compile(
+            "\"video_versions\"\\s*:\\s*\\[\\s*\\{[^}]{0,4096}?\"url\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"",
+            Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     // Generic HTML5 and schema.org fallbacks cover many sites that do not expose
     // the same social-platform JSON field names.
     private static final Pattern HTML_VIDEO_SOURCE = Pattern.compile(
@@ -685,10 +689,29 @@ public final class FastMediaExtractor {
                 bestValue = value;
             }
         }
+        // Threads server-rendered post payloads keep video URLs inside video_versions objects.
+        // Parse only that named media field; do not select arbitrary CDN URLs from the page.
+        if (bestValue == null && "Threads".equals(platform)) {
+            Matcher versions = THREADS_VIDEO_VERSION.matcher(html);
+            while (versions.find()) {
+                String candidate = clean(versions.group(1));
+                if (isHttp(candidate) && !isPreviewUrl(candidate)) {
+                    bestValue = candidate;
+                    break;
+                }
+            }
+        }
         // Some sites expose only HTML5 video/source tags or schema.org JSON-LD.
         // Use these only after platform-specific metadata/JSON candidates.
         if (bestValue == null) {
             bestValue = findHtml5OrJsonLdMedia(html, pageUrl);
+        }
+        if (bestValue == null && "Threads".equals(platform)) {
+            Matcher versions = THREADS_VIDEO_VERSION.matcher(html);
+            while (versions.find()) {
+                String candidate = clean(versions.group(1));
+                if (isHttp(candidate) && !isPreviewUrl(candidate)) return candidate;
+            }
         }
         return bestValue;
     }
