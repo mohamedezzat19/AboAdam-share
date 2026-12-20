@@ -1049,7 +1049,7 @@ final class BrowserFileDownloader {
         String name = value == null ? "" : value.trim();
         name = name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
         name = name.replaceAll("\\s+", " ").trim();
-        if (name.isEmpty()) name = "AboEzzat_Download";
+        if (name.isEmpty()) name = "AboAdam_Download";
         if (name.length() > 90) name = name.substring(0, 90).trim();
         return name;
     }
