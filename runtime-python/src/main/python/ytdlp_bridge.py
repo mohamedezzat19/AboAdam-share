@@ -3,7 +3,7 @@ import yt_dlp
 
 MAX_FORMATS = 80
 
-def extract(url):
+def extract(url, cookie_file=''):
     options = {
         "quiet": True,
         "no_warnings": True,
@@ -13,7 +13,13 @@ def extract(url):
         "retries": 1,
         "extractor_retries": 1,
         "ignoreerrors": False,
+        "noplaylist": True,
     }
+    if cookie_file:
+        import os
+        if os.path.isfile(cookie_file) and os.path.getsize(cookie_file) > 0:
+            options["cookiefile"] = cookie_file
+
     with yt_dlp.YoutubeDL(options) as ydl:
         info = ydl.extract_info(url, download=False)
 
