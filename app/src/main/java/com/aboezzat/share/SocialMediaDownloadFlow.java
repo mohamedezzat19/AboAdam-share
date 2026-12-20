@@ -130,6 +130,15 @@ final class SocialMediaDownloadFlow {
         start(activity, pageUrl, null);
     }
 
+    static void startAudioOnly(Activity activity, String pageUrl) {
+        if (activity == null || activity.isFinishing() || !isSupportedPage(pageUrl)) {
+            if (activity != null)
+                Toast.makeText(activity, "رابط المنصة غير مدعوم", Toast.LENGTH_LONG).show();
+            return;
+        }
+        startAudioExtraction(activity, pageUrl, java.util.Collections.emptyList());
+    }
+
     static void start(Activity activity, String pageUrl, PreviewListener previewListener) {
         if (activity == null || activity.isFinishing()) return;
         if (!isSupportedPage(pageUrl)) {

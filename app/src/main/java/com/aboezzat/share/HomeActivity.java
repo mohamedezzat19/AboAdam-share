@@ -441,6 +441,32 @@ public final class HomeActivity extends Activity {
         previewInfo.addView(linkPreviewDuration, previewSub);
         previewHeader.addView(previewInfo, new LinearLayout.LayoutParams(0, -2, 1));
         linkPreviewCard.addView(previewHeader, params(-1, -2, 0, 0, 0, 0));
+        LinearLayout mediaActions = new LinearLayout(this);
+        mediaActions.setOrientation(LinearLayout.HORIZONTAL);
+        mediaActions.setGravity(Gravity.CENTER);
+        mediaActions.setPadding(0, dp(10), 0, 0);
+        TextView videoAction = text("▶  فيديو", 13, TEXT, true);
+        videoAction.setGravity(Gravity.CENTER);
+        videoAction.setPadding(dp(10), dp(11), dp(10), dp(11));
+        videoAction.setBackground(roundGradient(new int[]{Color.rgb(35, 128, 220),
+                Color.rgb(24, 91, 175)}, 12));
+        videoAction.setOnClickListener(v -> startDownloadFromInput(url));
+        mediaActions.addView(videoAction, new LinearLayout.LayoutParams(0, dp(42), 1f));
+        TextView audioAction = text("♫  صوت", 13, TEXT, true);
+        audioAction.setGravity(Gravity.CENTER);
+        audioAction.setPadding(dp(10), dp(11), dp(10), dp(11));
+        audioAction.setBackground(roundGradient(new int[]{Color.rgb(25, 150, 132),
+                Color.rgb(17, 112, 104)}, 12));
+        LinearLayout.LayoutParams audioActionParams = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        audioActionParams.leftMargin = dp(8);
+        mediaActions.addView(audioAction, audioActionParams);
+        audioAction.setOnClickListener(v -> {
+            String source = SocialMediaDownloadFlow.findUrl(url.getText());
+            if (source == null) { toast("أدخل رابط الفيديو أولًا"); return; }
+            hideKeyboard(url);
+            SocialMediaDownloadFlow.startAudioOnly(this, source);
+        });
+        linkPreviewCard.addView(mediaActions, params(-1, -2, 0, 0, 0, 0));
         linkPreviewCard.setVisibility(View.GONE);
         linkPreviewCard.setTag(url);
         page.addView(linkPreviewCard, params(-1, -2, 0, 0, 0, 8));
@@ -1409,6 +1435,14 @@ public final class HomeActivity extends Activity {
             editText.requestFocus();
         });
         return row;
+    }
+
+    private void hideKeyboard(View view) {
+        try {
+            InputMethodManager keyboard = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (keyboard != null && view != null)
+                keyboard.hideSoftInputFromWindow(view.getWindowToken(), 0);
+        } catch (Exception ignored) { }
     }
 
     private void startDownloadFromInput(EditText editText) {
