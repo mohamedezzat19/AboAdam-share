@@ -83,6 +83,36 @@ final class BrowserFileDownloader {
 
     private BrowserFileDownloader() {}
 
+    /**
+     * A process restart destroys AsyncTask workers and their in-memory queue. Do not leave
+     * those records looking active forever: preserve their byte counts and mark them
+     * retryable so the user can explicitly restart them from the download manager.
+     * This is recovery of the UI state, not byte-range resume.
+     */
+    static void recoverInterrupted(Context context) {
+        if (context == null) return;
+        JSONArray items = readItems(context);
+        boolean changed = false;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null) continue;
+            String status = item.optString("status", "");
+            if (!"queued".equals(status) && !"downloading".equals(status)) continue;
+            try {
+                item.put("status", "failed");
+                item.put("error", "توقف التطبيق أو أُعيد تشغيله قبل اكتمال التنزيل. اضغط إعادة المحاولة للبدء من جديد.");
+                item.put("stage", "توقف غير مكتمل — جاهز لإعادة المحاولة");
+                item.put("progress", 0);
+                changed = true;
+                BackgroundWorkService.finish(context, "download:" + item.optLong("id", -1));
+            } catch (Exception ignored) { }
+        }
+        if (changed) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putString(KEY, items.toString()).apply();
+        }
+    }
+
     // Only this app's dedicated temporary media folders are cleaned. Published downloads
     // live in MediaStore and are never touched by this routine.
     private static final long TEMP_FILE_MAX_AGE_MS = 12L * 60L * 60L * 1000L;
