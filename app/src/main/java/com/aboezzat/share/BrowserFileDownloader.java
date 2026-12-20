@@ -283,11 +283,15 @@ final class BrowserFileDownloader {
                 }
                 String failureReason = error.getMessage() == null ? "فشل التنزيل" : error.getMessage();
                 boolean wasCancelled = activeCallWasCancelled(recordId, failureReason);
-                if (wasCancelled) updateCancelled(app, recordId);
-                else updateFailed(app, recordId, failureReason);
-                // Persist the actual HTTP/network failure before opening the report.
-                // This replaces the earlier "extraction started" snapshot with the
-                // current download-stage result and includes the selected media URL.
+                if (wasCancelled) {
+                    updateCancelled(app, recordId);
+                    if (activity != null) activity.runOnUiThread(() ->
+                            Toast.makeText(activity, "تم إلغاء التنزيل", Toast.LENGTH_SHORT).show());
+                    return;
+                }
+                updateFailed(app, recordId, failureReason);
+                // Persist only genuine HTTP/network failures. User cancellation is
+                // a normal terminal state, not a diagnostic failure.
                 JSONObject failedItem = findItem(app, recordId);
                 DownloadDiagnostics.recordDownloadFailure(app, failedItem, failureReason);
                 String sourcePage = failedItem == null ? finalReferer
