@@ -509,10 +509,27 @@ public final class HomeActivity extends Activity {
     }
 
     private static String formatPreviewDuration(String raw) {
+        if (raw == null) return "";
+        String value = raw.trim();
         try {
-            long seconds = Long.parseLong(raw.trim());
+            long seconds = Long.parseLong(value);
             return String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
-        } catch (Exception ignored) { return raw; }
+        } catch (Exception ignored) { }
+        // Open Graph duration may be ISO-8601 (for example PT1H2M3S).
+        java.util.regex.Matcher iso = java.util.regex.Pattern.compile(
+                "(?i)^PT(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+(?:\\.\\d+)?)S)?$").matcher(value);
+        if (iso.matches()) {
+            try {
+                long hours = iso.group(1) == null ? 0 : Long.parseLong(iso.group(1));
+                long minutes = iso.group(2) == null ? 0 : Long.parseLong(iso.group(2));
+                long secs = iso.group(3) == null ? 0 : (long) Double.parseDouble(iso.group(3));
+                long total = hours * 3600L + minutes * 60L + secs;
+                return hours > 0
+                        ? String.format(Locale.ROOT, "%d:%02d:%02d", total / 3600, (total / 60) % 60, total % 60)
+                        : String.format(Locale.ROOT, "%d:%02d", total / 60, total % 60);
+            } catch (Exception ignored) { }
+        }
+        return value;
     }
 
     private void loadPreviewImage(String imageUrl, String pageUrl) {
