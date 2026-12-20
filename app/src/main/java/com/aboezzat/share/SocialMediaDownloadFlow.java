@@ -532,9 +532,11 @@ final class SocialMediaDownloadFlow {
                         String media = format.url;
                         String audio = format.audioUrl;
                         if (media.isEmpty() && !audio.isEmpty()) {
-                            options.add(new Option("MP3 / صوت • " + format.label, audio, null, result.title));
+                            options.add(new Option("MP3 / صوت • " + format.label, audio, null,
+                                    result.title, format.headers));
                         } else if (!media.isEmpty()) {
-                            options.add(new Option(format.label, media, audio.isEmpty() ? null : audio, result.title));
+                            options.add(new Option(format.label, media,
+                                    audio.isEmpty() ? null : audio, result.title, format.headers));
                         }
                     }
                     MAIN.post(() -> {
