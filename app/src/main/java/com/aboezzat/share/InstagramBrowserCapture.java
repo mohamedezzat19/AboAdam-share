@@ -15,6 +15,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -68,10 +69,10 @@ final class InstagramBrowserCapture {
         final AtomicBoolean validating = new AtomicBoolean(false);
         final AtomicBoolean finished = new AtomicBoolean(false);
         final AtomicReference<String> resolvedPageUrl = new AtomicReference<>(pageUrl);
-        // Instagram's mobile Reels player is more reliable with Android's native WebView identity.
-        final String fallbackAgent = windowsUserAgent
-                ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-                : WebSettings.getDefaultUserAgent(activity);
+        android.content.SharedPreferences extractorPrefs =
+                activity.getSharedPreferences("extractor_preferences", Activity.MODE_PRIVATE);
+        final boolean visibleBrowser = extractorPrefs.getBoolean("browser_visible", false);
+        final String fallbackAgent = resolveUserAgent(activity, extractorPrefs, windowsUserAgent);
         final WebView webView = new WebView(activity);
         final android.view.ViewGroup decor = (android.view.ViewGroup) activity.getWindow().getDecorView();
 
@@ -85,24 +86,29 @@ final class InstagramBrowserCapture {
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(webView, true);
 
-        // Keep a full browser viewport for Instagram's responsive player, but make
-        // the WebView completely transparent and non-interactive to the user.
-        webView.setAlpha(0f);
-        webView.setClickable(false);
-        webView.setFocusable(false);
-        webView.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        // Hidden capture remains the default. When the user enables visible mode,
+        // the same authenticated WebView session becomes interactive and can be closed.
+        webView.setAlpha(visibleBrowser ? 1f : 0f);
+        webView.setClickable(visibleBrowser);
+        webView.setFocusable(visibleBrowser);
+        webView.setImportantForAccessibility(visibleBrowser
+                ? android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                : android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         decor.addView(webView, new android.view.ViewGroup.LayoutParams(-1, -1));
+        final AtomicReference<TextView> closeControl = new AtomicReference<>();
+        if (visibleBrowser) attachCloseControl(activity, decor, webView, closeControl);
 
         final Runnable[] poll = new Runnable[1];
         final Runnable timeout = () -> {
             if (finished.compareAndSet(false, true)) {
                 MAIN.removeCallbacks(poll[0]);
-                if (windowsUserAgent) {
-                    // Keep the last failed Windows-UA page available for visual diagnosis.
+                if (visibleBrowser || windowsUserAgent) {
+                    // Keep the interactive page available; the user can close it explicitly.
                     webView.setAlpha(1f);
                     webView.setClickable(true);
                     webView.setFocusable(true);
                     webView.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+                    if (closeControl.get() == null) attachCloseControl(activity, decor, webView, closeControl);
                 } else {
                     cleanupHiddenWebView(decor, webView);
                 }
@@ -187,7 +193,8 @@ final class InstagramBrowserCapture {
                                     capturedHeaders.add(new LinkedHashMap<>(entry.getValue()));
                                 }
                             }
-                            cleanupHiddenWebView(decor, webView);
+                            if (!visibleBrowser) cleanupHiddenWebView(decor, webView);
+                            else if (closeControl.get() == null) attachCloseControl(activity, decor, webView, closeControl);
                             callback.onCaptured(urls, capturedHeaders);
                         }, 4500L);
                     }
@@ -294,6 +301,60 @@ final class InstagramBrowserCapture {
         MAIN.postDelayed(timeout, 30000L);
         callback.onProgress(1, 3, windowsUserAgent ? "WebView Windows" : "WebView Android");
         webView.loadUrl(pageUrl);
+    }
+
+    private static String resolveUserAgent(Activity activity,
+                                             android.content.SharedPreferences prefs,
+                                             boolean forceWindows) {
+        if (forceWindows) {
+            return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+        }
+        String id = prefs.getString("agent_id", "android_default");
+        if ("custom".equals(id)) {
+            String custom = prefs.getString("custom_agent", "").trim();
+            if (custom.length() >= 20 && custom.length() <= 1024
+                    && !custom.contains("\\r") && !custom.contains("\\n")) return custom;
+        }
+        if ("chrome_android".equals(id))
+            return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+        if ("chrome_windows".equals(id))
+            return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+        if ("chrome_macos".equals(id))
+            return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Chrome/131.0.0.0 Safari/605.1.15";
+        if ("safari_iphone".equals(id))
+            return "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+        return WebSettings.getDefaultUserAgent(activity);
+    }
+
+    private static void attachCloseControl(Activity activity, android.view.ViewGroup parent,
+                                           WebView webView, AtomicReference<TextView> holder) {
+        TextView close = new TextView(activity);
+        close.setText("إغلاق المتصفح  ×");
+        close.setTextColor(Color.WHITE);
+        close.setTextSize(14);
+        close.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        close.setGravity(Gravity.CENTER);
+        close.setPadding(dp(activity, 16), dp(activity, 10), dp(activity, 16), dp(activity, 10));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.rgb(18, 139, 170));
+        bg.setCornerRadius(dp(activity, 22));
+        close.setBackground(bg);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2,
+                Gravity.TOP | Gravity.END);
+        lp.topMargin = dp(activity, 28);
+        lp.rightMargin = dp(activity, 14);
+        parent.addView(close, lp);
+        holder.set(close);
+        close.setOnClickListener(v -> {
+            try {
+                webView.stopLoading();
+                webView.loadUrl("about:blank");
+                if (webView.getParent() == parent) parent.removeView(webView);
+                webView.destroy();
+            } catch (Exception ignored) { }
+            if (close.getParent() == parent) parent.removeView(close);
+            holder.set(null);
+        });
     }
 
     private static void cleanupHiddenWebView(android.view.ViewGroup parent, WebView webView) {
