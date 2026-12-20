@@ -666,6 +666,7 @@ final class DownloadManagerDialog {
 
     private void remove(JSONObject item, boolean deletePhysicalFile) {
         if (deletePhysicalFile) BrowserFileDownloader.deleteFile(activity, item);
+        else BrowserFileDownloader.discardPartial(activity, item);
         removeRecord(item.optLong("id", -1));
         render();
     }
