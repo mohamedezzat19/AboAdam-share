@@ -64,7 +64,7 @@ final class BrowserFileDownloader {
     }
     private static final ConcurrentHashMap<String, Long> YOUTUBE_403_REFRESHED = new ConcurrentHashMap<>();
 
-    static void cancel(long id) {
+    static void cancel(Context context, long id) {
         Call call = ACTIVE_CALLS.get(id);
         if (call != null) {
             call.cancel();
@@ -73,7 +73,6 @@ final class BrowserFileDownloader {
         // AsyncTask.execute uses a FIFO serial executor on supported Android versions.
         // A queued item has no Call yet, so mark it terminal; its worker checks this
         // state before opening a network connection.
-        Context context = App.getContext();
         if (context != null) {
             JSONObject item = findItem(context, id);
             if (item != null && "queued".equals(item.optString("status"))) {
