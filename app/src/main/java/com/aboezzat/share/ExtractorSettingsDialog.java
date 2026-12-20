@@ -70,7 +70,7 @@ final class ExtractorSettingsDialog {
                 () -> {
                     Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                     pick.addCategory(Intent.CATEGORY_OPENABLE);
-                    pick.setType("text/*");
+                    pick.setType("*/*");
                     pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     try { activity.startActivityForResult(pick, HomeActivity.PICK_YTDLP_COOKIES); }
                     catch (Exception error) {
@@ -79,6 +79,22 @@ final class ExtractorSettingsDialog {
                                 .setPositiveButton("حسنًا", null).show();
                     }
                 });
+        if (prefs.getBoolean("yt_dlp_cookies_enabled", false)) {
+            addActionCard(activity, root, "حذف ملف Cookies المحفوظ",
+                    "احذف بيانات تسجيل الدخول المستوردة من مساحة التطبيق الخاصة.",
+                    "حذف الملف", () -> new AlertDialog.Builder(activity)
+                            .setTitle("حذف ملف Cookies")
+                            .setMessage("سيتم حذف ملف تسجيل الدخول المحفوظ من هذا الجهاز.")
+                            .setNegativeButton("إلغاء", null)
+                            .setPositiveButton("حذف", (dialog, which) -> {
+                                java.io.File file = new java.io.File(activity.getFilesDir(), "yt-dlp/cookies.txt");
+                                if (file.exists()) file.delete();
+                                prefs.edit().putBoolean("yt_dlp_cookies_enabled", false).apply();
+                                new AlertDialog.Builder(activity).setMessage("تم حذف ملف Cookies.")
+                                        .setPositiveButton("حسنًا", null).show();
+                            }).show());
+        }
+
 
         addActionCard(activity, root, "نوع المتصفح (User-Agent) — عام لكل المنصات", "يُطبّق الاختيار نفسه على جلسات WebView في جميع المنصات.",
                 prefs.getString("agent_name", AGENTS[0]), () -> showAgentPicker(activity, prefs));
