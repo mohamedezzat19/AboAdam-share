@@ -66,7 +66,20 @@ final class BrowserFileDownloader {
 
     static void cancel(long id) {
         Call call = ACTIVE_CALLS.get(id);
-        if (call != null) call.cancel();
+        if (call != null) {
+            call.cancel();
+            return;
+        }
+        // AsyncTask.execute uses a FIFO serial executor on supported Android versions.
+        // A queued item has no Call yet, so mark it terminal; its worker checks this
+        // state before opening a network connection.
+        Context context = App.getContext();
+        if (context != null) {
+            JSONObject item = findItem(context, id);
+            if (item != null && "queued".equals(item.optString("status"))) {
+                updateCancelled(context, id);
+            }
+        }
     }
 
     private BrowserFileDownloader() {}
@@ -169,7 +182,7 @@ final class BrowserFileDownloader {
             item.put("source_url", savedReferer.isEmpty() ? target : savedReferer);
             item.put("referer", savedReferer);
             if (posterUrl != null && (posterUrl.startsWith("http://") || posterUrl.startsWith("https://"))) item.put("poster", posterUrl);
-            item.put("status", "downloading");
+            item.put("status", "queued");
             item.put("bytes", 0L);
             item.put("total", -1L);
             item.put("progress", -1);
@@ -210,6 +223,10 @@ final class BrowserFileDownloader {
         final Context app = activity.getApplicationContext();
 
         AsyncTask.execute(() -> {
+            if (!markStarted(app, recordId)) return;
+            if (!markStarted(app, id)) return;
+            if (!markStarted(app, id)) return;
+            if (!markStarted(app, recordId)) return;
             Uri destination = null;
             boolean published = false;
             long received = 0L;
@@ -352,7 +369,7 @@ final class BrowserFileDownloader {
             record.put("id", id); record.put("title", safeTitle); record.put("file", fileName);
             record.put("type", "video"); record.put("mime", "video/mp4"); record.put("url", source);
             record.put("source_url", pageReferer.isEmpty() ? source : pageReferer); record.put("referer", pageReferer);
-            record.put("status", "downloading"); record.put("bytes", 0L); record.put("total", -1L);
+            record.put("status", "queued"); record.put("bytes", 0L); record.put("total", -1L);
             record.put("progress", -1); record.put("created", System.currentTimeMillis());
             record.put("operation", "adaptive-video"); saveItem(activity, record);
         } catch (Exception ignored) { }
@@ -929,6 +946,19 @@ final class BrowserFileDownloader {
             }
         } finally {
             try { check.release(); } catch (Exception ignored) {}
+        }
+    }
+
+    private static boolean markStarted(Context context, long id) {
+        JSONObject item = findItem(context, id);
+        if (item == null || "cancelled".equals(item.optString("status"))) return false;
+        try {
+            item.put("status", "downloading");
+            item.put("stage", "جارٍ بدء التنزيل");
+            saveItem(context, item);
+            return true;
+        } catch (Exception ignored) {
+            return false;
         }
     }
 
