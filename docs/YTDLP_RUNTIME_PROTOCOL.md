@@ -6,7 +6,7 @@ AboAdam Share packages its Python/yt-dlp engine and its YouTube QuickJS fallback
 
 - Main application ID remains `com.aboezzat.share` to preserve update compatibility.
 - Chaquopy embeds Python 3.11 in the app process.
-- Gradle installs `yt-dlp[default]`, including the matching `yt-dlp-ejs` challenge scripts.
+- Gradle pins `yt-dlp==2026.12.12` and its matching `yt-dlp-ejs==0.9.0` challenge scripts, plus Brotli, Certifi, and PyCryptodomex support packages. The broad `default` extra is intentionally avoided because it pulls in Mutagen (GPL-2.0-or-later), which is not needed for this app's direct-download and FFmpeg-muxing workflow.
 - The Python bridge source is maintained at `runtime-python/src/main/python/ytdlp_bridge.py` and included in the app's Python source set.
 - `YtDlpPackageEngine` starts the embedded Python runtime and calls the bridge directly.
 - An optional Netscape-format `cookies.txt` can be imported from extractor settings. The file is copied into app-private storage and passed to yt-dlp only when present.
