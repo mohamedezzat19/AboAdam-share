@@ -257,6 +257,7 @@ public final class HomeActivity extends Activity {
         if (downloader) buildDownloaderHome();
         else buildShareHome();
         bottomNav.removeAllViews();
+        bottomNav.setVisibility(downloader ? View.GONE : View.VISIBLE);
         bottomNav.setOrientation(LinearLayout.HORIZONTAL);
         bottomNav.setGravity(Gravity.CENTER);
         bottomNav.setPadding(dp(8), dp(7), dp(8), dp(7));
@@ -354,7 +355,9 @@ public final class HomeActivity extends Activity {
         settings.setImageResource(R.drawable.ic_share_settings);
         settings.setPadding(dp(10), dp(10), dp(10), dp(10));
         settings.setBackground(round(SURFACE_2, 14, Color.rgb(48, 67, 96)));
-        settings.setOnClickListener(v -> showSettingsMenu());
+        settings.setImageResource(R.drawable.ic_share_menu);
+        settings.setContentDescription("قائمة التنزيلات");
+        settings.setOnClickListener(v -> showDownloaderDrawer());
         top.addView(settings, new LinearLayout.LayoutParams(dp(42), dp(42)));
         page.addView(top, params(-1, -2, 0, 0, 0, 26));
 
@@ -477,6 +480,71 @@ public final class HomeActivity extends Activity {
                 new LinearLayout.LayoutParams(-1, dp(118)));
         page.addView(text("للتنزيل من منصات التواصل: افتح الفيديو ثم مشاركة ← AboAdam Share. ستظهر خيارات الفيديو والصوت والجودات التي يوفرها المصدر.",
                 12, MUTED, false), params(-1, -2, 0, 0, 0, 18));
+    }
+
+    private android.widget.PopupWindow downloaderDrawer;
+
+    private void showDownloaderDrawer() {
+        if (downloaderDrawer != null && downloaderDrawer.isShowing()) {
+            downloaderDrawer.dismiss();
+            return;
+        }
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(18), dp(24), dp(18), dp(18));
+        panel.setBackground(round(SURFACE, 0, Color.rgb(76, 91, 119)));
+        panel.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        TextView heading = text("AboAdam Downloader", 18, TEXT, true);
+        panel.addView(heading, params(-1, -2, 0, 0, 0, 20));
+        panel.addView(drawerAction("الرئيسية", R.drawable.ic_share_globe, () -> {
+            if (downloaderDrawer != null) downloaderDrawer.dismiss();
+            switchHomeMode(true);
+        }));
+        panel.addView(drawerAction("التنزيلات والسجل", R.drawable.ic_share_history, () -> {
+            if (downloaderDrawer != null) downloaderDrawer.dismiss();
+            DownloadManagerDialog.show(this, "all", "");
+        }));
+        panel.addView(drawerAction("جدول التنزيلات", R.drawable.ic_share_history, () -> {
+            if (downloaderDrawer != null) downloaderDrawer.dismiss();
+            new AlertDialog.Builder(this).setTitle("جدول التنزيلات")
+                    .setMessage("جدولة التنزيلات غير مفعّلة بعد في هذا الإصدار.")
+                    .setPositiveButton("حسنًا", null).show();
+        }));
+        panel.addView(drawerAction("الإعدادات", R.drawable.ic_share_settings, () -> {
+            if (downloaderDrawer != null) downloaderDrawer.dismiss();
+            showSettingsMenu();
+        }));
+        panel.addView(drawerAction("العودة إلى المشاركة", R.drawable.ic_share_send, () -> {
+            if (downloaderDrawer != null) downloaderDrawer.dismiss();
+            switchHomeMode(false);
+        }));
+        downloaderDrawer = new android.widget.PopupWindow(panel, dp(292),
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, true);
+        downloaderDrawer.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        downloaderDrawer.setOutsideTouchable(true);
+        downloaderDrawer.setElevation(dp(18));
+        downloaderDrawer.setAnimationStyle(android.R.style.Animation_Dialog);
+        downloaderDrawer.showAtLocation(root, Gravity.RIGHT | Gravity.TOP, 0, 0);
+    }
+
+    private View drawerAction(String label, int icon, Runnable action) {
+        LinearLayout item = new LinearLayout(this);
+        item.setGravity(Gravity.CENTER_VERTICAL);
+        item.setOrientation(LinearLayout.HORIZONTAL);
+        item.setPadding(dp(12), dp(13), dp(12), dp(13));
+        item.setBackground(round(SURFACE_2, 13, Color.rgb(65, 81, 108)));
+        ImageView image = new ImageView(this);
+        image.setImageResource(icon);
+        item.addView(image, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        TextView title = text(label, 14, TEXT, true);
+        title.setPadding(dp(12), 0, 0, 0);
+        item.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams lp = params(-1, -2, 0, 0, 0, 9);
+        item.setOnClickListener(v -> action.run());
+        item.setFocusable(true);
+        item.setClickable(true);
+        item.setLayoutParams(lp);
+        return item;
     }
 
     private void loadLinkPreview(String rawUrl) {
