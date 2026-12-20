@@ -3,6 +3,7 @@ package com.aboezzat.share;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -62,6 +63,22 @@ final class ExtractorSettingsDialog {
 
         addActionCard(activity, root, "ترتيب المحركات", "خمس خانات مستقلة لكل منصة، بدون تكرار المحرك.",
                 "تخصيص الترتيب", () -> showPlatformPicker(activity, prefs));
+
+        addActionCard(activity, root, "ملفات Cookies لتسجيل الدخول",
+                "استورد ملف cookies.txt بصيغة Netscape للمواقع التي تتطلب تسجيل الدخول، مثل حسابك في يوتيوب.",
+                prefs.getBoolean("yt_dlp_cookies_enabled", false) ? "ملف مستورد" : "استيراد ملف",
+                () -> {
+                    Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.setType("text/*");
+                    pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    try { activity.startActivityForResult(pick, HomeActivity.PICK_YTDLP_COOKIES); }
+                    catch (Exception error) {
+                        new AlertDialog.Builder(activity).setTitle("تعذر فتح الملفات")
+                                .setMessage("لم نتمكن من فتح مدير الملفات لاختيار cookies.txt.")
+                                .setPositiveButton("حسنًا", null).show();
+                    }
+                });
 
         addActionCard(activity, root, "نوع المتصفح (User-Agent) — عام لكل المنصات", "يُطبّق الاختيار نفسه على جلسات WebView في جميع المنصات.",
                 prefs.getString("agent_name", AGENTS[0]), () -> showAgentPicker(activity, prefs));
