@@ -79,8 +79,8 @@ final class TikTokBrowserCapture {
         webView.setClickable(visibleBrowser);
         webView.setFocusable(visibleBrowser);
         webView.setImportantForAccessibility(visibleBrowser ? android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO : android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        ExtractorPreferences.attachClose(activity, decor, webView);
         decor.addView(webView, new android.view.ViewGroup.LayoutParams(-1, -1));
+        ExtractorPreferences.attachClose(activity, decor, webView);
 
         final Runnable[] poll = new Runnable[1];
         final Runnable timeout = () -> {
