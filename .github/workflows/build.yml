@@ -11,6 +11,7 @@ on:
       - main
       - abo-adam-share-foundation
       - redesign/abo-adam-share-new-home
+      - feature/abo-adam-downloader-engine
     tags:
       - 'v*'
   pull_request:
