@@ -91,6 +91,16 @@ final class DownloadManagerDialog {
         new DownloadManagerDialog(activity, initialCategory, referer).open();
     }
 
+    static void showQueued(Activity activity) {
+        if (activity == null || activity.isFinishing()) return;
+        if (activeDialog != null && activeDialog.dialog != null && activeDialog.dialog.isShowing()) {
+            activeDialog.dialog.dismiss();
+        }
+        DownloadManagerDialog queued = new DownloadManagerDialog(activity, "all", "");
+        queued.statusFilter = "queued";
+        queued.open();
+    }
+
     static boolean isShowing() {
         return activeDialog != null && activeDialog.dialog != null && activeDialog.dialog.isShowing();
     }
