@@ -97,7 +97,15 @@ final class InstagramBrowserCapture {
         final Runnable timeout = () -> {
             if (finished.compareAndSet(false, true)) {
                 MAIN.removeCallbacks(poll[0]);
-                cleanupHiddenWebView(decor, webView);
+                if (windowsUserAgent) {
+                    // Keep the last failed Windows-UA page available for visual diagnosis.
+                    webView.setAlpha(1f);
+                    webView.setClickable(true);
+                    webView.setFocusable(true);
+                    webView.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+                } else {
+                    cleanupHiddenWebView(decor, webView);
+                }
                 int capturedCandidates;
                 int checkedCandidates;
                 int playableCount;
