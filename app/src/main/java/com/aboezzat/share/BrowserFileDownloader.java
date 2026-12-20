@@ -621,7 +621,7 @@ final class BrowserFileDownloader {
             record.put("audio_url", audio);
             record.put("source_url", referer == null || referer.trim().isEmpty() ? video : referer.trim());
             record.put("referer", referer == null ? "" : referer.trim());
-            record.put("status", "downloading");
+            record.put("status", "queued");
             record.put("bytes", 0L);
             record.put("total", -1L);
             record.put("progress", 0);
