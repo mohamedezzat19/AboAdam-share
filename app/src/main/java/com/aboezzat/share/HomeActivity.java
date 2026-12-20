@@ -527,7 +527,7 @@ public final class HomeActivity extends Activity {
                 connection.setInstanceFollowRedirects(true);
                 connection.setRequestProperty("User-Agent", "Mozilla/5.0");
                 int declaredLength = connection.getContentLength();
-                if (declaredLength > 0 && declaredLength <= 3 * 1024 * 1024) {
+                if (declaredLength < 0 || declaredLength <= 3 * 1024 * 1024) {
                     try (java.io.InputStream in = connection.getInputStream();
                          java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
                         byte[] buffer = new byte[8192];
