@@ -1,0 +1,69 @@
+import importlib.util
+import sys
+import types
+import unittest
+from pathlib import Path
+
+# The bridge's pure normalization helpers can be tested without downloading yt-dlp.
+fake = types.ModuleType("yt_dlp")
+fake.YoutubeDL = object
+sys.modules.setdefault("yt_dlp", fake)
+bridge_path = Path(__file__).resolve().parents[2] / "main" / "python" / "ytdlp_bridge.py"
+spec = importlib.util.spec_from_file_location("ytdlp_bridge", bridge_path)
+bridge = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bridge)
+
+
+class YtDlpBridgeSafetyTests(unittest.TestCase):
+    def test_rejects_non_http_urls(self):
+        for value in ("", "file:///tmp/a.mp4", "javascript:alert(1)", "//host/video"):
+            self.assertFalse(bridge._valid_http_url(value))
+
+    def test_accepts_http_and_https(self):
+        self.assertTrue(bridge._valid_http_url("https://example.com/video"))
+        self.assertTrue(bridge._valid_http_url("http://example.com/video"))
+
+    def test_rejects_oversized_urls(self):
+        self.assertFalse(bridge._valid_http_url("https://example.com/" + "x" * 8200))
+
+    def test_safe_int_handles_bad_metadata(self):
+        self.assertEqual(bridge._safe_int("12.8"), 12)
+        self.assertEqual(bridge._safe_int("bad", 7), 7)
+
+    def test_safe_text_has_fallback_and_limit(self):
+        self.assertEqual(bridge._safe_text("  "), "")
+        self.assertEqual(bridge._safe_text(None, "fallback"), "fallback")
+        self.assertEqual(len(bridge._safe_text("x" * 3000)), 2048)
+
+    def test_headers_remove_credentials_and_control_chars(self):
+        result = bridge._clean_headers({
+            "User-Agent": "AboAdam",
+            "Cookie": "secret",
+            "Authorization": "secret",
+            "X-Bad": "line\nbreak",
+        })
+        self.assertEqual(result, {"User-Agent": "AboAdam"})
+
+    def test_exact_and_approximate_sizes(self):
+        exact, exact_label = bridge._format_size({"filesize": 1048576})
+        approx, approx_label = bridge._format_size({"filesize_approx": 2097152})
+        self.assertEqual(exact, 1048576)
+        self.assertFalse(exact_label.startswith("~"))
+        self.assertEqual(approx, 2097152)
+        self.assertTrue(approx_label.startswith("~"))
+
+    def test_playlist_entries_require_absolute_media_urls(self):
+        self.assertIsNone(bridge._playlist_entry({"url": "/watch?v=1"}))
+        item = bridge._playlist_entry({"url": "https://example.com/watch", "duration": "bad"})
+        self.assertEqual(item["duration"], 0)
+
+    def test_thumbnail_must_be_http_url(self):
+        item = bridge._playlist_entry({
+            "url": "https://example.com/watch",
+            "thumbnail": "javascript:bad",
+        })
+        self.assertEqual(item["thumbnail"], "")
+
+
+if __name__ == "__main__":
+    unittest.main()

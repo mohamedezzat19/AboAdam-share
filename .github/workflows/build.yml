@@ -64,6 +64,11 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Validate yt-dlp bridge helpers
+        run: |
+          python -m py_compile runtime-python/src/main/python/ytdlp_bridge.py
+          PYTHONPATH=runtime-python/src/main/python python -m unittest discover -s runtime-python/src/test/python -v
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
