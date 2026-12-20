@@ -1972,9 +1972,17 @@ final class SocialMediaDownloadFlow {
         audioDetails.setGravity(Gravity.RIGHT);
         audioDetails.setPadding(0, dp(activity, 7), 0, dp(activity, 5));
         root.addView(audioDetails, centeredParams());
+        android.widget.ScrollView choicesScroll = new android.widget.ScrollView(activity);
+        choicesScroll.setFillViewport(false);
+        choicesScroll.setVerticalScrollBarEnabled(true);
         LinearLayout choices = new LinearLayout(activity);
         choices.setOrientation(LinearLayout.VERTICAL);
-        root.addView(choices, centeredParams());
+        choicesScroll.addView(choices, new android.widget.ScrollView.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams choicesParams = new LinearLayout.LayoutParams(-1,
+                Math.min(dp(activity, 270), Math.max(dp(activity, 112),
+                        activity.getResources().getDisplayMetrics().heightPixels / 3)));
+        choicesParams.topMargin = dp(activity, 4);
+        root.addView(choicesScroll, choicesParams);
         TextView download = new TextView(activity);
         download.setText("تنزيل الصوت المحدد");
         download.setTextColor(Color.WHITE);
@@ -1992,12 +2000,30 @@ final class SocialMediaDownloadFlow {
                 .setNegativeButton("إغلاق", null).create();
         for (int i = 0; i < audioOptions.size(); i++) {
             final int index = i;
-            TextView choice = new TextView(activity);
-            choice.setText("♫   MP3 • " + audioOptions.get(i).quality);
-            choice.setTextColor(Color.rgb(245, 246, 252));
-            choice.setTextSize(14);
-            choice.setPadding(dp(activity, 13), dp(activity, 13), dp(activity, 13), dp(activity, 13));
+            YoutubeDirectExtractor.QualityOption audioOption = audioOptions.get(i);
+            LinearLayout choice = new LinearLayout(activity);
+            choice.setOrientation(LinearLayout.VERTICAL);
+            choice.setGravity(Gravity.CENTER_VERTICAL);
+            choice.setPadding(dp(activity, 13), dp(activity, 11), dp(activity, 13), dp(activity, 11));
             choice.setBackground(pillBackground(Color.rgb(43, 43, 57), dp(activity, 12)));
+            TextView choiceTitle = new TextView(activity);
+            choiceTitle.setText("♫   " + (audioOption.quality == null || audioOption.quality.trim().isEmpty()
+                    ? "مسار صوت متاح" : audioOption.quality.trim()));
+            choiceTitle.setTextColor(Color.rgb(245, 246, 252));
+            choiceTitle.setTextSize(14);
+            choiceTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            choice.addView(choiceTitle, centeredParams());
+            TextView choiceMeta = new TextView(activity);
+            String audioName = audioOption.title == null ? "" : audioOption.title.trim();
+            String audioFormat = audioFormatFromUrl(audioOption.videoUrl);
+            choiceMeta.setText((audioName.isEmpty() ? "صوت من المصدر" : audioName)
+                    + "  •  " + audioFormat + "  •  " + (i + 1) + "/" + audioOptions.size());
+            choiceMeta.setTextColor(Color.rgb(174, 178, 194));
+            choiceMeta.setTextSize(11);
+            choiceMeta.setMaxLines(2);
+            LinearLayout.LayoutParams choiceMetaParams = centeredParams();
+            choiceMetaParams.topMargin = dp(activity, 3);
+            choice.addView(choiceMeta, choiceMetaParams);
             LinearLayout.LayoutParams choiceParams = new LinearLayout.LayoutParams(-1, -2);
             choiceParams.topMargin = dp(activity, 7);
             choices.addView(choice, choiceParams);
@@ -2030,6 +2056,25 @@ final class SocialMediaDownloadFlow {
                     activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 28)),
                     WindowManager.LayoutParams.WRAP_CONTENT);
         }
+    }
+
+    private static String audioFormatFromUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return "صيغة غير محددة";
+        try {
+            String path = Uri.parse(rawUrl).getLastPathSegment();
+            if (path != null) {
+                int dot = path.lastIndexOf('.');
+                if (dot >= 0 && dot < path.length() - 1) {
+                    String extension = path.substring(dot + 1).replaceAll("[^A-Za-z0-9]", "");
+                    if (!extension.isEmpty() && extension.length() <= 8)
+                        return extension.toUpperCase(Locale.ROOT);
+                }
+            }
+        } catch (Exception ignored) { }
+        String lower = rawUrl.toLowerCase(Locale.ROOT);
+        if (lower.contains("mime=audio%2fwebm") || lower.contains("mime=audio/webm")) return "WEBM";
+        if (lower.contains("mime=audio%2fmp4") || lower.contains("mime=audio/mp4")) return "M4A";
+        return "صيغة المصدر";
     }
 
     private static void downloadVideo(Activity activity, String referer, Option option) {
