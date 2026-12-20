@@ -152,32 +152,45 @@ final class ExtractorSettingsDialog {
         LinearLayout panel = new LinearLayout(a);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(a, 18), dp(a, 12), dp(a, 18), dp(a, 8));
-        TextView note = text(a, "اضغط على أي خانة لتغيير المحرك. لا يمكن تكرار المحرك في الخانات الأربع.", 12, MUTED, false);
+        TextView note = text(a, "اضغط مطولًا على المحرك واسحبه إلى مكانه الجديد. يُحفظ الترتيب لهذه المنصة ويُستخدم في المحاولات.", 12, MUTED, false);
         panel.addView(note);
         final TextView[] slots = new TextView[4];
+        final int[] dragging = {-1};
         for (int i = 0; i < 4; i++) {
             final int index = i;
             TextView slot = text(a, "", 14, TEXT, true);
-            slot.setPadding(dp(a, 14), dp(a, 14), dp(a, 14), dp(a, 14));
+            slot.setPadding(dp(a, 14), dp(a, 16), dp(a, 14), dp(a, 16));
             slot.setBackground(shape(CARD, 14, Color.rgb(51, 77, 106)));
+            slot.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams p = params(); p.topMargin = dp(a, 8);
             panel.addView(slot, p);
             slots[i] = slot;
-            slot.setOnClickListener(v -> {
-                boolean[] used = new boolean[4];
-                for (int j = 0; j < order.size(); j++) if (j != index) used[indexOf(order.get(j))] = true;
-                String[] choices = new String[4];
-                for (int k = 0; k < 4; k++) choices[k] = NAMES[k] + (used[k] ? " (مستخدم في خانة أخرى)" : "");
-                new AlertDialog.Builder(a).setTitle("المحرك — الخانة " + (index + 1))
-                        .setItems(choices, (dd, selected) -> {
-                            if (used[selected]) return;
-                            String old = order.get(index);
-                            int existing = order.indexOf(IDS[selected]);
-                            order.set(index, IDS[selected]);
-                            if (existing >= 0 && existing != index) order.set(existing, old);
-                            refreshSlots(slots, order);
-                            prefs.edit().putString(prefKey, join(order)).apply();
-                        }).show();
+            slot.setOnLongClickListener(v -> {
+                dragging[0] = index;
+                android.content.ClipData data = android.content.ClipData.newPlainText("extractor-index", String.valueOf(index));
+                v.startDragAndDrop(data, new View.DragShadowBuilder(v), null, 0);
+                return true;
+            });
+            slot.setOnDragListener((v, event) -> {
+                if (event.getAction() == android.view.DragEvent.ACTION_DROP) {
+                    int from = dragging[0];
+                    if (from >= 0 && from < order.size() && from != index) {
+                        String moved = order.remove(from);
+                        order.add(index, moved);
+                        prefs.edit().putString(prefKey, join(order)).apply();
+                        refreshSlots(slots, order);
+                    }
+                    dragging[0] = -1;
+                    return true;
+                }
+                if (event.getAction() == android.view.DragEvent.ACTION_DRAG_ENDED) {
+                    dragging[0] = -1;
+                    return true;
+                }
+                return event.getAction() == android.view.DragEvent.ACTION_DRAG_STARTED
+                        || event.getAction() == android.view.DragEvent.ACTION_DRAG_ENTERED
+                        || event.getAction() == android.view.DragEvent.ACTION_DRAG_EXITED
+                        || event.getAction() == android.view.DragEvent.ACTION_DRAG_LOCATION;
             });
         }
         refreshSlots(slots, order);
@@ -190,7 +203,9 @@ final class ExtractorSettingsDialog {
     }
 
     private static void refreshSlots(TextView[] slots, List<String> order) {
-        for (int i = 0; i < 4; i++) slots[i].setText("المحرك رقم " + (i + 1) + "     " + NAMES[indexOf(order.get(i))] + "     ⇆");
+        for (int i = 0; i < 4; i++) {
+            slots[i].setText((i + 1) + "   ⋮⋮   " + NAMES[indexOf(order.get(i))]);
+        }
     }
 
     private static void showAgentPicker(Activity a, SharedPreferences prefs) {
