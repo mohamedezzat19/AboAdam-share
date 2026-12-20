@@ -634,9 +634,55 @@ final class SocialMediaDownloadFlow {
             @Override public void onFailed(String hiddenError) {
                 if (activity.isFinishing()) return;
                 DownloadDiagnostics.recordExtraction(activity, pageUrl,
-                        "فشلت الطريقة 1 (المتصفح المخفي): " + hiddenError);
-                // Keep the same progress surface; intermediate failures are diagnostics only.
-                tryInstagramNewPipeFallback(activity, resolvedPageUrl[0], loading);
+                        "فشل WebView Android المخفي: " + hiddenError + "؛ تجربة WebView Windows الآن.");
+                if (activity.isFinishing() || !loading.isShowing()) return;
+                updateExtractionAttempt(loading, 1, 3, "WebView Windows");
+                InstagramBrowserCapture.show(activity, resolvedPageUrl[0], new InstagramBrowserCapture.Callback() {
+                    @Override public void onResolvedUrl(String resolvedUrl) {
+                        if (resolvedUrl != null && !resolvedUrl.trim().isEmpty()) {
+                            resolvedPageUrl[0] = resolvedUrl;
+                            DownloadDiagnostics.setResolvedExtractionUrl(activity, pageUrl, resolvedUrl);
+                        }
+                    }
+                    @Override public void onProgress(int attempt, int total, String label) {
+                        updateExtractionAttempt(loading, 1, 3, "WebView Windows");
+                    }
+                    @Override public void onCaptured(List<String> videoUrls, List<Map<String, String>> headersList) {
+                        if (activity.isFinishing() || videoUrls == null || videoUrls.isEmpty()) return;
+                        WORKER.execute(() -> {
+                            ArrayList<Option> captured = new ArrayList<>();
+                            for (int i = 0; i < videoUrls.size(); i++) {
+                                String videoUrl = videoUrls.get(i);
+                                Map<String, String> headers = headersList != null && i < headersList.size()
+                                        ? headersList.get(i) : null;
+                                if (videoUrl == null || videoUrl.trim().isEmpty()) continue;
+                                List<HlsVariantExtractor.Variant> variants = HlsVariantExtractor.extract(videoUrl, headers);
+                                if (!variants.isEmpty()) {
+                                    for (int v = variants.size() - 1; v >= 0; v--) {
+                                        HlsVariantExtractor.Variant variant = variants.get(v);
+                                        captured.add(new Option(variant.label, variant.url, variant.audioUrl, "Instagram", headers));
+                                    }
+                                } else {
+                                    captured.add(new Option(inferCapturedQuality(videoUrl, i, videoUrls.size()),
+                                            videoUrl, null, "Instagram", headers));
+                                }
+                            }
+                            MAIN.post(() -> {
+                                if (activity.isFinishing() || !loading.isShowing()) return;
+                                if (!captured.isEmpty()) {
+                                    addPendingOptions(resolvedPageUrl[0], captured);
+                                    finishPendingOptions(activity, resolvedPageUrl[0], loading, "Instagram");
+                                } else tryInstagramNewPipeFallback(activity, resolvedPageUrl[0], loading);
+                            });
+                        });
+                    }
+                    @Override public void onFailed(String windowsError) {
+                        if (activity.isFinishing() || !loading.isShowing()) return;
+                        DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                                "فشل WebView Windows المخفي: " + windowsError);
+                        tryInstagramNewPipeFallback(activity, resolvedPageUrl[0], loading);
+                    }
+                }, true);
             }
         });
     }
