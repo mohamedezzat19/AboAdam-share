@@ -1557,7 +1557,10 @@ final class SocialMediaDownloadFlow {
         updateExtractionAttempt(loading, 1, isYoutubeUrl(referer) ? 4 : 3,
                 "الطريقة 1: الصوت الملتقط من جلسة المتصفح");
         final ArrayList<YoutubeDirectExtractor.QualityOption> found = new ArrayList<>();
-        final Map<String, Map<String, String>> capturedHeaders = PENDING_AUDIO_HEADERS.get(referer);
+        // Always keep a writable header map: captured video/audio URLs often require
+        // the exact WebView User-Agent, Referer, Origin and Cookie when downloaded.
+        Map<String, Map<String, String>> capturedHeaders = PENDING_AUDIO_HEADERS.get(referer);
+        if (capturedHeaders == null) capturedHeaders = new LinkedHashMap<>();
         ArrayList<YoutubeDirectExtractor.QualityOption> capturedAudio = PENDING_CAPTURED_AUDIO.get(referer);
         if (capturedAudio != null) found.addAll(capturedAudio);
         final java.util.HashSet<String> seen = new java.util.HashSet<>();
@@ -1567,12 +1570,17 @@ final class SocialMediaDownloadFlow {
             if (option == null || option.audio == null || option.audio.trim().isEmpty()) continue;
             if (seen.add(option.audio)) found.add(new YoutubeDirectExtractor.QualityOption(
                     option.audio, null, option.title, "صوت منفصل من المصدر"));
+            if (option.headers != null)
+                capturedHeaders.put(option.audio, new LinkedHashMap<>(option.headers));
         }
         if (isThreadsPage(referer) && videoOptions != null && !videoOptions.isEmpty()) {
+            // Keep standalone audio first, but always offer a muxed-video fallback.
+            // This handles Threads posts whose captured player exposes no separate audio URL.
             appendMuxedVideoAudioFallback(videoOptions, found, seen, capturedHeaders);
+            PENDING_AUDIO_HEADERS.put(referer, capturedHeaders);
             if (!found.isEmpty()) {
                 DownloadDiagnostics.recordExtraction(activity, referer,
-                        "Threads: لا يوجد مسار صوت منفصل؛ استخدام مسار الفيديو الملتقط لاستخراج الصوت محليًا عبر FFmpeg.");
+                        "Threads: تم تجهيز مسارات الصوت الملتقطة، مع خيار احتياطي لاستخراج الصوت من ملف الفيديو عبر FFmpeg.");
                 finishAudioExtraction(activity, referer, loading, found, capturedHeaders);
                 return;
             }
@@ -1585,7 +1593,7 @@ final class SocialMediaDownloadFlow {
     private static void appendMuxedVideoAudioFallback(List<Option> videoOptions,
             ArrayList<YoutubeDirectExtractor.QualityOption> found, java.util.Set<String> seen,
             Map<String, Map<String, String>> capturedHeaders) {
-        if (videoOptions == null || found == null || !found.isEmpty()) return;
+        if (videoOptions == null || found == null) return;
         for (Option option : videoOptions) {
             if (option == null || option.video == null || option.video.trim().isEmpty()) continue;
             String lower = option.video.toLowerCase(Locale.ROOT);
@@ -1595,7 +1603,7 @@ final class SocialMediaDownloadFlow {
                 capturedHeaders.put(option.video, new LinkedHashMap<>(option.headers));
             found.add(new YoutubeDirectExtractor.QualityOption(option.video, null,
                     option.title == null ? "Threads" : option.title,
-                    "استخراج الصوت من الفيديو الملتقط"));
+                    "احتياطي: استخراج الصوت من الفيديو الملتقط"));
             return;
         }
     }
