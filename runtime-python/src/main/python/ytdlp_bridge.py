@@ -38,6 +38,14 @@ def extract(url):
         video_only = vcodec not in (None, "none") and acodec in (None, "none")
         audio_only = vcodec == "none" and acodec not in (None, "none")
         audio_url = best_audio.get("url", "") if video_only and best_audio else ""
+        headers = dict(item.get("http_headers") or {})
+        if video_only and best_audio:
+            for name, value in (best_audio.get("http_headers") or {}).items():
+                headers.setdefault(name, value)
+        headers = {
+            str(name): str(value) for name, value in headers.items()
+            if str(name).lower() not in ("cookie", "authorization", "proxy-authorization")
+        }
         key = (item.get("format_id"), media_url, audio_url)
         if key in seen:
             continue
@@ -64,6 +72,7 @@ def extract(url):
             "tbr": bitrate,
             "audio_only": audio_only,
             "video_only": video_only,
+            "headers": headers,
         })
         if len(formats) >= MAX_FORMATS:
             break
