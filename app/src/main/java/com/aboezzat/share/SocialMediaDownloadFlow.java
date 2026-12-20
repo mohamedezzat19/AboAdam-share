@@ -497,10 +497,27 @@ final class SocialMediaDownloadFlow {
         final List<String> order;
         final PreviewListener previewListener;
         final List<String> skipped = new ArrayList<>();
+        final OrderedExtraction parallelParent;
+        final int attemptOffset;
+        final int totalEngines;
+        final java.util.concurrent.atomic.AtomicInteger remainingEngines;
+        final List<String> successfulEngines = java.util.Collections.synchronizedList(new ArrayList<>());
         int index = 0;
         String successfulEngine = null;
         OrderedExtraction(Activity a, String url, AlertDialog dialog, PreviewListener listener) {
+            this(a, url, dialog, listener, null, 0, 0, null);
+        }
+        OrderedExtraction(Activity a, String url, AlertDialog dialog, PreviewListener listener,
+                          List<String> selectedOrder, OrderedExtraction parent, int offset,
+                          java.util.concurrent.atomic.AtomicInteger remaining) {
             activity = a; pageUrl = url; loading = dialog; previewListener = listener;
+            parallelParent = parent; attemptOffset = offset;
+            totalEngines = parent == null ? 0 : parent.order.size();
+            remainingEngines = remaining;
+            if (selectedOrder != null) {
+                order = new ArrayList<>(selectedOrder);
+                return;
+            }
             List<String> configured = ExtractorSettingsDialog.enabledOrderForUrl(a, url);
             ArrayList<String> supported = new ArrayList<>();
             for (String id : configured) {
@@ -534,7 +551,49 @@ final class SocialMediaDownloadFlow {
             DownloadDiagnostics.recordExtraction(activity, pageUrl,
                     "تم تجاوز " + skipped + " لأنه لا يدعم رابط المنصة؛ لم يدخل في الترقيم أو عدد المحاولات.");
         }
-        runNextOrderedEngine(state);
+        // Run independent extractors concurrently. WebView is a single shared
+        // capture surface, so run at most one configured WebView engine alongside
+        // the native/network extractors to avoid stacking browser overlays.
+        ArrayList<String> parallelOrder = new ArrayList<>();
+        String webEngine = null;
+        for (String engine : state.order) {
+            if ("web_android".equals(engine) || "web_windows".equals(engine)) {
+                if (webEngine == null) webEngine = engine;
+            } else parallelOrder.add(engine);
+        }
+        if (webEngine != null) parallelOrder.add(webEngine);
+        state.order.clear();
+        state.order.addAll(parallelOrder);
+        if (parallelOrder.isEmpty()) {
+            finishPendingOptions(activity, pageUrl, state.loading, "وسائط", null, previewListener);
+            return;
+        }
+        java.util.concurrent.atomic.AtomicInteger remaining =
+                new java.util.concurrent.atomic.AtomicInteger(parallelOrder.size());
+        for (int i = 0; i < parallelOrder.size(); i++) {
+            String engine = parallelOrder.get(i);
+            OrderedExtraction child = new OrderedExtraction(activity, pageUrl, state.loading,
+                    previewListener, java.util.Collections.singletonList(engine), state, i, remaining);
+            DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                    "تشغيل متوازٍ للمحرك " + (i + 1) + "/" + parallelOrder.size() + ": " + engine);
+            runNextOrderedEngine(child);
+        }
+    }
+
+    private static void completeParallelEngine(OrderedExtraction child) {
+        OrderedExtraction parent = child.parallelParent;
+        if (parent == null || child.remainingEngines == null) return;
+        if (child.successfulEngine != null && !child.successfulEngine.trim().isEmpty())
+            parent.successfulEngines.add(child.successfulEngine);
+        if (child.remainingEngines.decrementAndGet() == 0) {
+            String names;
+            synchronized (parent.successfulEngines) {
+                names = parent.successfulEngines.isEmpty() ? null
+                        : android.text.TextUtils.join("، ", parent.successfulEngines);
+            }
+            finishPendingOptions(parent.activity, parent.pageUrl, parent.loading,
+                    "وسائط", names, parent.previewListener);
+        }
     }
 
     private static void showYtDlpPlaylistPicker(Activity activity, String title,
@@ -687,12 +746,13 @@ final class SocialMediaDownloadFlow {
         Activity activity = state.activity;
         if (activity.isFinishing() || !state.loading.isShowing()) return;
         if (state.index >= state.order.size()) {
-            finishPendingOptions(activity, state.pageUrl, state.loading, "وسائط", state.successfulEngine, state.previewListener);
+            if (state.parallelParent != null) completeParallelEngine(state);
+            else finishPendingOptions(activity, state.pageUrl, state.loading, "وسائط", state.successfulEngine, state.previewListener);
             return;
         }
         String engine = state.order.get(state.index++);
-        int attempt = state.index;
-        updateExtractionAttempt(state.loading, attempt, state.order.size(), engine);
+        int attempt = state.index + state.attemptOffset;
+        updateExtractionAttempt(state.loading, attempt, state.totalEngines > 0 ? state.totalEngines : state.order.size(), engine);
         DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
                 "بدء المحرك " + attempt + "/" + state.order.size() + ": " + engine);
         if ("yt_dlp".equals(engine)) {
@@ -906,7 +966,7 @@ final class SocialMediaDownloadFlow {
                 if (state.activity.isFinishing() || !state.loading.isShowing()) return;
                 if (!matched.isEmpty() && state.successfulEngine == null) state.successfulEngine = engineDisplayName(state.order.get(state.index - 1), state.index);
                 addPendingOptions(state.pageUrl, matched);
-                if (isThreadsPage(state.pageUrl) && !matched.isEmpty()) {
+                if (isThreadsPage(state.pageUrl) && !matched.isEmpty() && state.parallelParent == null) {
                     DownloadDiagnostics.recordExtraction(state.activity, state.pageUrl,
                             "نجح WebView في التقاط وسائط Threads؛ إيقاف بقية المحركات لتجنب التأخير.");
                     finishPendingOptions(state.activity, state.pageUrl, state.loading,
