@@ -10,6 +10,8 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Bridge to the separately signed yt-dlp runtime APK.
@@ -105,9 +107,22 @@ final class YtDlpPackageEngine {
                     label = audioOnly ? (bitrate > 0 ? bitrate + " kbps • صوت" : "صوت")
                             : (height > 0 ? height + "p" : "جودة المصدر");
                 }
+                Map<String, String> headers = new LinkedHashMap<>();
+                JSONObject headerObject = item.optJSONObject("headers");
+                if (headerObject != null) {
+                    java.util.Iterator<String> keys = headerObject.keys();
+                    while (keys.hasNext()) {
+                        String key = keys.next();
+                        String lower = key.toLowerCase(java.util.Locale.ROOT);
+                        if ("cookie".equals(lower) || "authorization".equals(lower)
+                                || "proxy-authorization".equals(lower)) continue;
+                        String value = headerObject.optString(key, "");
+                        if (!value.isEmpty()) headers.put(key, value);
+                    }
+                }
                 formats.add(new ExtractionResult.Format(id, label, mediaUrl, audioUrl, ext,
                         item.optString("mime_type", ""), item.optLong("filesize", -1L),
-                        height, bitrate, audioOnly, videoOnly));
+                        height, bitrate, audioOnly, videoOnly, headers));
             }
         }
         if (formats.isEmpty()) throw new IllegalStateException("لم يُرجع yt-dlp أي صيغة قابلة للتنزيل.");
