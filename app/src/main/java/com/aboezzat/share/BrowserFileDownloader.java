@@ -300,7 +300,8 @@ final class BrowserFileDownloader {
                 long offset = partial.isFile() ? partial.length() : 0L;
                 JSONObject saved = findItem(app, recordId);
                 String validator = saved == null ? "" : saved.optString("etag", "");
-                String modified = saved == null ? "" : saved.optString("last_modified", "");                if (offset > 0 && validator.isEmpty() && modified.isEmpty()) {
+                String modified = saved == null ? "" : saved.optString("last_modified", "");
+                if (offset > 0 && validator.isEmpty() && modified.isEmpty()) {
                     partial.delete();
                     offset = 0L;
                 }
@@ -311,6 +312,8 @@ final class BrowserFileDownloader {
                 Call activeCall = CLIENT.newCall(requestBuilder.build());
                 ACTIVE_CALLS.put(recordId, activeCall);
                 try (Response response = activeCall.execute()) {
+                    String responseEtag = response.header("ETag", "");
+                    String responseModified = response.header("Last-Modified", "");
                     if (response.code() == 416) {
                         partial.delete();
                         throw new java.io.IOException("انتهت صلاحية نقطة الاستكمال؛ أُعيد ضبط الجزء المؤقت، اضغط إعادة المحاولة");
@@ -326,6 +329,18 @@ final class BrowserFileDownloader {
                             saveItem(app, reset);
                         }
                     } else if (response.code() == 206) {
+                        if ((!validator.isEmpty() && !responseEtag.isEmpty() && !validator.equals(responseEtag))
+                                || (validator.isEmpty() && !modified.isEmpty()
+                                && !responseModified.isEmpty() && !modified.equals(responseModified))) {
+                            partial.delete();
+                            JSONObject reset = findItem(app, recordId);
+                            if (reset != null) {
+                                reset.remove("etag");
+                                reset.remove("last_modified");
+                                saveItem(app, reset);
+                            }
+                            throw new java.io.IOException("تغيّر الملف على الخادم؛ أُزيل الجزء القديم لمنع تلف الفيديو، أعد المحاولة من البداية");
+                        }
                         String range = response.header("Content-Range", "");
                         java.util.regex.Matcher matcher = java.util.regex.Pattern
                                 .compile("^bytes\\s+(\\d+)-\\d+/(?:\\d+|\\*)$", java.util.regex.Pattern.CASE_INSENSITIVE)
@@ -342,8 +357,6 @@ final class BrowserFileDownloader {
                             || responseMime.startsWith("text/plain") && body.contentLength() < 1024) {
                         throw new java.io.IOException("الموقع أرسل صفحة ويب بدلاً من ملف الوسائط؛ قد يحتاج تسجيل دخول أو رابطاً صالحاً");
                     }
-                    String responseEtag = response.header("ETag", "");
-                    String responseModified = response.header("Last-Modified", "");
                     JSONObject current = findItem(app, recordId);
                     if (current != null) {
                         if (!responseEtag.isEmpty()) current.put("etag", responseEtag);
