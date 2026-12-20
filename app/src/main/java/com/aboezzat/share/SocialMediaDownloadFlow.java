@@ -1618,9 +1618,10 @@ final class SocialMediaDownloadFlow {
                 return;
             }
         }
+        final Map<String, Map<String, String>> audioHeadersForFallback = capturedHeaders;
         extractAudioWithNewPipe(activity, referer, loading, found, seen,
                 () -> extractAudioWithYoutube(activity, referer, loading, found, seen,
-                        () -> extractAudioWithFastMedia(activity, referer, loading, found, seen, capturedHeaders)));
+                        () -> extractAudioWithFastMedia(activity, referer, loading, found, seen, audioHeadersForFallback)));
     }
 
     private static void appendMuxedVideoAudioFallback(List<Option> videoOptions,
