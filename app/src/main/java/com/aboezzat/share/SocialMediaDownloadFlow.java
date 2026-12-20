@@ -523,6 +523,32 @@ final class SocialMediaDownloadFlow {
         runNextOrderedEngine(state);
     }
 
+    private static void showYtDlpPlaylistPicker(Activity activity, String title,
+            List<YtDlpPackageEngine.PlaylistEntry> entries, boolean limited) {
+        if (activity == null || activity.isFinishing() || entries == null || entries.isEmpty()) return;
+        String[] labels = new String[entries.size()];
+        for (int i = 0; i < entries.size(); i++) {
+            YtDlpPackageEngine.PlaylistEntry entry = entries.get(i);
+            String duration = entry.duration > 0
+                    ? " • " + (entry.duration / 60) + ":" + String.format(Locale.ROOT, "%02d", entry.duration % 60)
+                    : "";
+            labels[i] = (i + 1) + ". " + entry.title + duration;
+        }
+        String heading = (title == null || title.trim().isEmpty() ? "قائمة تشغيل" : title)
+                + "\nاختر فيديو لعرض جوداته وتشغيله أو تنزيله"
+                + (limited ? "\nتم عرض أول 50 عنصرًا فقط لتجنب استهلاك الذاكرة." : "");
+        new AlertDialog.Builder(activity)
+                .setTitle("قائمة التشغيل")
+                .setMessage(heading)
+                .setItems(labels, (dialog, which) -> {
+                    if (which >= 0 && which < entries.size()) {
+                        start(activity, entries.get(which).url);
+                    }
+                })
+                .setNegativeButton("إغلاق", null)
+                .show();
+    }
+
     private static void runNextOrderedEngine(OrderedExtraction state) {
         Activity activity = state.activity;
         if (activity.isFinishing() || !state.loading.isShowing()) return;
@@ -568,6 +594,17 @@ final class SocialMediaDownloadFlow {
                                     "yt-dlp لم يُرجع صيغًا قابلة للاستخدام؛ الانتقال للمحركات الاحتياطية.");
                         }
                         runNextOrderedEngine(state);
+                    });
+                }
+                @Override public void onPlaylist(String title,
+                        List<YtDlpPackageEngine.PlaylistEntry> entries, boolean limited) {
+                    MAIN.post(() -> {
+                        if (state.activity.isFinishing() || !state.loading.isShowing()) return;
+                        state.loading.dismiss();
+                        showYtDlpPlaylistPicker(activity, title, entries, limited);
+                        DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                                "اكتشف yt-dlp قائمة تشغيل بها " + entries.size()
+                                        + " عنصرًا" + (limited ? " (تم تحديد أول 50 عنصرًا)." : "."));
                     });
                 }
                 @Override public void onFailure(String reason) {
