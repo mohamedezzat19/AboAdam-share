@@ -443,12 +443,8 @@ final class SocialMediaDownloadFlow {
         if (counter != null) counter.setText(String.format(Locale.ROOT, "%02d", Math.max(0, attempt)));
         TextView engine = EXTRACTION_ENGINES.get(dialog);
         if (engine != null) {
-            String name = attempt <= 1 ? "WebView Android"
-                    : attempt == 2 ? "WebView Windows"
-                    : attempt == 3 ? "NewPipe" : "FastMediaExtractor";
-            if (label != null && label.toLowerCase(Locale.ROOT).contains("windows")) {
-                name = "WebView Windows";
-            }
+            String name = label == null || label.trim().isEmpty()
+                    ? "محرك الاستخراج " + attempt : label;
             engine.setText(name);
         }
     }
