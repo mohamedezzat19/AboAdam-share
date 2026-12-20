@@ -207,10 +207,23 @@ public final class HomeActivity extends Activity {
         super.onPause();
     }
 
+    @Override public void onBackPressed() {
+        if (downloaderDrawer != null && downloaderDrawer.isShowing()) {
+            downloaderDrawer.dismiss();
+            return;
+        }
+        super.onBackPressed();
+    }
+
     @Override protected void onDestroy() {
         // The foreground work service owns the transfer lifetime; closing this UI
         // must not cancel an active sender or shut down its background worker.
         mediaExecutor.shutdown();
+        if (downloaderDrawer != null) {
+            try { downloaderDrawer.dismiss(); } catch (Exception ignored) { }
+            downloaderDrawer = null;
+        }
+        previewHandler.removeCallbacks(previewTask);
         if (extractedPreviewVideo != null) {
             try { extractedPreviewVideo.stopPlayback(); } catch (Exception ignored) { }
         }
@@ -526,7 +539,9 @@ public final class HomeActivity extends Activity {
             if (downloaderDrawer != null) downloaderDrawer.dismiss();
             switchHomeMode(false);
         }));
-        downloaderDrawer = new android.widget.PopupWindow(panel, dp(292),
+        int drawerWidth = Math.min(dp(320), Math.max(dp(248),
+                getResources().getDisplayMetrics().widthPixels - dp(48)));
+        downloaderDrawer = new android.widget.PopupWindow(panel, drawerWidth,
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT, true);
         downloaderDrawer.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         downloaderDrawer.setOutsideTouchable(true);
@@ -1360,7 +1375,39 @@ public final class HomeActivity extends Activity {
         clear.setFocusable(true);
         clear.setClickable(true);
         clear.setPadding(dp(12), 0, dp(12), 0);
-        row.addView(clear, new LinearLayout.LayoutParams(dp(46), -1));
+        TextView paste = new TextView(this);
+        paste.setText("لصق");
+        paste.setTextColor(CYAN);
+        paste.setTextSize(12);
+        paste.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        paste.setGravity(Gravity.CENTER);
+        paste.setContentDescription("لصق رابط من الحافظة");
+        paste.setFocusable(true);
+        paste.setClickable(true);
+        paste.setPadding(dp(8), 0, dp(8), 0);
+        row.addView(paste, new LinearLayout.LayoutParams(dp(48), -1));
+        paste.setOnClickListener(v -> {
+            try {
+                android.content.ClipboardManager clipboard =
+                        (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                android.content.ClipData clip = clipboard == null ? null : clipboard.getPrimaryClip();
+                if (clip == null || clip.getItemCount() == 0) {
+                    toast("الحافظة لا تحتوي على رابط.");
+                    return;
+                }
+                CharSequence value = clip.getItemAt(0).coerceToText(this);
+                if (value == null || value.toString().trim().isEmpty()) {
+                    toast("الحافظة لا تحتوي على نص.");
+                    return;
+                }
+                editText.setText(value.toString().trim());
+                editText.setSelection(editText.length());
+                editText.requestFocus();
+            } catch (Exception error) {
+                toast("تعذر قراءة الحافظة.");
+            }
+        });
+        row.addView(clear, new LinearLayout.LayoutParams(dp(42), -1));
         clear.setOnClickListener(v -> {
             editText.setText("");
             editText.requestFocus();
@@ -1402,15 +1449,44 @@ public final class HomeActivity extends Activity {
             FrameLayout frame = new FrameLayout(this);
             frame.setBackgroundColor(Color.BLACK);
             frame.addView(player, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+            MediaController previewControls = new MediaController(this);
+            previewControls.setAnchorView(frame);
+            player.setMediaController(previewControls);
             content.addView(frame, params(-1, dp(218), 0, 0, 0, 8));
-            TextView source = text("فتح رابط المصدر", 13, Color.rgb(115, 190, 255), true);
-            source.setGravity(Gravity.CENTER_VERTICAL);
-            source.setPadding(dp(4), dp(8), dp(4), dp(8));
+            LinearLayout sourceActions = new LinearLayout(this);
+            sourceActions.setGravity(Gravity.CENTER_VERTICAL);
+            sourceActions.setOrientation(LinearLayout.HORIZONTAL);
+            TextView source = text("فتح المصدر", 12, Color.rgb(115, 190, 255), true);
+            source.setGravity(Gravity.CENTER);
+            source.setPadding(dp(5), dp(10), dp(5), dp(10));
             source.setOnClickListener(v -> {
                 try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(sourceUrl))); }
                 catch (Exception ignored) { toast("لا يوجد تطبيق مناسب لفتح الرابط."); }
             });
-            content.addView(source, params(-1, -2, 0, 0, 0, 0));
+            sourceActions.addView(source, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView copySource = text("نسخ الرابط", 12, TEXT, true);
+            copySource.setGravity(Gravity.CENTER);
+            copySource.setPadding(dp(5), dp(10), dp(5), dp(10));
+            copySource.setOnClickListener(v -> {
+                android.content.ClipboardManager clipboard =
+                        (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Video source", sourceUrl));
+                    toast("تم نسخ رابط المصدر.");
+                }
+            });
+            sourceActions.addView(copySource, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView shareSource = text("مشاركة", 12, TEXT, true);
+            shareSource.setGravity(Gravity.CENTER);
+            shareSource.setPadding(dp(5), dp(10), dp(5), dp(10));
+            shareSource.setOnClickListener(v -> {
+                Intent share = new Intent(Intent.ACTION_SEND);
+                share.setType("text/plain");
+                share.putExtra(Intent.EXTRA_TEXT, sourceUrl);
+                startActivity(Intent.createChooser(share, "مشاركة رابط المصدر"));
+            });
+            sourceActions.addView(shareSource, new LinearLayout.LayoutParams(0, -2, 1f));
+            content.addView(sourceActions, params(-1, -2, 0, 0, 0, 0));
             AlertDialog dialog = new AlertDialog.Builder(this)
                     .setView(content).setNegativeButton("إغلاق", null).create();
             dialog.setOnDismissListener(d -> {
@@ -1421,7 +1497,10 @@ public final class HomeActivity extends Activity {
                     if (headers != null && !headers.isEmpty())
                         player.setVideoURI(Uri.parse(mediaUrl), headers);
                     else player.setVideoURI(Uri.parse(mediaUrl));
-                    player.setOnPreparedListener(mp -> player.start());
+                    player.setOnPreparedListener(mp -> {
+                        player.start();
+                        previewControls.show(0);
+                    });
                     player.setOnErrorListener((mp, what, extra) -> {
                         toast("تعذرت معاينة هذا الفيديو بالمشغل الداخلي.");
                         dialog.dismiss();

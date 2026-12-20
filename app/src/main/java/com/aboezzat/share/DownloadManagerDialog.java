@@ -98,6 +98,7 @@ final class DownloadManagerDialog {
         }
         DownloadManagerDialog queued = new DownloadManagerDialog(activity, "all", "");
         queued.statusFilter = "queued";
+        queued.buildStatusFilters();
         queued.open();
     }
 
@@ -369,14 +370,24 @@ final class DownloadManagerDialog {
             else if ("month".equals(dateFilter) && created < now - 30L * 24L * 60L * 60L * 1000L) continue;
             String title = item.optString("title", item.optString("file", "ملف بدون اسم"));
             String file = item.optString("file", "");
-            if (!query.isEmpty() && !(title + " " + file + " " + type).toLowerCase(Locale.ROOT).contains(query)) continue;
+            String searchable = title + " " + file + " " + type + " "
+                    + item.optString("error", "") + " " + item.optString("stage", "");
+            if (!query.isEmpty() && !searchable.toLowerCase(Locale.ROOT).contains(query)) continue;
             shown++;
             addCard(item, type);
         }
-        summary.setText(shown + " تنزيل ظاهر من " + all.size() + " إجمالي");
+        summary.setText(shown + ("queued".equals(statusFilter)
+                ? " عنصر في قائمة الانتظار من " : " تنزيل ظاهر من ") + all.size() + " إجمالي");
         if (shown == 0) {
-            TextView empty = text(all.isEmpty() ? "لا توجد تنزيلات حتى الآن\nابدأ تنزيل ملف من المتصفح وسيظهر هنا." :
-                    "لا توجد نتائج مطابقة للبحث أو القسم المحدد.", 14, MUTED, false);
+            String emptyMessage;
+            if ("queued".equals(statusFilter)) {
+                emptyMessage = "قائمة الانتظار فارغة حاليًا. التنزيلات الجديدة ستظهر هنا قبل بدء التنفيذ.";
+            } else if (all.isEmpty()) {
+                emptyMessage = "لا توجد تنزيلات حتى الآن\nابدأ تنزيل ملف وسيظهر هنا.";
+            } else {
+                emptyMessage = "لا توجد نتائج مطابقة للبحث أو القسم المحدد.";
+            }
+            TextView empty = text(emptyMessage, 14, MUTED, false);
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(dp(16), dp(42), dp(16), dp(42));
             rows.addView(empty, params(-1, -2));
