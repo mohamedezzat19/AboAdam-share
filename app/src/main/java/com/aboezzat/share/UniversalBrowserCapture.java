@@ -261,6 +261,10 @@ final class UniversalBrowserCapture {
             try {
                 webView.stopLoading();
                 webView.loadUrl("about:blank");
+                Object closeControl = webView.getTag();
+                if (closeControl instanceof android.view.View && ((android.view.View) closeControl).getParent() == parent)
+                    parent.removeView((android.view.View) closeControl);
+                webView.setTag(null);
                 if (webView.getParent() == parent) parent.removeView(webView);
                 webView.destroy();
             } catch (Exception ignored) { }
