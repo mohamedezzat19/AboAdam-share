@@ -544,7 +544,7 @@ final class SocialMediaDownloadFlow {
                 .setMultiChoiceItems(labels, selected, (dialog, which, checked) -> {
                     if (which >= 0 && which < selected.length) selected[which] = checked;
                 })
-                .setPositiveButton("تنزيل المحدد", null)
+                .setPositiveButton("استخراج المحدد", null)
                 .setNeutralButton("تحديد الكل", null)
                 .setNegativeButton("إغلاق", null)
                 .create();
@@ -565,7 +565,7 @@ final class SocialMediaDownloadFlow {
                     Toast.makeText(activity, "حدد فيديو واحدًا على الأقل", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                Toast.makeText(activity, "تمت إضافة " + count + " فيديوهات إلى التنزيلات", Toast.LENGTH_LONG).show();
+                Toast.makeText(activity, "بدأ استخراج " + count + " فيديوهات محددة", Toast.LENGTH_LONG).show();
                 picker.dismiss();
             });
             all.setOnClickListener(v -> {
