@@ -63,9 +63,9 @@ chaquopy {
             // it includes Mutagen (GPL-2.0-or-later), which this app does not need.
             install("yt-dlp==2026.12.12")
             install("yt-dlp-ejs==0.9.0")
-            install("certifi")
-            install("brotli")
-            install("pycryptodomex")
+            install("certifi==2026.11.20")
+            install("brotli==1.0.7")
+            install("pycryptodomex==3.21.0")
         }
     }
 }
