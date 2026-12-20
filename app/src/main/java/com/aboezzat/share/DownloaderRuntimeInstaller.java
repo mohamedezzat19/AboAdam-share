@@ -118,12 +118,14 @@ final class DownloaderRuntimeInstaller {
                         if (cancelled.get()) throw new InterruptedException("cancelled");
                         out.write(buffer, 0, count);
                         done += count;
-                        final int percent = total > 0 ? (int)Math.min(100, done * 100 / total) : 0;
+                        final long currentBytes = done;
+                        final long totalBytes = total;
+                        final int percent = totalBytes > 0 ? (int)Math.min(100, currentBytes * 100 / totalBytes) : 0;
                         activity.runOnUiThread(() -> {
                             if (!activity.isFinishing() && progress.isShowing()) {
                                 progress.setProgress(percent);
-                                progress.setMessage("تم تنزيل " + formatBytes(done) + (total > 0
-                                        ? " من " + formatBytes(total) : ""));
+                                progress.setMessage("تم تنزيل " + formatBytes(currentBytes) + (totalBytes > 0
+                                        ? " من " + formatBytes(totalBytes) : ""));
                             }
                         });
                     }
