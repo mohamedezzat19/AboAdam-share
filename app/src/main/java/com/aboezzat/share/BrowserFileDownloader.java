@@ -351,9 +351,12 @@ final class BrowserFileDownloader {
                 com.arthenica.ffmpegkit.FFmpegSession session = FFmpegKit.execute(command);
                 if (!ReturnCode.isSuccess(session.getReturnCode()) || !output.isFile() || output.length() <= 0) {
                     String details = session.getFailStackTrace();
-                    throw new java.io.IOException("تعذر دمج فيديو HLS/DASH: "
-                            + (details == null || details.trim().isEmpty()
-                            ? String.valueOf(session.getReturnCode()) : details));
+                    String logs = session.getAllLogsAsString();
+                    if (details == null || details.trim().isEmpty()) details = logs;
+                    if (details == null || details.trim().isEmpty()) details = String.valueOf(session.getReturnCode());
+                    if (details.length() > 5000) details = details.substring(details.length() - 5000);
+                    throw new java.io.IOException("تعذر دمج فيديو HLS/DASH (FFmpeg "
+                            + session.getReturnCode() + "): " + details);
                 }
                 // FFmpeg can exit successfully after receiving only a playlist fragment.
                 // Never publish an invalid or trackless MP4 as a completed download.
