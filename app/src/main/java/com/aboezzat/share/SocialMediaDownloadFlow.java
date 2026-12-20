@@ -482,6 +482,9 @@ final class SocialMediaDownloadFlow {
                     supported.add(id);
                 }
             }
+            // Prefer the universal yt-dlp backend when its signed runtime package is installed.
+            // Existing extractors remain the automatic fallback for devices without that package.
+            supported.add(0, "yt_dlp");
             order = supported;
         }
     }
@@ -510,6 +513,54 @@ final class SocialMediaDownloadFlow {
         updateExtractionAttempt(state.loading, attempt, state.order.size(), engine);
         DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
                 "بدء المحرك " + attempt + "/" + state.order.size() + ": " + engine);
+        if ("yt_dlp".equals(engine)) {
+            if (!YtDlpPackageEngine.isInstalled(activity)) {
+                DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                        "تم تجاوز yt-dlp: حزمة التشغيل المنفصلة غير مثبتة؛ الانتقال للمحركات الاحتياطية.");
+                MAIN.post(() -> runNextOrderedEngine(state));
+                return;
+            }
+            WORKER.execute(() -> YtDlpPackageEngine.extract(activity, state.pageUrl,
+                    new YtDlpPackageEngine.Callback() {
+                @Override public void onProgress(String stage) {
+                    DownloadDiagnostics.recordExtraction(activity, state.pageUrl, "yt-dlp: " + stage);
+                }
+                @Override public void onSuccess(ExtractionResult result) {
+                    ArrayList<Option> options = new ArrayList<>();
+                    for (ExtractionResult.Format format : result.formats) {
+                        if (format == null) continue;
+                        String media = format.url;
+                        String audio = format.audioUrl;
+                        if (media.isEmpty() && !audio.isEmpty()) {
+                            options.add(new Option("MP3 / صوت • " + format.label, audio, null, result.title));
+                        } else if (!media.isEmpty()) {
+                            options.add(new Option(format.label, media, audio.isEmpty() ? null : audio, result.title));
+                        }
+                    }
+                    MAIN.post(() -> {
+                        if (state.activity.isFinishing() || !state.loading.isShowing()) return;
+                        if (!options.isEmpty()) {
+                            state.successfulEngine = "yt-dlp";
+                            DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                                    "نجح yt-dlp وأعاد " + options.size() + " صيغة قابلة للاختيار.");
+                            addPendingOptions(state.pageUrl, options);
+                        } else {
+                            DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                                    "yt-dlp لم يُرجع صيغًا قابلة للاستخدام؛ الانتقال للمحركات الاحتياطية.");
+                        }
+                        runNextOrderedEngine(state);
+                    });
+                }
+                @Override public void onFailure(String reason) {
+                    MAIN.post(() -> {
+                        DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                                "فشل yt-dlp: " + reason);
+                        runNextOrderedEngine(state);
+                    });
+                }
+            }));
+            return;
+        }
         if ("web_android".equals(engine) || "web_windows".equals(engine)) {
             // The global User-Agent preference applies equally to both WebView engines.
             // "Windows" selects the engine label/order only; it must not silently override the user's choice.
