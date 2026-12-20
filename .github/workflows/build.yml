@@ -1,8 +1,8 @@
 name: Build AboAdam Share APK
 
 concurrency:
-  group: abo-adam-share-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}-{2}', github.event_name, github.ref, github.sha) }}
-  cancel-in-progress: false
+  group: abo-adam-share-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}', github.event_name, github.ref) }}
+  cancel-in-progress: true
 
 on:
   workflow_dispatch:
