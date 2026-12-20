@@ -1297,6 +1297,7 @@ public final class HomeActivity extends Activity {
             if (keyboard != null) keyboard.hideSoftInputFromWindow(editText.getWindowToken(), 0);
         } catch (Exception ignored) { }
         if (SocialMediaDownloadFlow.isSupportedPage(value)) {
+            previewRequestedUrl = value;
             SocialMediaDownloadFlow.start(this, value, (title, mediaUrl, headers) ->
                     main.post(() -> showExtractedPreview(value, title, mediaUrl, headers)));
         } else BrowserFileDownloader.start(this, value, "video", "video/mp4", value);
