@@ -58,7 +58,8 @@ final class TikTokBrowserCapture {
         final Object lock = new Object();
         final AtomicBoolean validating = new AtomicBoolean(false);
         final AtomicBoolean finished = new AtomicBoolean(false);
-        final String fallbackAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+        final String fallbackAgent = ExtractorPreferences.userAgent(activity);
+        final boolean visibleBrowser = ExtractorPreferences.isBrowserVisible(activity);
         final WebView webView = new WebView(activity);
         final android.view.ViewGroup decor = (android.view.ViewGroup) activity.getWindow().getDecorView();
 
@@ -67,24 +68,25 @@ final class TikTokBrowserCapture {
         settings.setDomStorageEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setLoadsImagesAutomatically(true);
-        settings.setUserAgentString(fallbackAgent);
+        ExtractorPreferences.configure(activity, webView);
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(webView, true);
 
         // Keep a full browser viewport for TikTok's responsive player, but make
         // the WebView completely transparent and non-interactive to the user.
-        webView.setAlpha(0f);
-        webView.setClickable(false);
-        webView.setFocusable(false);
-        webView.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        webView.setAlpha(visibleBrowser ? 1f : 0f);
+        webView.setClickable(visibleBrowser);
+        webView.setFocusable(visibleBrowser);
+        webView.setImportantForAccessibility(visibleBrowser ? android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO : android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        ExtractorPreferences.attachClose(activity, decor, webView);
         decor.addView(webView, new android.view.ViewGroup.LayoutParams(-1, -1));
 
         final Runnable[] poll = new Runnable[1];
         final Runnable timeout = () -> {
             if (finished.compareAndSet(false, true)) {
                 MAIN.removeCallbacks(poll[0]);
-                cleanupHiddenWebView(decor, webView);
+                if (!visibleBrowser) cleanupHiddenWebView(decor, webView);
                 DownloadDiagnostics.recordExtraction(activity, pageUrl,
                         "فشلت المحاولة الأولى: الالتقاط المخفي لم يعثر على مسار فيديو صالح خلال المهلة.");
                 callback.onFailed("انتهت مهلة الالتقاط المخفي دون العثور على مسار فيديو صالح من جلسة TikTok");
@@ -156,7 +158,7 @@ final class TikTokBrowserCapture {
                                     capturedHeaders.add(new LinkedHashMap<>(entry.getValue()));
                                 }
                             }
-                            cleanupHiddenWebView(decor, webView);
+                            if (!visibleBrowser) cleanupHiddenWebView(decor, webView);
                             callback.onCaptured(urls, capturedHeaders);
                         }, 4500L);
                     }
