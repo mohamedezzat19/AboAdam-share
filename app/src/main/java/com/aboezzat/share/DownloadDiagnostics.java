@@ -88,6 +88,7 @@ final class DownloadDiagnostics {
             report.put("total_bytes", item == null ? -1 : item.optLong("total", -1));
             report.put("network", network(context));
             report.put("diagnosis", diagnose(reason));
+            report.put("suggested_solution", suggestSolution(reason));
             if ("page-extraction".equals(report.optString("operation", ""))) {
                 android.content.SharedPreferences extractionPrefs =
                         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -253,12 +254,37 @@ final class DownloadDiagnostics {
         return "السبب يحتاج مراجعة تفاصيل الخطأ ومرحلة التنفيذ؛ التقرير يحتوي بيانات المحاولة لتحديد الإصلاح.";
     }
 
+    private static String suggestSolution(String reason) {
+        String value = reason == null ? "" : reason.toLowerCase(Locale.ROOT);
+        if (value.contains("http 401") || value.contains("http 403"))
+            return "تأكد أن الفيديو متاح للمشاهدة من نفس الحساب أو كرابط عام، ثم أعد مشاركة رابط الصفحة الأصلي لتحديث الجلسة والرابط المؤقت.";
+        if (value.contains("http 404"))
+            return "انسخ رابط المنشور من جديد؛ غالبًا الرابط المباشر انتهت صلاحيته أو تغيّر معرّف الوسائط.";
+        if (value.contains("http 429"))
+            return "أوقف المحاولات المتكررة مؤقتًا وانتظر قليلًا، ثم أعد المحاولة بمحرك آخر.";
+        if (value.contains("timeout") || value.contains("انتهت مهلة"))
+            return "تحقق من استقرار الإنترنت، ثم أعد المحاولة. إذا تكرر الفشل جرّب محركًا آخر أو رابطًا أقصر للمنشور.";
+        if (value.contains("https or dtls protocol not found") || value.contains("protocol not found") || value.contains("tls") && value.contains("ffmpeg"))
+            return "يلزم استبدال مكتبة FFmpeg ببناء يدعم HTTPS/TLS عبر GnuTLS أو OpenSSL؛ لا يمكن إصلاح هذا من إعدادات الهاتف.";
+        if (value.contains("newpipe"))
+            return "جرّب WebView Android ثم WebView Windows أو FastMediaExtractor؛ وإذا استمر الفشل يلزم تحديث دعم المنصة داخل NewPipe.";
+        if (value.contains("webview"))
+            return "افتح صفحة المنشور في المتصفح وتأكد أنها تعرض الفيديو؛ ثم جرّب User-Agent الآخر وتأكد من صلاحية جلسة الدخول إن كان المحتوى خاصًا.";
+        if (value.contains("fastmedia") || value.contains("fast media"))
+            return "قد تكون المنصة غيّرت بنية الصفحة أو واجهة استخراجها؛ أعد المحاولة بمحرك WebView، ثم حدّث محلل المنصة عند تكرار الخطأ.";
+        if (value.contains("ليس ملف") || value.contains("غير صالح") || value.contains("playable"))
+            return "تم رفض الرابط لأنه لم يجتز فحص الوسائط؛ أعد التقاط الرابط من صفحة الفيديو وتحقق من نوع الاستجابة ورؤوس Referer/Cookie.";
+        if (value.contains("فشل") || value.contains("error") || value.contains("exception"))
+            return "استخدم المحرك التالي في الترتيب، واحتفظ بهذا التقرير؛ تفاصيل الخطأ واسم المحرك والرابط تساعد في إصلاح المحلل المسؤول.";
+        return "أعد المحاولة بمحرك آخر. إذا تكرر الفشل، أرسل التقرير كاملًا لتحديد سبب المحرك وإصلاحه.";
+    }
+
     private static String format(JSONObject r) {
         String[] keys = {"time","report_id","app","package","version",
                 "installed_version_name","installed_version_code",
                 "first_install_time","last_update_time","device","android","phase","reason","diagnosis",
                 "title","type","operation","source_url","media_url","referer","file","received_bytes",
-                "total_bytes","network","attempts_count","attempts_detail","thread","app_data_dir","locale","timezone","version_lookup_error"};
+                "total_bytes","network","diagnosis","suggested_solution","attempts_count","attempts_detail","thread","app_data_dir","locale","timezone","version_lookup_error"};
         StringBuilder out = new StringBuilder("AboAdam Share • Download Diagnostic\n");
         for (String key : keys) out.append(key).append(": ").append(r.optString(key, "")).append('\n');
         return out.toString();
