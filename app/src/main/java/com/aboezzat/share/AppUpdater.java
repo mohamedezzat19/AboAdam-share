@@ -37,7 +37,7 @@ import java.util.concurrent.Executors;
 public final class AppUpdater {
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final String RELEASES_API = "https://api.github.com/repos/mohamedezzat19/AboAdam-share/releases/latest";
+    private static final String RELEASES_API = "https://api.github.com/repos/mohamedezzat19/AboAdam-share/releases?per_page=100";
     private final Activity activity;
     private AlertDialog progressDialog;
     private ProgressBar downloadProgress;
@@ -52,14 +52,46 @@ public final class AppUpdater {
                 c.setConnectTimeout(10000); c.setReadTimeout(15000);
                 c.setRequestProperty("Accept", "application/vnd.github+json");
                 c.setRequestProperty("User-Agent", "AboAdam-Share-Updater");
-                JSONObject release;
+                JSONArray releases;
                 try (InputStream in = c.getInputStream(); java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
                     byte[] b = new byte[4096]; int n;
                     while ((n = in.read(b)) != -1) out.write(b, 0, n);
-                    release = new JSONObject(out.toString("UTF-8"));
+                    releases = new JSONArray(out.toString("UTF-8"));
                 } finally { c.disconnect(); }
-                java.util.regex.Matcher m = java.util.regex.Pattern.compile("versionCode\\s*:\\s*(\\d+)").matcher(release.optString("body", ""));
-                long latest = m.find() ? Long.parseLong(m.group(1)) : 0;
+
+                // GitHub's /releases/latest can point to an older build when
+                // concurrent Actions jobs publish releases out of order.
+                // Select the highest numeric versionCode among published releases.
+                JSONObject release = null;
+                long latest = 0;
+                for (int i = 0; i < releases.length(); i++) {
+                    JSONObject candidate = releases.optJSONObject(i);
+                    if (candidate == null || candidate.optBoolean("draft", true)
+                            || candidate.optBoolean("prerelease", true)) continue;
+                    long candidateVersion = releaseVersion(candidate);
+                    if (candidateVersion <= latest) continue;
+                    JSONArray candidateAssets = candidate.optJSONArray("assets");
+                    boolean hasApk = false;
+                    if (candidateAssets != null) {
+                        for (int j = 0; j < candidateAssets.length(); j++) {
+                            JSONObject asset = candidateAssets.optJSONObject(j);
+                            if (asset != null && "app-release.apk".equals(asset.optString("name"))
+                                    && asset.optString("browser_download_url", "").startsWith("https://")) {
+                                hasApk = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (hasApk) {
+                        latest = candidateVersion;
+                        release = candidate;
+                    }
+                }
+                if (release == null || latest <= 0) {
+                    if (showResult) MAIN.post(() -> Toast.makeText(activity,
+                            "لم يتم العثور على إصدار رسمي صالح للتحديث على GitHub.", Toast.LENGTH_LONG).show());
+                    return;
+                }
                 long installed = installedVersionCode();
                 String apkUrl = null;
                 long assetSize = 0;
@@ -91,6 +123,24 @@ public final class AppUpdater {
                 if (showResult) MAIN.post(() -> Toast.makeText(activity, "تعذر التحقق من التحديث. تحقق من الإنترنت وحاول مرة أخرى.", Toast.LENGTH_LONG).show());
             }
         });
+    }
+
+    private long releaseVersion(JSONObject release) {
+        String body = release.optString("body", "");
+        java.util.regex.Matcher bodyMatch = java.util.regex.Pattern
+                .compile("versionCode\\s*:\\s*(\\d+)").matcher(body);
+        if (bodyMatch.find()) {
+            try { return Long.parseLong(bodyMatch.group(1)); }
+            catch (NumberFormatException ignored) { }
+        }
+        java.util.regex.Matcher tagMatch = java.util.regex.Pattern
+                .compile("(?:build-|v)(\\d+)$")
+                .matcher(release.optString("tag_name", ""));
+        if (tagMatch.find()) {
+            try { return Long.parseLong(tagMatch.group(1)); }
+            catch (NumberFormatException ignored) { }
+        }
+        return 0;
     }
 
     private String partialDownloadMessage(long version) {
