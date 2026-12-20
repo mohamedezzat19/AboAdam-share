@@ -797,6 +797,14 @@ final class SocialMediaDownloadFlow {
                                 captured.add(new YoutubeDirectExtractor.QualityOption(
                                         audio, null, result.title, "yt-dlp • " + format.label));
                             }
+                            if (format.headers != null && !format.headers.isEmpty()) {
+                                Map<String, Map<String, String>> audioHeaderMap =
+                                        PENDING_AUDIO_HEADERS.computeIfAbsent(state.pageUrl,
+                                                key -> new LinkedHashMap<>());
+                                synchronized (audioHeaderMap) {
+                                    audioHeaderMap.put(audio, new LinkedHashMap<>(format.headers));
+                                }
+                            }
                         } else if (!media.isEmpty()) {
                             options.add(new Option(format.label, media,
                                     audio.isEmpty() ? null : audio, result.title, format.headers));
