@@ -189,7 +189,7 @@ final class UniversalBrowserCapture {
                             }
                             if (!visibleBrowser) cleanupHiddenWebView(decor, webView);
                             callback.onCaptured(urls, capturedHeaders, audioUrls, audioHeaders);
-                        }, 4500L);
+                        }, 2200L);
                     }
                 });
             }, "AboAdam-Universal-Hidden-Capture").start();
@@ -252,7 +252,7 @@ final class UniversalBrowserCapture {
             }
         });
 
-        MAIN.postDelayed(timeout, 30000L);
+        MAIN.postDelayed(timeout, 20000L);
         webView.loadUrl(pageUrl);
     }
 
