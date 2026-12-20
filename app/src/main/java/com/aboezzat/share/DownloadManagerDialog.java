@@ -63,7 +63,9 @@ final class DownloadManagerDialog {
     private final ScrollView scroll;
     private final LinearLayout filters;
     private final LinearLayout statusFilters;
+    private LinearLayout dateFilters;
     private String statusFilter = "all";
+    private String dateFilter = "all";
     private boolean newestFirst = true;
     private final String[] categories = {"all", "video", "audio", "image", "file"};
     private final String[] categoryLabels = {"الكل", "فيديو", "صوت", "صور", "ملفات"};
@@ -157,6 +159,16 @@ final class DownloadManagerDialog {
         statusParams.topMargin = dp(2);
         root.addView(statusScroll, statusParams);
         buildStatusFilters();
+
+        android.widget.HorizontalScrollView dateScroll = new android.widget.HorizontalScrollView(activity);
+        dateScroll.setHorizontalScrollBarEnabled(false);
+        dateFilters = new LinearLayout(activity);
+        dateFilters.setOrientation(LinearLayout.HORIZONTAL);
+        dateScroll.addView(dateFilters);
+        LinearLayout.LayoutParams dateParams = params(-1, dp(40));
+        dateParams.topMargin = dp(1);
+        root.addView(dateScroll, dateParams);
+        buildDateFilters();
 
         summary = text("", 12, MUTED, false);
         LinearLayout.LayoutParams summaryParams = params(-1, -2);
@@ -277,6 +289,33 @@ final class DownloadManagerDialog {
         });
     }
 
+    private void buildDateFilters() {
+        dateFilters.removeAllViews();
+        String[] values = {"all", "today", "week", "month"};
+        String[] labels = {"كل التواريخ", "اليوم", "آخر 7 أيام", "آخر 30 يوم"};
+        for (int i = 0; i < values.length; i++) {
+            final String value = values[i];
+            Button b = new Button(activity);
+            b.setText(labels[i]);
+            b.setAllCaps(false);
+            b.setTextSize(11);
+            b.setMinHeight(0);
+            b.setMinimumHeight(0);
+            b.setPadding(dp(12), 0, dp(12), 0);
+            b.setTextColor(Color.WHITE);
+            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                    value.equals(dateFilter) ? Color.rgb(92, 105, 166) : Color.rgb(39, 51, 70)));
+            LinearLayout.LayoutParams p = params(-2, dp(32));
+            p.setMargins(dp(2), dp(2), dp(5), dp(2));
+            dateFilters.addView(b, p);
+            b.setOnClickListener(v -> {
+                dateFilter = value;
+                buildDateFilters();
+                render();
+            });
+        }
+    }
+
     private void render() {
         if (activity.isFinishing()) return;
         int oldY = scroll.getScrollY();
@@ -307,6 +346,17 @@ final class DownloadManagerDialog {
             if (!"all".equals(category) && !category.equals(type)) continue;
             String itemStatus = item.optString("status", "failed");
             if (!"all".equals(statusFilter) && !statusFilter.equals(itemStatus)) continue;
+            long created = item.optLong("created", item.optLong("id", 0));
+            long now = System.currentTimeMillis();
+            if ("today".equals(dateFilter)) {
+                java.util.Calendar midnight = java.util.Calendar.getInstance();
+                midnight.set(java.util.Calendar.HOUR_OF_DAY, 0);
+                midnight.set(java.util.Calendar.MINUTE, 0);
+                midnight.set(java.util.Calendar.SECOND, 0);
+                midnight.set(java.util.Calendar.MILLISECOND, 0);
+                if (created < midnight.getTimeInMillis()) continue;
+            } else if ("week".equals(dateFilter) && created < now - 7L * 24L * 60L * 60L * 1000L) continue;
+            else if ("month".equals(dateFilter) && created < now - 30L * 24L * 60L * 60L * 1000L) continue;
             String title = item.optString("title", item.optString("file", "ملف بدون اسم"));
             String file = item.optString("file", "");
             if (!query.isEmpty() && !(title + " " + file + " " + type).toLowerCase(Locale.ROOT).contains(query)) continue;
