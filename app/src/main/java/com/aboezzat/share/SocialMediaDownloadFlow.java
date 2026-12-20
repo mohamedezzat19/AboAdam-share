@@ -53,6 +53,7 @@ final class SocialMediaDownloadFlow {
     private static final class Option {
         final String label, video, audio, title;
         final Map<String, String> headers;
+        String sourceEngine;
         Option(String label, String video, String audio, String title) {
             this(label, video, audio, title, null);
         }
@@ -406,13 +407,20 @@ final class SocialMediaDownloadFlow {
     }
 
     private static void addPendingOptions(String pageUrl, List<Option> options) {
+        addPendingOptions(pageUrl, options, null);
+    }
+
+    private static void addPendingOptions(String pageUrl, List<Option> options, String sourceEngine) {
         if (pageUrl == null || options == null || options.isEmpty()) return;
         ArrayList<Option> bucket = PENDING_OPTIONS.computeIfAbsent(pageUrl,
                 key -> new ArrayList<>());
         synchronized (bucket) {
             for (Option option : options) {
-                if (option != null && option.video != null && !option.video.trim().isEmpty())
+                if (option != null && option.video != null && !option.video.trim().isEmpty()) {
+                    if (sourceEngine != null && !sourceEngine.trim().isEmpty())
+                        option.sourceEngine = sourceEngine;
                     bucket.add(option);
+                }
             }
         }
     }
@@ -782,7 +790,7 @@ final class SocialMediaDownloadFlow {
                             state.successfulEngine = "yt-dlp";
                             DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
                                     "نجح yt-dlp وأعاد " + options.size() + " صيغة قابلة للاختيار.");
-                            addPendingOptions(state.pageUrl, options);
+                            addPendingOptions(state.pageUrl, options, engineDisplayName(state.order.get(state.index - 1), state.index));
                         } else {
                             DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
                                     "yt-dlp لم يُرجع صيغًا قابلة للاستخدام؛ الانتقال للمحركات الاحتياطية.");
@@ -836,7 +844,7 @@ final class SocialMediaDownloadFlow {
                             if (state.successfulEngine == null) state.successfulEngine = "YouTube QuickJS";
                             DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
                                     "نجح YouTube QuickJS وأعاد " + options.size() + " صيغة.");
-                            addPendingOptions(state.pageUrl, options);
+                            addPendingOptions(state.pageUrl, options, engineDisplayName(state.order.get(state.index - 1), state.index));
                         } else {
                             DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
                                     "YouTube QuickJS لم يُرجع صيغًا قابلة للاستخدام.");
@@ -896,7 +904,7 @@ final class SocialMediaDownloadFlow {
                         if (!options.isEmpty() && state.successfulEngine == null) state.successfulEngine = engineDisplayName(engine, attempt);
                         if (options.isEmpty()) DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
                                 "فشل NewPipe: انتهى الاستخراج دون إرجاع أي جودة فيديو صالحة.");
-                        addPendingOptions(state.pageUrl, options);
+                        addPendingOptions(state.pageUrl, options, engineDisplayName(state.order.get(state.index - 1), state.index));
                     }
                     MAIN.post(() -> runNextOrderedEngine(state));
                 }
@@ -965,7 +973,7 @@ final class SocialMediaDownloadFlow {
             MAIN.post(() -> {
                 if (state.activity.isFinishing() || !state.loading.isShowing()) return;
                 if (!matched.isEmpty() && state.successfulEngine == null) state.successfulEngine = engineDisplayName(state.order.get(state.index - 1), state.index);
-                addPendingOptions(state.pageUrl, matched);
+                addPendingOptions(state.pageUrl, matched, engineDisplayName(state.order.get(state.index - 1), state.index));
                 if (isThreadsPage(state.pageUrl) && !matched.isEmpty() && state.parallelParent == null) {
                     DownloadDiagnostics.recordExtraction(state.activity, state.pageUrl,
                             "نجح WebView في التقاط وسائط Threads؛ إيقاف بقية المحركات لتجنب التأخير.");
@@ -1538,8 +1546,30 @@ final class SocialMediaDownloadFlow {
             }
         }
 
+        // Keep each extractor's formats together, as in the reference downloader UI.
+        options.sort((left, right) -> {
+            String a = left.sourceEngine == null ? "مصادر أخرى" : left.sourceEngine;
+            String b = right.sourceEngine == null ? "مصادر أخرى" : right.sourceEngine;
+            return a.compareToIgnoreCase(b);
+        });
         final AlertDialog[] chooserHolder = new AlertDialog[1];
+        String lastEngineGroup = null;
         for (int i = 0; i < options.size(); i++) {
+            Option groupedOption = options.get(i);
+            String groupName = groupedOption.sourceEngine == null
+                    ? "مصادر أخرى" : groupedOption.sourceEngine;
+            if (!groupName.equals(lastEngineGroup)) {
+                TextView groupTitle = new TextView(activity);
+                groupTitle.setText(groupName);
+                groupTitle.setTextColor(ink);
+                groupTitle.setTextSize(13);
+                groupTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+                groupTitle.setGravity(Gravity.RIGHT);
+                LinearLayout.LayoutParams groupParams = centeredParams();
+                groupParams.topMargin = dp(activity, 14);
+                root.addView(groupTitle, groupParams);
+                lastEngineGroup = groupName;
+            }
             final Option option = options.get(i);
             LinearLayout item = new LinearLayout(activity);
             item.setOrientation(LinearLayout.HORIZONTAL);
