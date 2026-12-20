@@ -537,16 +537,48 @@ final class SocialMediaDownloadFlow {
         String heading = (title == null || title.trim().isEmpty() ? "قائمة تشغيل" : title)
                 + "\nاختر فيديو لعرض جوداته وتشغيله أو تنزيله"
                 + (limited ? "\nتم عرض أول 50 عنصرًا فقط لتجنب استهلاك الذاكرة." : "");
-        new AlertDialog.Builder(activity)
+        boolean[] selected = new boolean[entries.size()];
+        AlertDialog picker = new AlertDialog.Builder(activity)
                 .setTitle("قائمة التشغيل")
-                .setMessage(heading)
-                .setItems(labels, (dialog, which) -> {
-                    if (which >= 0 && which < entries.size()) {
-                        start(activity, entries.get(which).url);
-                    }
+                .setMessage(heading + "\\nحدد فيديو واحدًا أو أكثر للتنزيل الجماعي.")
+                .setMultiChoiceItems(labels, selected, (dialog, which, checked) -> {
+                    if (which >= 0 && which < selected.length) selected[which] = checked;
                 })
+                .setPositiveButton("تنزيل المحدد", null)
+                .setNeutralButton("تحديد الكل", null)
                 .setNegativeButton("إغلاق", null)
-                .show();
+                .create();
+        picker.setOnShowListener(ignored -> {
+            android.widget.Button download = picker.getButton(AlertDialog.BUTTON_POSITIVE);
+            android.widget.Button all = picker.getButton(AlertDialog.BUTTON_NEUTRAL);
+            download.setTextColor(Color.WHITE);
+            all.setTextColor(Color.WHITE);
+            picker.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Color.WHITE);
+            download.setOnClickListener(v -> {
+                int count = 0;
+                for (int i = 0; i < selected.length; i++) {
+                    if (!selected[i]) continue;
+                    count++;
+                    start(activity, entries.get(i).url);
+                }
+                if (count == 0) {
+                    Toast.makeText(activity, "حدد فيديو واحدًا على الأقل", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                Toast.makeText(activity, "تمت إضافة " + count + " فيديوهات إلى التنزيلات", Toast.LENGTH_LONG).show();
+                picker.dismiss();
+            });
+            all.setOnClickListener(v -> {
+                android.widget.ListView list = picker.getListView();
+                for (int i = 0; i < selected.length; i++) {
+                    if (!selected[i]) {
+                        selected[i] = true;
+                        list.setItemChecked(i, true);
+                    }
+                }
+            });
+        });
+        picker.show();
     }
 
     private static void runNextOrderedEngine(OrderedExtraction state) {
