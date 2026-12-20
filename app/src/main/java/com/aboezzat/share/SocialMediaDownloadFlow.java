@@ -8,6 +8,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -34,6 +36,10 @@ final class SocialMediaDownloadFlow {
     private static final Map<AlertDialog, TextView> EXTRACTION_STAGES =
             java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
     private static final Map<AlertDialog, TextView> EXTRACTION_ENGINES =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+    private static final Map<AlertDialog, View> EXTRACTION_ROOTS =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+    private static final Map<AlertDialog, TextView> EXTRACTION_CHIPS =
             java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
     private static final Map<String, ArrayList<Option>> PENDING_OPTIONS =
             new java.util.concurrent.ConcurrentHashMap<>();
@@ -229,6 +235,14 @@ final class SocialMediaDownloadFlow {
         footerParams.topMargin = dp(activity, 15);
         root.addView(footer, footerParams);
 
+        TextView hide = new TextView(activity);
+        hide.setText("إخفاء نافذة الاستخراج  −");
+        hide.setTextColor(accent);
+        hide.setTextSize(13);
+        hide.setGravity(Gravity.CENTER);
+        hide.setPadding(dp(activity, 12), dp(activity, 13), dp(activity, 12), dp(activity, 2));
+        root.addView(hide, centeredParams());
+
         AlertDialog dialog = new AlertDialog.Builder(activity).setView(root).create();
         dialog.setCancelable(false);
         dialog.setCanceledOnTouchOutside(false);
@@ -236,13 +250,53 @@ final class SocialMediaDownloadFlow {
             EXTRACTION_COUNTERS.remove(dialog);
             EXTRACTION_STAGES.remove(dialog);
             EXTRACTION_ENGINES.remove(dialog);
+            EXTRACTION_ROOTS.remove(dialog);
+            TextView chip = EXTRACTION_CHIPS.remove(dialog);
+            if (chip != null && chip.getParent() instanceof ViewGroup) ((ViewGroup) chip.getParent()).removeView(chip);
         });
         dialog.show();
         EXTRACTION_COUNTERS.put(dialog, attemptCounter);
         EXTRACTION_ENGINES.put(dialog, engine);
+        EXTRACTION_ROOTS.put(dialog, root);
+        hide.setOnClickListener(v -> {
+            View content = EXTRACTION_ROOTS.get(dialog);
+            if (content == null || !dialog.isShowing()) return;
+            content.setVisibility(View.GONE);
+            Window hiddenWindow = dialog.getWindow();
+            if (hiddenWindow != null) hiddenWindow.setLayout(1, 1);
+            if (EXTRACTION_CHIPS.get(dialog) != null) return;
+            TextView chip = new TextView(activity);
+            chip.setText("جاري الاستخراج  •  إظهار");
+            chip.setTextColor(Color.WHITE);
+            chip.setTextSize(12);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(activity, 16), dp(activity, 11), dp(activity, 16), dp(activity, 11));
+            GradientDrawable chipBg = new GradientDrawable();
+            chipBg.setColor(Color.rgb(18, 139, 170));
+            chipBg.setCornerRadius(dp(activity, 22));
+            chip.setBackground(chipBg);
+            FrameLayout.LayoutParams chipParams = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            chipParams.topMargin = dp(activity, 18);
+            ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
+            decor.addView(chip, chipParams);
+            EXTRACTION_CHIPS.put(dialog, chip);
+            chip.setOnClickListener(view -> {
+                content.setVisibility(View.VISIBLE);
+                TextView current = EXTRACTION_CHIPS.remove(dialog);
+                if (current != null && current.getParent() instanceof ViewGroup) ((ViewGroup) current.getParent()).removeView(current);
+                Window restored = dialog.getWindow();
+                if (restored != null) restored.setLayout(Math.min(dp(activity, 360),
+                        activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 36)),
+                        WindowManager.LayoutParams.WRAP_CONTENT);
+            });
+        });
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawableResource(android.R.color.transparent);
+            WindowManager.LayoutParams attributes = window.getAttributes();
+            attributes.dimAmount = 0f;
+            attributes.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            window.setAttributes(attributes);
             window.setLayout(Math.min(dp(activity, 360), activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 36)),
                     WindowManager.LayoutParams.WRAP_CONTENT);
         }
