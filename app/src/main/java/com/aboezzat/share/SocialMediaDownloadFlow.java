@@ -1405,27 +1405,51 @@ final class SocialMediaDownloadFlow {
             previewCard.addView(videoFrame, videoFrameParams);
             VideoView videoPreview = new VideoView(activity);
             videoFrame.addView(videoPreview, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
-            MediaController mediaControls = new MediaController(activity);
-            mediaControls.setAnchorView(videoFrame);
-            videoPreview.setMediaController(mediaControls);
+            // Android MediaController creates a separate floating window which can
+            // cover the quality chooser. Keep preview controls inside the preview frame.
+            TextView previewControl = new TextView(activity);
+            previewControl.setText("▶  تشغيل المعاينة");
+            previewControl.setTextColor(Color.WHITE);
+            previewControl.setTextSize(12);
+            previewControl.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            previewControl.setGravity(Gravity.CENTER);
+            previewControl.setPadding(dp(activity, 16), dp(activity, 9), dp(activity, 16), dp(activity, 9));
+            GradientDrawable controlBg = new GradientDrawable();
+            controlBg.setColor(0xCC172333);
+            controlBg.setCornerRadius(dp(activity, 20));
+            previewControl.setBackground(controlBg);
+            FrameLayout.LayoutParams controlParams = new FrameLayout.LayoutParams(-2, -2,
+                    Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            controlParams.bottomMargin = dp(activity, 12);
+            videoFrame.addView(previewControl, controlParams);
+            previewControl.setOnClickListener(v -> {
+                if (videoPreview.isPlaying()) {
+                    videoPreview.pause();
+                    previewControl.setText("▶  استكمال المعاينة");
+                } else {
+                    videoPreview.start();
+                    previewControl.setText("Ⅱ  إيقاف المعاينة");
+                }
+            });
             try {
                 if (previewOption.headers != null && !previewOption.headers.isEmpty())
                     videoPreview.setVideoURI(Uri.parse(previewOption.video), previewOption.headers);
                 else videoPreview.setVideoURI(Uri.parse(previewOption.video));
                 videoPreview.setOnPreparedListener(player -> {
                     player.setLooping(false);
-                    mediaControls.show(5000);
+                    previewControl.setVisibility(View.VISIBLE);
                 });
+                videoPreview.setOnCompletionListener(player ->
+                        previewControl.setText("↻  إعادة المعاينة"));
                 videoPreview.setOnErrorListener((player, what, extra) -> {
+                    previewControl.setText("المعاينة غير مدعومة لهذا المسار");
+                    previewControl.setEnabled(false);
                     Toast.makeText(activity, "تعذرت معاينة هذا المسار؛ يمكنك تجربة جودة أخرى.", Toast.LENGTH_LONG).show();
                     return true;
                 });
             } catch (Exception previewError) {
-                TextView unavailable = new TextView(activity);
-                unavailable.setText("المعاينة غير متاحة لهذا المسار");
-                unavailable.setTextColor(Color.WHITE);
-                unavailable.setGravity(Gravity.CENTER);
-                videoFrame.addView(unavailable, new FrameLayout.LayoutParams(-1, -1));
+                previewControl.setText("المعاينة غير متاحة لهذا المسار");
+                previewControl.setEnabled(false);
             }
             TextView previewName = new TextView(activity);
             previewName.setText(previewOption.title == null || previewOption.title.trim().isEmpty()
