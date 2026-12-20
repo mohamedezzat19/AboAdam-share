@@ -63,6 +63,34 @@ final class BrowserFileDownloader {
 
     private BrowserFileDownloader() {}
 
+    // Only this app's dedicated temporary media folders are cleaned. Published downloads
+    // live in MediaStore and are never touched by this routine.
+    private static final long TEMP_FILE_MAX_AGE_MS = 12L * 60L * 60L * 1000L;
+
+    static void cleanTemporaryWork(Context context) {
+        if (context == null) return;
+        File cache = context.getCacheDir();
+        cleanTemporaryDirectory(new File(cache, "media_downloads"));
+        cleanTemporaryDirectory(new File(cache, "media_mux"));
+    }
+
+    private static void cleanTemporaryDirectory(File directory) {
+        if (!directory.isDirectory()) return;
+        File[] files = directory.listFiles();
+        if (files == null) return;
+        long now = System.currentTimeMillis();
+        for (File file : files) {
+            // These folders are reserved exclusively for transient download/FFmpeg work.
+            if (file.isFile() && now - file.lastModified() > TEMP_FILE_MAX_AGE_MS) {
+                try { file.delete(); } catch (Exception ignored) { }
+            }
+        }
+        File[] remaining = directory.listFiles();
+        if (remaining != null && remaining.length == 0) {
+            try { directory.delete(); } catch (Exception ignored) { }
+        }
+    }
+
     private static void openDownloadManager(Activity activity, String referer) {
         if (activity == null || activity.isFinishing()) return;
         activity.runOnUiThread(() -> {
@@ -93,6 +121,7 @@ final class BrowserFileDownloader {
             reportImmediateFailure(activity, url, "رابط التنزيل غير صالح أو فارغ");
             return;
         }
+        cleanTemporaryWork(activity.getApplicationContext());
         final String target = url.trim();
         if (!(target.startsWith("http://") || target.startsWith("https://"))) {
             reportImmediateFailure(activity, target, "نوع الرابط غير مدعوم للتنزيل المباشر");
@@ -298,6 +327,7 @@ final class BrowserFileDownloader {
             return;
         }
         final Context app = activity.getApplicationContext();
+        cleanTemporaryWork(app);
         final String source = sourceUrl.trim();
         final String pageReferer = referer == null ? "" : referer;
         final String safeTitle = title == null || title.trim().isEmpty() ? "فيديو" : title.trim();
@@ -393,6 +423,7 @@ final class BrowserFileDownloader {
                         Toast.LENGTH_LONG).show());
             } finally {
                 if (output != null) output.delete();
+                cleanTemporaryWork(app);
             }
         });
     }
@@ -413,6 +444,7 @@ final class BrowserFileDownloader {
         // the playlist as a regular file would only save a tiny manifest.
         final boolean adaptiveSource = isAdaptiveOrLive(source);
         final Context app = activity.getApplicationContext();
+        cleanTemporaryWork(app);
         final long id = System.currentTimeMillis();
         final String safeTitle = title == null || title.trim().isEmpty() ? "صوت" : title.trim();
         final String fileName = safeFileBase(safeTitle) + "_" + id + ".mp3";
@@ -511,6 +543,7 @@ final class BrowserFileDownloader {
             } finally {
                 if (input != null) input.delete();
                 if (output != null) output.delete();
+                cleanTemporaryWork(app);
             }
         });
     }
@@ -572,6 +605,7 @@ final class BrowserFileDownloader {
         BackgroundWorkService.start(activity, "download:" + recordId, "جارٍ تنزيل الفيديو والصوت ودمجهما");
         Toast.makeText(activity, "بدأ تنزيل مسار الفيديو والصوت ودمجهما في ملف واحد", Toast.LENGTH_LONG).show();
         final Context app = activity.getApplicationContext();
+        cleanTemporaryWork(app);
         final String pageReferer = referer == null ? "" : referer.trim();
         final Map<String, String> muxHeaders = capturedHeaders == null
                 ? java.util.Collections.emptyMap() : new LinkedHashMap<>(capturedHeaders);
@@ -659,6 +693,7 @@ final class BrowserFileDownloader {
                 if (videoTemp != null) videoTemp.delete();
                 if (audioTemp != null) audioTemp.delete();
                 if (mergedTemp != null) mergedTemp.delete();
+                cleanTemporaryWork(app);
             }
         });
     }

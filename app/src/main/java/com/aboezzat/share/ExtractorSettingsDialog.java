@@ -21,8 +21,8 @@ import java.util.List;
 /** Modern, persistent extractor preferences UI. */
 final class ExtractorSettingsDialog {
     private static final String PREFS = "extractor_preferences";
-    private static final String[] IDS = {"web_android", "web_windows", "newpipe", "fast"};
-    private static final String[] NAMES = {"WebView Android", "WebView Windows", "NewPipe", "FastMediaExtractor"};
+    private static final String[] IDS = {"yt_dlp", "web_android", "web_windows", "newpipe", "fast"};
+    private static final String[] NAMES = {"yt-dlp", "WebView Android", "WebView Windows", "NewPipe", "FastMediaExtractor"};
     private static final String[] AGENTS = {
             "Android WebView الافتراضي", "Chrome Android", "Chrome Windows",
             "Chrome macOS", "Safari iPhone", "User-Agent مخصص"
@@ -60,7 +60,7 @@ final class ExtractorSettingsDialog {
                 "يسجّل النجاح بعد التحقق من رابط الوسائط، ويمكن استخدامه لترتيب محاولات المنصة لاحقًا.",
                 prefs.getBoolean("learn_success", true), value -> prefs.edit().putBoolean("learn_success", value).apply());
 
-        addActionCard(activity, root, "ترتيب المحركات", "أربع خانات مستقلة لكل منصة، بدون تكرار المحرك.",
+        addActionCard(activity, root, "ترتيب المحركات", "خمس خانات مستقلة لكل منصة، بدون تكرار المحرك.",
                 "تخصيص الترتيب", () -> showPlatformPicker(activity, prefs));
 
         addActionCard(activity, root, "نوع المتصفح (User-Agent) — عام لكل المنصات", "يُطبّق الاختيار نفسه على جلسات WebView في جميع المنصات.",
@@ -151,7 +151,7 @@ final class ExtractorSettingsDialog {
 
         final String[] currentKey = {"global"};
         final ArrayList<String>[] currentOrder = new ArrayList[]{readOrder(prefs.getString("order_global", ""))};
-        final TextView[] slots = new TextView[4];
+        final TextView[] slots = new TextView[5];
         final TextView[] tabs = new TextView[KEYS.length];
         final int[] dragging = {-1};
 
@@ -177,7 +177,7 @@ final class ExtractorSettingsDialog {
                         selected ? CYAN : Color.rgb(51, 77, 106)));
                 tabs[i].setTextColor(TEXT);
             }
-            for (int i = 0; i < 4; i++) {
+            for (int i = 0; i < 5; i++) {
                 slots[i].setText((i + 1) + "    ⋮⋮    " + NAMES[indexOf(currentOrder[0].get(i))]);
             }
         };
@@ -200,7 +200,7 @@ final class ExtractorSettingsDialog {
             });
         }
 
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 5; i++) {
             final int targetIndex = i;
             TextView slot = text(a, "", 14, TEXT, true);
             slot.setPadding(dp(a, 15), dp(a, 17), dp(a, 15), dp(a, 17));
@@ -283,11 +283,12 @@ final class ExtractorSettingsDialog {
     private static ArrayList<String> readOrder(String raw) {
         ArrayList<String> out = new ArrayList<>();
         if (raw != null && !raw.trim().isEmpty()) for (String id : raw.split(",")) if (Arrays.asList(IDS).contains(id) && !out.contains(id)) out.add(id);
+        if (!out.contains("yt_dlp")) out.add(0, "yt_dlp");
         for (String id : IDS) if (!out.contains(id)) out.add(id);
         return out;
     }
 
-    private static String join(List<String> values) { return values.get(0)+","+values.get(1)+","+values.get(2)+","+values.get(3); }
+    private static String join(List<String> values) { return android.text.TextUtils.join(",", values); }
     private static int indexOf(String id) { int i = Arrays.asList(IDS).indexOf(id); return i < 0 ? 0 : i; }
     private static LinearLayout card(Activity a) {
         LinearLayout v = new LinearLayout(a); v.setOrientation(LinearLayout.VERTICAL);
