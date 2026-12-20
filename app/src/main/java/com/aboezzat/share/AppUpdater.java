@@ -115,10 +115,11 @@ public final class AppUpdater {
                     }
                     return;
                 }
+                final long updateVersion = latest;
                 MAIN.post(() -> new AlertDialog.Builder(activity).setTitle("تحديث جديد متاح")
-                    .setMessage("يوجد إصدار أحدث رقم " + latest + ". هل تريد تنزيله وتثبيته؟" + partialDownloadMessage(latest))
+                    .setMessage("يوجد إصدار أحدث رقم " + updateVersion + ". هل تريد تنزيله وتثبيته؟" + partialDownloadMessage(updateVersion))
                     .setNegativeButton("لاحقًا", null)
-                    .setPositiveButton("تنزيل / استكمال", (d, w) -> download(downloadUrl, latest, downloadSize)).show());
+                    .setPositiveButton("تنزيل / استكمال", (d, w) -> download(downloadUrl, updateVersion, downloadSize)).show());
             } catch (Exception e) {
                 if (showResult) MAIN.post(() -> Toast.makeText(activity, "تعذر التحقق من التحديث. تحقق من الإنترنت وحاول مرة أخرى.", Toast.LENGTH_LONG).show());
             }
