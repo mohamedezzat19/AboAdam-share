@@ -1406,15 +1406,15 @@ final class SocialMediaDownloadFlow {
             showFailure(activity, referer, "لم تُرجع المنصة أي جودة قابلة للتنزيل");
             return;
         }
-        final int ink = Color.rgb(19, 29, 45);
-        final int muted = Color.rgb(112, 127, 147);
-        final int accent = Color.rgb(18, 139, 170);
+        final int ink = Color.rgb(245, 246, 252);
+        final int muted = Color.rgb(174, 178, 194);
+        final int accent = Color.rgb(184, 157, 255);
 
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(activity, 20), dp(activity, 18), dp(activity, 20), dp(activity, 16));
         GradientDrawable background = new GradientDrawable();
-        background.setColor(Color.WHITE);
+        background.setColor(Color.rgb(29, 29, 39));
         background.setCornerRadius(dp(activity, 22));
         root.setBackground(background);
 
@@ -1460,7 +1460,7 @@ final class SocialMediaDownloadFlow {
         LinearLayout tabs = new LinearLayout(activity);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         tabs.setPadding(dp(activity, 3), dp(activity, 3), dp(activity, 3), dp(activity, 3));
-        tabs.setBackgroundColor(Color.rgb(238, 242, 247));
+        tabs.setBackgroundColor(Color.rgb(43, 43, 57));
         LinearLayout.LayoutParams tabsParams = new LinearLayout.LayoutParams(-1, dp(activity, 46));
         tabsParams.topMargin = dp(activity, 12);
         root.addView(tabs, tabsParams);
@@ -1532,7 +1532,7 @@ final class SocialMediaDownloadFlow {
             previewCard.setOrientation(LinearLayout.VERTICAL);
             previewCard.setPadding(dp(activity, 9), dp(activity, 9), dp(activity, 9), dp(activity, 9));
             GradientDrawable previewBg = new GradientDrawable();
-            previewBg.setColor(Color.rgb(239, 243, 248));
+            previewBg.setColor(Color.rgb(39, 39, 52));
             previewBg.setCornerRadius(dp(activity, 16));
             previewCard.setBackground(previewBg);
             LinearLayout.LayoutParams previewCardParams = new LinearLayout.LayoutParams(-1, -2);
@@ -1635,6 +1635,18 @@ final class SocialMediaDownloadFlow {
         final AlertDialog[] chooserHolder = new AlertDialog[1];
         String lastEngineGroup = null;
         LinearLayout currentGridRow = null;
+        final Option[] selectedVideoOption = {null};
+        final View[] selectedVideoView = {null};
+        TextView downloadSelected = new TextView(activity);
+        downloadSelected.setText("تنزيل الجودة المحددة");
+        downloadSelected.setTextColor(Color.WHITE);
+        downloadSelected.setTextSize(15);
+        downloadSelected.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        downloadSelected.setGravity(Gravity.CENTER);
+        downloadSelected.setPadding(dp(activity, 14), dp(activity, 14), dp(activity, 14), dp(activity, 14));
+        downloadSelected.setBackground(pillBackground(Color.rgb(91, 72, 151), dp(activity, 14)));
+        downloadSelected.setAlpha(0.45f);
+        downloadSelected.setEnabled(false);
         int currentGridCount = 0;
         for (int i = 0; i < options.size(); i++) {
             Option groupedOption = options.get(i);
@@ -1660,9 +1672,9 @@ final class SocialMediaDownloadFlow {
             item.setGravity(Gravity.CENTER_VERTICAL);
             item.setPadding(dp(activity, 14), dp(activity, 12), dp(activity, 14), dp(activity, 12));
             GradientDrawable itemBg = new GradientDrawable();
-            itemBg.setColor(i == 0 ? Color.rgb(232, 247, 250) : Color.rgb(246, 248, 251));
+            itemBg.setColor(Color.rgb(43, 43, 57));
             itemBg.setCornerRadius(dp(activity, 14));
-            itemBg.setStroke(dp(activity, 1), i == 0 ? Color.rgb(155, 218, 229) : Color.rgb(229, 234, 240));
+            itemBg.setStroke(dp(activity, 1), Color.rgb(67, 67, 86));
             item.setBackground(itemBg);
 
             LinearLayout labels = new LinearLayout(activity);
@@ -1704,17 +1716,38 @@ final class SocialMediaDownloadFlow {
             item.setOrientation(LinearLayout.VERTICAL);
             currentGridRow.addView(item, itemParams);
             currentGridCount++;
-            item.setOnClickListener(v -> Toast.makeText(activity,
-                    "تم تحديد " + (option.label == null ? "المصدر" : option.label) + " — اضغط زر تنزيل بشكل مستقل",
-                    Toast.LENGTH_SHORT).show());
-            arrow.setText("تنزيل");
-            arrow.setOnClickListener(v -> {
-                if (chooserHolder[0] != null) chooserHolder[0].dismiss();
-                downloadVideo(activity, referer, option);
+            item.setOnClickListener(v -> {
+                selectedVideoOption[0] = option;
+                if (selectedVideoView[0] != null) {
+                    GradientDrawable oldBg = new GradientDrawable();
+                    oldBg.setColor(Color.rgb(43, 43, 57));
+                    oldBg.setCornerRadius(dp(activity, 14));
+                    oldBg.setStroke(dp(activity, 1), Color.rgb(67, 67, 86));
+                    selectedVideoView[0].setBackground(oldBg);
+                }
+                GradientDrawable selectedBg = new GradientDrawable();
+                selectedBg.setColor(Color.rgb(58, 49, 82));
+                selectedBg.setCornerRadius(dp(activity, 14));
+                selectedBg.setStroke(dp(activity, 2), accent);
+                item.setBackground(selectedBg);
+                selectedVideoView[0] = item;
+                downloadSelected.setEnabled(true);
+                downloadSelected.setAlpha(1f);
             });
+            arrow.setText("اختيار");
+            arrow.setTextColor(accent);
         }
 
         root.addView(videoResults, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams selectedDownloadParams = new LinearLayout.LayoutParams(-1, -2);
+        selectedDownloadParams.topMargin = dp(activity, 12);
+        root.addView(downloadSelected, selectedDownloadParams);
+        downloadSelected.setOnClickListener(v -> {
+            Option option = selectedVideoOption[0];
+            if (option == null) return;
+            if (chooserHolder[0] != null) chooserHolder[0].dismiss();
+            downloadVideo(activity, referer, option);
+        });
         TextView audio = new TextView(activity);
         audio.setText("♫     تنزيل صوت فقط  •  MP3");
         audio.setTextColor(Color.WHITE);
@@ -1943,10 +1976,10 @@ final class SocialMediaDownloadFlow {
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(activity, 18), dp(activity, 16), dp(activity, 18), dp(activity, 14));
-        root.setBackground(pillBackground(Color.WHITE, dp(activity, 20)));
+        root.setBackground(pillBackground(Color.rgb(29, 29, 39), dp(activity, 20)));
         TextView title = new TextView(activity);
         title.setText("اختر جودة الصوت");
-        title.setTextColor(Color.rgb(19, 29, 45));
+        title.setTextColor(Color.rgb(245, 246, 252));
         title.setTextSize(19);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         root.addView(title, centeredParams());
@@ -1972,10 +2005,10 @@ final class SocialMediaDownloadFlow {
             final int index = i;
             TextView choice = new TextView(activity);
             choice.setText("♫   MP3 • " + audioOptions.get(i).quality);
-            choice.setTextColor(Color.rgb(19, 29, 45));
+            choice.setTextColor(Color.rgb(245, 246, 252));
             choice.setTextSize(14);
             choice.setPadding(dp(activity, 13), dp(activity, 13), dp(activity, 13), dp(activity, 13));
-            choice.setBackground(pillBackground(Color.rgb(242, 246, 250), dp(activity, 12)));
+            choice.setBackground(pillBackground(Color.rgb(43, 43, 57), dp(activity, 12)));
             LinearLayout.LayoutParams choiceParams = new LinearLayout.LayoutParams(-1, -2);
             choiceParams.topMargin = dp(activity, 7);
             choices.addView(choice, choiceParams);
@@ -1984,7 +2017,7 @@ final class SocialMediaDownloadFlow {
                 for (int j = 0; j < choices.getChildCount(); j++) {
                     View child = choices.getChildAt(j);
                     child.setBackground(pillBackground(j == index
-                            ? Color.rgb(222, 244, 248) : Color.rgb(242, 246, 250), dp(activity, 12)));
+                            ? Color.rgb(73, 59, 105) : Color.rgb(43, 43, 57), dp(activity, 12)));
                 }
                 download.setEnabled(true);
                 download.setAlpha(1f);
