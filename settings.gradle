@@ -17,4 +17,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "AboAdamShare"
 
-include(":app")
+include(":app", ":runtime-python")
