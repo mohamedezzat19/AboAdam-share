@@ -180,6 +180,7 @@ final class SocialMediaDownloadFlow {
 
         LinearLayout status = new LinearLayout(activity);
         status.setOrientation(LinearLayout.HORIZONTAL);
+        status.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         status.setGravity(Gravity.CENTER_VERTICAL);
         status.setPadding(dp(activity, 16), dp(activity, 13), dp(activity, 16), dp(activity, 13));
         GradientDrawable statusBg = new GradientDrawable();
@@ -191,12 +192,10 @@ final class SocialMediaDownloadFlow {
         root.addView(status, statusParams);
 
         TextView attemptCounter = new TextView(activity);
-        attemptCounter.setText("01");
+        attemptCounter.setText("1");
         attemptCounter.setTextColor(accent);
         attemptCounter.setTextSize(22);
         attemptCounter.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        status.addView(attemptCounter, new LinearLayout.LayoutParams(-2, -2));
-
         TextView engine = new TextView(activity);
         engine.setText("WebView Android");
         engine.setTextColor(Color.WHITE);
@@ -204,8 +203,9 @@ final class SocialMediaDownloadFlow {
         engine.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         engine.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams engineParams = new LinearLayout.LayoutParams(0, -2, 1f);
-        engineParams.leftMargin = dp(activity, 14);
+        engineParams.rightMargin = dp(activity, 14);
         status.addView(engine, engineParams);
+        status.addView(attemptCounter, new LinearLayout.LayoutParams(-2, -2));
 
         TextView footer = new TextView(activity);
         footer.setText("ستظهر خيارات الفيديو وMP3 تلقائيًا عند اكتمال الاستخراج");
@@ -256,8 +256,13 @@ final class SocialMediaDownloadFlow {
             chipBg.setColor(Color.rgb(18, 139, 170));
             chipBg.setCornerRadius(dp(activity, 22));
             chip.setBackground(chipBg);
-            FrameLayout.LayoutParams chipParams = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            chipParams.topMargin = dp(activity, 18);
+            FrameLayout.LayoutParams chipParams = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            int bottomInset = 0;
+            if (android.os.Build.VERSION.SDK_INT >= 23) {
+                android.view.WindowInsets insets = decor.getRootWindowInsets();
+                if (insets != null) bottomInset = insets.getSystemWindowInsetBottom();
+            }
+            chipParams.bottomMargin = bottomInset + dp(activity, 88);
             ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
             decor.addView(chip, chipParams);
             EXTRACTION_CHIPS.put(dialog, chip);
@@ -395,6 +400,11 @@ final class SocialMediaDownloadFlow {
 
     private static void finishPendingOptions(Activity activity, String pageUrl,
                                              AlertDialog loading, String platform) {
+        finishPendingOptions(activity, pageUrl, loading, platform, null);
+    }
+
+    private static void finishPendingOptions(Activity activity, String pageUrl,
+                                             AlertDialog loading, String platform, String successfulEngine) {
         if (activity == null || activity.isFinishing()) return;
         ArrayList<Option> collected = PENDING_OPTIONS.remove(pageUrl);
         LinkedHashMap<String, Option> unique = new LinkedHashMap<>();
@@ -414,7 +424,7 @@ final class SocialMediaDownloadFlow {
                 showFailure(activity, pageUrl, "فشلت طرق الاستخراج الثلاث؛ تم حفظ تفاصيل المحاولات في تقرير التشخيص.");
             }
         } else {
-            showChooser(activity, pageUrl, finalOptions, platform);
+            showChooser(activity, pageUrl, finalOptions, platform, successfulEngine);
         }
     }
 
@@ -424,10 +434,23 @@ final class SocialMediaDownloadFlow {
         if (counter != null) counter.setText(String.format(Locale.ROOT, "%02d", Math.max(0, attempt)));
         TextView engine = EXTRACTION_ENGINES.get(dialog);
         if (engine != null) {
-            String name = label == null || label.trim().isEmpty()
-                    ? "محرك الاستخراج " + attempt : label;
+            String name = engineDisplayName(label, attempt);
             engine.setText(name);
         }
+    }
+
+    private static String engineDisplayName(String id, int attempt) {
+        if (id == null) return "محرك الاستخراج";
+        String value = id.trim();
+        if (value.startsWith("web_android")) return "WebView Android";
+        if (value.startsWith("web_windows")) return "WebView Windows";
+        if (value.startsWith("newpipe")) return "NewPipe";
+        if (value.startsWith("fast")) return "FastMediaExtractor";
+        if (value.startsWith("youtube")) return "YouTube Direct";
+        if (value.startsWith("instagram")) return "Instagram Capture";
+        if (value.startsWith("tiktok")) return "TikTok Capture";
+        if (value.matches("\\d+")) return "محرك الاستخراج " + attempt;
+        return value;
     }
 
     private static LinearLayout.LayoutParams centeredParams() {
@@ -446,6 +469,7 @@ final class SocialMediaDownloadFlow {
         final AlertDialog loading;
         final List<String> order;
         int index = 0;
+        String successfulEngine = null;
         OrderedExtraction(Activity a, String url, AlertDialog dialog) {
             activity = a; pageUrl = url; loading = dialog;
             order = ExtractorSettingsDialog.orderForUrl(a, url);
@@ -464,7 +488,7 @@ final class SocialMediaDownloadFlow {
         Activity activity = state.activity;
         if (activity.isFinishing() || !state.loading.isShowing()) return;
         if (state.index >= state.order.size()) {
-            finishPendingOptions(activity, state.pageUrl, state.loading, "وسائط");
+            finishPendingOptions(activity, state.pageUrl, state.loading, "وسائط", state.successfulEngine);
             return;
         }
         String engine = state.order.get(state.index++);
@@ -477,7 +501,7 @@ final class SocialMediaDownloadFlow {
                     ? ExtractorPreferences.windowsUserAgent() : null;
             UniversalBrowserCapture.show(activity, state.pageUrl, new UniversalBrowserCapture.Callback() {
                 @Override public void onProgress(int ignored, int total, String label) {
-                    updateExtractionAttempt(state.loading, attempt, state.order.size(), engine + " — " + label);
+                    // Keep the visible attempt row limited to number + active engine name.
                 }
                 @Override public void onCaptured(List<String> videos, List<Map<String, String>> headers,
                                                  List<String> audios, List<Map<String, String>> audioHeaders) {
@@ -580,6 +604,7 @@ final class SocialMediaDownloadFlow {
                     new ArrayList<>(unique.values()));
             MAIN.post(() -> {
                 if (state.activity.isFinishing() || !state.loading.isShowing()) return;
+                if (!matched.isEmpty() && state.successfulEngine == null) state.successfulEngine = engineDisplayName(state.order.get(state.index - 1), state.index);
                 addPendingOptions(state.pageUrl, matched);
                 runNextOrderedEngine(state);
             });
@@ -968,6 +993,10 @@ final class SocialMediaDownloadFlow {
     }
 
     private static void showChooser(Activity activity, String referer, ArrayList<Option> options, String platform) {
+        showChooser(activity, referer, options, platform, null);
+    }
+
+    private static void showChooser(Activity activity, String referer, ArrayList<Option> options, String platform, String successfulEngine) {
         if (options == null || options.isEmpty()) {
             showFailure(activity, referer, "لم تُرجع المنصة أي جودة قابلة للتنزيل");
             return;
@@ -991,6 +1020,18 @@ final class SocialMediaDownloadFlow {
         brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         brand.setLetterSpacing(0.08f);
         root.addView(brand, centeredParams());
+
+        if (successfulEngine != null && !successfulEngine.trim().isEmpty()) {
+            TextView winner = new TextView(activity);
+            winner.setText("المستخرج الناجح: " + successfulEngine);
+            winner.setTextColor(Color.rgb(17, 126, 151));
+            winner.setTextSize(13);
+            winner.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            winner.setGravity(Gravity.RIGHT);
+            LinearLayout.LayoutParams winnerParams = centeredParams();
+            winnerParams.topMargin = dp(activity, 8);
+            root.addView(winner, winnerParams);
+        }
 
         TextView heading = new TextView(activity);
         heading.setText("اختر جودة الفيديو");
