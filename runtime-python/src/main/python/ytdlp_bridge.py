@@ -10,7 +10,7 @@ def extract(url, cookie_file=''):
         "skip_download": True,
         "noplaylist": False,
         "extract_flat": "in_playlist",
-        "playlistend": 50,
+        "playlistend": 51,
         "socket_timeout": 20,
         "retries": 1,
         "extractor_retries": 1,
