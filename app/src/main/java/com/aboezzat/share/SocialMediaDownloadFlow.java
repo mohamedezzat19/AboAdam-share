@@ -534,15 +534,7 @@ final class SocialMediaDownloadFlow {
         DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
                 "بدء المحرك " + attempt + "/" + state.order.size() + ": " + engine);
         if ("yt_dlp".equals(engine)) {
-            if (!YtDlpPackageEngine.isInstalled(activity)) {
-                DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
-                        "تم تجاوز yt-dlp: حزمة التشغيل المنفصلة غير مثبتة؛ الانتقال للمحركات الاحتياطية.");
-                MAIN.post(() -> {
-                    DownloaderRuntimeInstaller.offer(activity);
-                    runNextOrderedEngine(state);
-                });
-                return;
-            }
+            // yt-dlp is embedded in this APK; no companion package installation is required.
             WORKER.execute(() -> YtDlpPackageEngine.extract(activity, state.pageUrl,
                     new YtDlpPackageEngine.Callback() {
                 @Override public void onProgress(String stage) {
