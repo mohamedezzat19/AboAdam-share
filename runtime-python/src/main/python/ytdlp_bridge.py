@@ -28,9 +28,11 @@ def extract(url, cookie_file=''):
         raise ValueError("لم يتم العثور على بيانات الوسائط.")
 
     entries = info.get("entries")
-    if isinstance(entries, (list, tuple)):
+    if entries is not None and info.get("_type") in ("playlist", "multi_video"):
+        import itertools
+        bounded_entries = list(itertools.islice(iter(entries), 51))
         playlist_entries = []
-        for entry in entries:
+        for entry in bounded_entries[:50]:
             if not isinstance(entry, dict):
                 continue
             entry_url = entry.get("webpage_url") or entry.get("original_url") or entry.get("url")
@@ -46,12 +48,13 @@ def extract(url, cookie_file=''):
                 "duration": int(entry.get("duration") or 0),
             })
         if playlist_entries:
+            playlist_count = info.get("playlist_count")
             return json.dumps({
                 "is_playlist": True,
                 "title": info.get("title") or "قائمة تشغيل",
                 "entries": playlist_entries,
-                "entries_total": info.get("playlist_count") or len(playlist_entries),
-                "entries_limited": len(playlist_entries) >= 50,
+                "entries_total": playlist_count or len(playlist_entries),
+                "entries_limited": len(bounded_entries) > 50 or (playlist_count or 0) > 50,
             }, ensure_ascii=False, separators=(",", ":"))
 
     raw_formats = info.get("formats") or []
