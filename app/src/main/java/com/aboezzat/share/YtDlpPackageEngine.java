@@ -57,13 +57,7 @@ final class YtDlpPackageEngine {
             Bundle extras = new Bundle();
             extras.putString(KEY_URL, url);
             // Reuse only the app's own WebView cookie jar. Never log or persist cookies.
-            String cookies = "";
-            try {
-                CookieManager manager = CookieManager.getInstance();
-                String value = manager.getCookie(url);
-                if (value != null) cookies = value;
-            } catch (Exception ignored) { }
-            extras.putString(KEY_COOKIES, cookies);
+            extras.putString(KEY_COOKIES, webViewCookies(url));
             Bundle response = context.getContentResolver().call(
                     Uri.parse("content://" + AUTHORITY), METHOD_EXTRACT, null, extras);
             if (response == null) {
@@ -84,6 +78,40 @@ final class YtDlpPackageEngine {
         } catch (Exception error) {
             callback.onFailure("تعذر الاتصال بحزمة yt-dlp: "
                     + (error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage()));
+        }
+    }
+
+    private static String webViewCookies(String url) {
+        java.util.LinkedHashMap<String, String> values = new java.util.LinkedHashMap<>();
+        try {
+            CookieManager manager = CookieManager.getInstance();
+            addCookies(values, manager.getCookie(url));
+            String host = Uri.parse(url).getHost();
+            if (host != null && (host.equalsIgnoreCase("youtu.be")
+                    || host.equalsIgnoreCase("youtube.com") || host.toLowerCase(java.util.Locale.ROOT).endsWith(".youtube.com"))) {
+                addCookies(values, manager.getCookie("https://www.youtube.com/"));
+                addCookies(values, manager.getCookie("https://youtube.com/"));
+                addCookies(values, manager.getCookie("https://m.youtube.com/"));
+            }
+        } catch (Exception ignored) { }
+        StringBuilder result = new StringBuilder();
+        for (Map.Entry<String, String> entry : values.entrySet()) {
+            if (result.length() > 0) result.append("; ");
+            result.append(entry.getKey()).append("=").append(entry.getValue());
+        }
+        return result.toString();
+    }
+
+    private static void addCookies(Map<String, String> target, String raw) {
+        if (raw == null || raw.trim().isEmpty()) return;
+        for (String part : raw.split(";")) {
+            String value = part.trim();
+            int equals = value.indexOf('=');
+            if (equals > 0) {
+                String name = value.substring(0, equals).trim();
+                if (!name.isEmpty() && !target.containsKey(name))
+                    target.put(name, value.substring(equals + 1).trim());
+            }
         }
     }
 
