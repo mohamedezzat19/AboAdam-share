@@ -1619,6 +1619,13 @@ final class SocialMediaDownloadFlow {
         LinearLayout currentGridRow = null;
         final Option[] selectedVideoOption = {null};
         final View[] selectedVideoView = {null};
+        TextView selectedDetails = new TextView(activity);
+        selectedDetails.setText("اختر جودة لعرض تفاصيل الصيغة المتاحة من المصدر.");
+        selectedDetails.setTextColor(muted);
+        selectedDetails.setTextSize(12);
+        selectedDetails.setGravity(Gravity.RIGHT);
+        selectedDetails.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
+        selectedDetails.setBackground(pillBackground(Color.rgb(35, 39, 54), dp(activity, 12)));
         TextView downloadSelected = new TextView(activity);
         downloadSelected.setText("تنزيل الجودة المحددة");
         downloadSelected.setTextColor(Color.WHITE);
@@ -1714,13 +1721,6 @@ final class SocialMediaDownloadFlow {
         LinearLayout.LayoutParams selectedDownloadParams = new LinearLayout.LayoutParams(-1, -2);
         selectedDownloadParams.topMargin = dp(activity, 12);
         root.addView(downloadSelected, selectedDownloadParams);
-        TextView selectedDetails = new TextView(activity);
-        selectedDetails.setText("اختر جودة لعرض تفاصيل الصيغة المتاحة من المصدر.");
-        selectedDetails.setTextColor(muted);
-        selectedDetails.setTextSize(12);
-        selectedDetails.setGravity(Gravity.RIGHT);
-        selectedDetails.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
-        selectedDetails.setBackground(pillBackground(Color.rgb(35, 39, 54), dp(activity, 12)));
         LinearLayout.LayoutParams selectedDetailsParams = new LinearLayout.LayoutParams(-1, -2);
         selectedDetailsParams.topMargin = dp(activity, 8);
         root.addView(selectedDetails, selectedDetailsParams);
