@@ -49,6 +49,10 @@ final class UniversalBrowserCapture {
     private UniversalBrowserCapture() {}
 
     static void show(Activity activity, String pageUrl, Callback callback) {
+        show(activity, pageUrl, callback, null);
+    }
+
+    static void show(Activity activity, String pageUrl, Callback callback, String userAgentOverride) {
         if (activity == null || activity.isFinishing() || callback == null
                 || pageUrl == null || pageUrl.trim().isEmpty()) return;
 
@@ -60,7 +64,8 @@ final class UniversalBrowserCapture {
         final Object lock = new Object();
         final AtomicBoolean validating = new AtomicBoolean(false);
         final AtomicBoolean finished = new AtomicBoolean(false);
-        final String fallbackAgent = ExtractorPreferences.userAgent(activity);
+        final String fallbackAgent = userAgentOverride == null || userAgentOverride.trim().isEmpty()
+                ? ExtractorPreferences.userAgent(activity) : userAgentOverride;
         final boolean visibleBrowser = ExtractorPreferences.isBrowserVisible(activity);
         final WebView webView = new WebView(activity);
         final android.view.ViewGroup decor = (android.view.ViewGroup) activity.getWindow().getDecorView();
@@ -70,7 +75,7 @@ final class UniversalBrowserCapture {
         settings.setDomStorageEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setLoadsImagesAutomatically(true);
-        ExtractorPreferences.configure(activity, webView);
+        ExtractorPreferences.configure(activity, webView, userAgentOverride);
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(webView, true);
