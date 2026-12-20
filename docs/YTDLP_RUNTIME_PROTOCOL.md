@@ -1,6 +1,6 @@
 # AboAdam Share embedded yt-dlp engine
 
-The Python runtime and yt-dlp are packaged inside the main AboAdam Share Android application. Users install and update one APK only.
+The Python runtime, yt-dlp, yt-dlp-ejs, and the YouTube QuickJS fallback are packaged inside the main AboAdam Share Android application. Users install and update one APK only.
 
 ## Architecture
 
@@ -22,4 +22,4 @@ CI builds and uploads only the signed `app-release.apk`. A normal AboAdam Share 
 
 ## Verification status
 
-A successful Android CI build confirms compilation and packaging only. Before treating the embedded engine as production-ready, verify on a physical Android device that the runtime starts, extracts a public direct-media URL and supported social/video URLs, returns usable formats, and continues to fall back cleanly when yt-dlp reports login, bot-check, DRM, or unsupported-site errors.
+A successful Android CI build confirms compilation and packaging only. Before treating the embedded engines as production-ready, verify on a physical Android device that Python starts, yt-dlp extracts public direct-media and supported social URLs, cookie-based login works where permitted, the QuickJS fallback extracts YouTube formats, and both engines fall back cleanly on DRM, bot-check, unavailable, or unsupported-site errors.
