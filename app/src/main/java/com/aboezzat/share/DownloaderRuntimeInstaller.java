@@ -133,8 +133,10 @@ final class DownloaderRuntimeInstaller {
                     out.getFD().sync();
                 }
                 if (expected > 0 && done != expected) throw new IllegalStateException("حجم الحزمة غير مكتمل.");
-                if (activity.getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), 0) == null)
-                    throw new IllegalStateException("ملف الحزمة غير صالح.");
+                android.content.pm.PackageInfo archive = activity.getPackageManager()
+                        .getPackageArchiveInfo(apk.getAbsolutePath(), 0);
+                if (archive == null || !YtDlpPackageEngine.PACKAGE.equals(archive.packageName))
+                    throw new IllegalStateException("ملف الحزمة لا يطابق هوية محرك yt-dlp الرسمي.");
                 activity.runOnUiThread(() -> {
                     if (progress.isShowing()) progress.dismiss();
                     try {
