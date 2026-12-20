@@ -261,9 +261,9 @@ public final class HomeActivity extends Activity {
         bottomNav.setGravity(Gravity.CENTER);
         bottomNav.setPadding(dp(8), dp(7), dp(8), dp(7));
         bottomNav.setBackground(round(SURFACE, 0, Color.rgb(42, 57, 83)));
-        bottomNav.addView(navItem("AboAdam Share", R.drawable.ic_share_send,
+        bottomNav.addView(navItem("المشاركة", R.drawable.ic_share_send,
                 () -> switchHomeMode(false)), new LinearLayout.LayoutParams(0, -1, 1));
-        bottomNav.addView(navItem("AboAdam Downloader", R.drawable.ic_share_download,
+        bottomNav.addView(navItem("التنزيل", R.drawable.ic_share_download,
                 () -> switchHomeMode(true)), new LinearLayout.LayoutParams(0, -1, 1));
     }
 
@@ -347,7 +347,7 @@ public final class HomeActivity extends Activity {
         LinearLayout brand = new LinearLayout(this);
         brand.setOrientation(LinearLayout.VERTICAL);
         brand.setPadding(dp(10), 0, 0, 0);
-        brand.addView(text("AboAdam Downloader", 19, TEXT, true));
+        brand.addView(text("AboAdam Share", 19, TEXT, true));
         brand.addView(text("تنزيل الفيديو والصوت من الإنترنت", 11, MUTED, false));
         top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
         ImageView settings = new ImageView(this);
