@@ -207,7 +207,7 @@ final class InstagramBrowserCapture {
                 if (finished.get() || activity.isFinishing()) return;
                 // Instagram often inserts its player after the initial page-finished event.
                 // Re-run muted autoplay and bring the player into the viewport on every poll.
-                webView.evaluateJavascript("(function(){try{var vs=document.querySelectorAll('video');vs.forEach(function(v){v.muted=" + (!visibleBrowser) + ";v.playsInline=true;v.scrollIntoView({block:'center',inline:'nearest'});var p=v.play();if(p&&p.catch)p.catch(function(){});});}catch(e){}})();", null);
+                webView.evaluateJavascript("(function(){try{if(!window.__aboMuteGuard){window.__aboMuteGuard=true;window.__aboUserAudio=false;document.addEventListener('volumechange',function(e){var v=e.target;if(v&&v.tagName==='VIDEO'&&!v.muted)window.__aboUserAudio=true;},true);}document.querySelectorAll('video').forEach(function(v){if(!window.__aboUserAudio)v.muted=true;v.playsInline=true;var p=v.play();if(p&&p.catch)p.catch(function(){});});}catch(e){}})();", null);
                 webView.evaluateJavascript(BrowserOverlayDismissal.script(), null);
                 collectPageCandidates(webView, candidates, lock, fallbackAgent, resolvedPageUrl.get());
                 validate.run();
@@ -232,7 +232,7 @@ final class InstagramBrowserCapture {
                             "حالة صفحة Instagram داخل WebView: " + String.valueOf(value));
                 });
                 // Ask the page's own player to start without exposing a browser UI.
-                view.evaluateJavascript("(function(){try{document.querySelectorAll('video').forEach(function(v){v.muted=" + (!visibleBrowser) + ";v.playsInline=true;var p=v.play();if(p&&p.catch)p.catch(function(){});});}catch(e){}})();", null);
+                webView.evaluateJavascript("(function(){try{if(!window.__aboMuteGuard){window.__aboMuteGuard=true;window.__aboUserAudio=false;document.addEventListener('volumechange',function(e){var v=e.target;if(v&&v.tagName==='VIDEO'&&!v.muted)window.__aboUserAudio=true;},true);}document.querySelectorAll('video').forEach(function(v){if(!window.__aboUserAudio)v.muted=true;v.playsInline=true;var p=v.play();if(p&&p.catch)p.catch(function(){});});}catch(e){}})();", null);
                 MAIN.postDelayed(poll[0], 1200L);
             }
 
