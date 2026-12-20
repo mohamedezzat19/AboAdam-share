@@ -459,7 +459,7 @@ final class BrowserFileDownloader {
         final boolean adaptiveSource = isAdaptiveOrLive(source);
         final Context app = activity.getApplicationContext();
         cleanTemporaryWork(app);
-        final long id = System.currentTimeMillis();
+        final long id = nextDownloadId();
         final String safeTitle = title == null || title.trim().isEmpty() ? "صوت" : title.trim();
         final String fileName = safeFileBase(safeTitle) + "_" + id + ".mp3";
         final String pageReferer = referer == null ? "" : referer;
