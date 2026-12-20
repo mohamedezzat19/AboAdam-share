@@ -399,6 +399,9 @@ public final class AppUpdater {
 
     private void install(File apk) {
         try {
+            if (apk == null || !apk.isFile() || apk.length() <= 0) {
+                throw new IllegalStateException("Update APK is missing or empty");
+            }
             if (Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
                 new AlertDialog.Builder(activity).setTitle("السماح بالتثبيت")
                     .setMessage("فعّل السماح بتثبيت التطبيقات من هذا المصدر، ثم ارجع واضغط «التحقق من التحديث» مرة أخرى.")
@@ -406,14 +409,43 @@ public final class AppUpdater {
                         activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.getPackageName())))).show();
                 return;
             }
-            Uri uri = FileProvider.getUriForFile(activity, activity.getPackageName() + ".fileprovider", apk);
-            Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setDataAndType(uri, "application/vnd.android.package-archive");
-            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-            activity.startActivity(i);
+
+            Uri uri = FileProvider.getUriForFile(
+                    activity, activity.getPackageName() + ".fileprovider", apk);
+            int grantFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_ACTIVITY_NEW_TASK;
+
+            // ACTION_INSTALL_PACKAGE is the package-installer contract. Some OEM
+            // installers only resolve ACTION_VIEW, so keep a compatible fallback.
+            Intent installIntent = new Intent(Intent.ACTION_INSTALL_PACKAGE);
+            installIntent.setData(uri);
+            installIntent.setClipData(android.content.ClipData.newRawUri("AboAdam update APK", uri));
+            installIntent.addFlags(grantFlags);
+            installIntent.putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true);
+            try {
+                activity.startActivity(installIntent);
+                android.util.Log.i("AboAdamUpdater", "Installer launched with ACTION_INSTALL_PACKAGE");
+                return;
+            } catch (Exception installActionError) {
+                android.util.Log.w("AboAdamUpdater",
+                        "ACTION_INSTALL_PACKAGE unavailable; trying ACTION_VIEW", installActionError);
+            }
+
+            Intent viewIntent = new Intent(Intent.ACTION_VIEW);
+            viewIntent.setDataAndType(uri, "application/vnd.android.package-archive");
+            viewIntent.setClipData(android.content.ClipData.newRawUri("AboAdam update APK", uri));
+            viewIntent.addFlags(grantFlags);
+            activity.startActivity(viewIntent);
+            android.util.Log.i("AboAdamUpdater", "Installer launched with ACTION_VIEW fallback");
         } catch (Exception e) {
-            android.util.Log.e("AboAdamUpdater", "Could not launch package installer", e);
-            Toast.makeText(activity, "تعذر فتح مثبت التحديث.", Toast.LENGTH_LONG).show();
+            android.util.Log.e("AboAdamUpdater",
+                    "Could not launch package installer; apk=" + (apk == null ? "null" : apk.getAbsolutePath())
+                            + ", exists=" + (apk != null && apk.exists())
+                            + ", size=" + (apk != null && apk.exists() ? apk.length() : -1), e);
+            Toast.makeText(activity,
+                    "تعذر فتح مثبت التحديث: " + (e.getMessage() == null
+                            ? e.getClass().getSimpleName() : e.getMessage()),
+                    Toast.LENGTH_LONG).show();
         }
     }
 }
