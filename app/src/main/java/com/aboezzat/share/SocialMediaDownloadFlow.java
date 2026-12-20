@@ -13,6 +13,8 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.VideoView;
+import android.widget.MediaController;
 import android.widget.TextView;
 import android.net.Uri;
 import android.os.Handler;
@@ -109,7 +111,15 @@ final class SocialMediaDownloadFlow {
         } catch (Exception ignored) { return false; }
     }
 
+    interface PreviewListener {
+        void onPreviewReady(String title, String mediaUrl, Map<String, String> headers);
+    }
+
     static void start(Activity activity, String pageUrl) {
+        start(activity, pageUrl, null);
+    }
+
+    static void start(Activity activity, String pageUrl, PreviewListener previewListener) {
         if (activity == null || activity.isFinishing()) return;
         if (!isSupportedPage(pageUrl)) {
             Toast.makeText(activity, "رابط المنصة غير مدعوم", Toast.LENGTH_LONG).show();
@@ -121,8 +131,7 @@ final class SocialMediaDownloadFlow {
         PENDING_AUDIO_HEADERS.remove(pageUrl);
         // Every supported platform now uses the same configurable extraction pipeline.
         // The saved global order is the fallback; a platform-specific order overrides it.
-        startUniversalBrowserCapture(activity, pageUrl);
-        return;
+        startUniversalBrowserCapture(activity, pageUrl, previewListener);
     }
 
     // Extraction overlay with live phase, attempt counter and active extractor.
@@ -400,11 +409,17 @@ final class SocialMediaDownloadFlow {
 
     private static void finishPendingOptions(Activity activity, String pageUrl,
                                              AlertDialog loading, String platform) {
-        finishPendingOptions(activity, pageUrl, loading, platform, null);
+        finishPendingOptions(activity, pageUrl, loading, platform, null, null);
     }
 
     private static void finishPendingOptions(Activity activity, String pageUrl,
                                              AlertDialog loading, String platform, String successfulEngine) {
+        finishPendingOptions(activity, pageUrl, loading, platform, successfulEngine, null);
+    }
+
+    private static void finishPendingOptions(Activity activity, String pageUrl,
+                                             AlertDialog loading, String platform, String successfulEngine,
+                                             PreviewListener previewListener) {
         if (activity == null || activity.isFinishing()) return;
         ArrayList<Option> collected = PENDING_OPTIONS.remove(pageUrl);
         LinkedHashMap<String, Option> unique = new LinkedHashMap<>();
@@ -424,7 +439,7 @@ final class SocialMediaDownloadFlow {
                 showFailure(activity, pageUrl, "فشلت طرق الاستخراج الثلاث؛ تم حفظ تفاصيل المحاولات في تقرير التشخيص.");
             }
         } else {
-            showChooser(activity, pageUrl, finalOptions, platform, successfulEngine);
+            showChooser(activity, pageUrl, finalOptions, platform, successfulEngine, previewListener);
         }
     }
 
@@ -445,6 +460,7 @@ final class SocialMediaDownloadFlow {
         if (value.startsWith("web_android")) return "WebView Android";
         if (value.startsWith("web_windows")) return "WebView Windows";
         if (value.startsWith("yt_dlp")) return "yt-dlp • المحرك الشامل";
+        if (value.startsWith("youtube_native")) return "YouTube QuickJS";
         if (value.startsWith("newpipe")) return "NewPipe";
         if (value.startsWith("fast")) return "FastMediaExtractor";
         if (value.startsWith("youtube")) return "YouTube Direct";
@@ -469,15 +485,17 @@ final class SocialMediaDownloadFlow {
         final String pageUrl;
         final AlertDialog loading;
         final List<String> order;
+        final PreviewListener previewListener;
         final List<String> skipped = new ArrayList<>();
         int index = 0;
         String successfulEngine = null;
-        OrderedExtraction(Activity a, String url, AlertDialog dialog) {
-            activity = a; pageUrl = url; loading = dialog;
-            List<String> configured = ExtractorSettingsDialog.orderForUrl(a, url);
+        OrderedExtraction(Activity a, String url, AlertDialog dialog, PreviewListener listener) {
+            activity = a; pageUrl = url; loading = dialog; previewListener = listener;
+            List<String> configured = ExtractorSettingsDialog.enabledOrderForUrl(a, url);
             ArrayList<String> supported = new ArrayList<>();
             for (String id : configured) {
-                if ("newpipe".equals(id) && !NewPipeDirectExtractor.supportsUrl(url)) {
+                if (("newpipe".equals(id) || "youtube_native".equals(id))
+                        && !NewPipeDirectExtractor.supportsUrl(url)) {
                     skipped.add(id);
                 } else {
                     supported.add(id);
@@ -490,8 +508,12 @@ final class SocialMediaDownloadFlow {
     }
 
     static void startUniversalBrowserCapture(Activity activity, String pageUrl) {
+        startUniversalBrowserCapture(activity, pageUrl, null);
+    }
+
+    private static void startUniversalBrowserCapture(Activity activity, String pageUrl, PreviewListener previewListener) {
         if (activity == null || activity.isFinishing()) return;
-        OrderedExtraction state = new OrderedExtraction(activity, pageUrl, showExtractionLoading(activity));
+        OrderedExtraction state = new OrderedExtraction(activity, pageUrl, showExtractionLoading(activity), previewListener);
         DownloadDiagnostics.recordExtraction(activity, pageUrl,
                 "ترتيب التنفيذ الفعلي للمحركات المدعومة: " + state.order);
         for (String skipped : state.skipped) {
@@ -501,11 +523,157 @@ final class SocialMediaDownloadFlow {
         runNextOrderedEngine(state);
     }
 
+    private static void showYtDlpPlaylistPicker(Activity activity, String title,
+            List<YtDlpPackageEngine.PlaylistEntry> entries, boolean limited) {
+        if (activity == null || activity.isFinishing() || entries == null || entries.isEmpty()) return;
+        String[] labels = new String[entries.size()];
+        boolean[] checked = new boolean[entries.size()];
+        for (int i = 0; i < entries.size(); i++) {
+            YtDlpPackageEngine.PlaylistEntry entry = entries.get(i);
+            String duration = entry.duration > 0
+                    ? " • " + (entry.duration / 60) + ":" + String.format(Locale.ROOT, "%02d", entry.duration % 60)
+                    : "";
+            labels[i] = (i + 1) + ". " + entry.title + duration;
+        }
+        String heading = (title == null || title.trim().isEmpty() ? "قائمة تشغيل" : title)
+                + "\nحدد فيديو واحدًا أو أكثر لإضافتهم إلى مدير التنزيلات."
+                + "\nسيتم اختيار أفضل جودة متاحة تلقائيًا لكل فيديو."
+                + (limited ? "\nتم عرض أول 50 عنصرًا فقط لتجنب استهلاك الذاكرة." : "");
+        AlertDialog picker = new AlertDialog.Builder(activity)
+                .setTitle("قائمة التشغيل")
+                .setMessage(heading)
+                .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> checked[which] = isChecked)
+                .setPositiveButton("تنزيل المحدد", null)
+                .setNeutralButton("معاينة فيديو", null)
+                .setNegativeButton("إغلاق", null)
+                .create();
+        picker.setOnShowListener(ignored -> {
+            android.widget.Button download = picker.getButton(AlertDialog.BUTTON_POSITIVE);
+            android.widget.Button preview = picker.getButton(AlertDialog.BUTTON_NEUTRAL);
+            download.setTextColor(Color.WHITE);
+            preview.setTextColor(Color.WHITE);
+            picker.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Color.WHITE);
+            download.setOnClickListener(v -> {
+                ArrayList<Integer> selected = new ArrayList<>();
+                for (int i = 0; i < checked.length; i++) if (checked[i]) selected.add(i);
+                if (selected.isEmpty()) {
+                    Toast.makeText(activity, "حدد فيديو واحدًا على الأقل", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                picker.dismiss();
+                Toast.makeText(activity, "تمت إضافة " + selected.size() + " فيديو إلى تجهيز قائمة التنزيل", Toast.LENGTH_SHORT).show();
+                enqueuePlaylistEntries(activity, entries, selected, 0, 0, 0);
+            });
+            preview.setOnClickListener(v -> {
+                int index = -1;
+                for (int i = 0; i < checked.length; i++) if (checked[i]) { index = i; break; }
+                if (index < 0) {
+                    Toast.makeText(activity, "حدد فيديو واحدًا للمعاينة أولاً", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                picker.dismiss();
+                start(activity, entries.get(index).url);
+            });
+        });
+        picker.show();
+    }
+
+    private static void enqueuePlaylistEntries(Activity activity,
+            List<YtDlpPackageEngine.PlaylistEntry> entries, List<Integer> selected,
+            int cursor, int queued, int failed) {
+        if (activity == null || activity.isFinishing()) return;
+        if (cursor >= selected.size()) {
+            final int added = queued;
+            final int skipped = failed;
+            MAIN.post(() -> {
+                if (!activity.isFinishing()) Toast.makeText(activity,
+                        "اكتمل تجهيز القائمة: أُضيف " + added + " وفشل " + skipped,
+                        Toast.LENGTH_LONG).show();
+            });
+            return;
+        }
+        int entryIndex = selected.get(cursor);
+        if (entryIndex < 0 || entryIndex >= entries.size()) {
+            enqueuePlaylistEntries(activity, entries, selected, cursor + 1, queued, failed + 1);
+            return;
+        }
+        YtDlpPackageEngine.PlaylistEntry entry = entries.get(entryIndex);
+        DownloadDiagnostics.recordExtraction(activity, entry.url,
+                "بدء تجهيز عنصر قائمة التشغيل " + (cursor + 1) + "/" + selected.size());
+        WORKER.execute(() -> YtDlpPackageEngine.extract(activity, entry.url,
+                new YtDlpPackageEngine.Callback() {
+            @Override public void onProgress(String stage) {
+                DownloadDiagnostics.recordExtraction(activity, entry.url, "yt-dlp playlist: " + stage);
+            }
+            @Override public void onSuccess(ExtractionResult result) {
+                ExtractionResult.Format best = choosePlaylistFormat(result);
+                MAIN.post(() -> {
+                    if (activity.isFinishing()) return;
+                    if (best == null) {
+                        DownloadDiagnostics.recordExtraction(activity, entry.url,
+                                "لم يتم العثور على صيغة فيديو أو صوت قابلة للتنزيل.");
+                        enqueuePlaylistEntries(activity, entries, selected, cursor + 1, queued, failed + 1);
+                        return;
+                    }
+                    String title = result.title == null || result.title.trim().isEmpty()
+                            ? entry.title : result.title;
+                    String referer = entry.url;
+                    String lower = best.url.toLowerCase(Locale.ROOT);
+                    if (lower.contains(".m3u8") || lower.contains(".mpd")) {
+                        BrowserFileDownloader.startAdaptiveVideo(activity, best.url, referer, title, best.headers);
+                    } else if (best.audioOnly) {
+                        BrowserFileDownloader.startMp3(activity, best.url, referer, title, best.headers);
+                    } else if (!best.audioUrl.isEmpty()) {
+                        BrowserFileDownloader.startMux(activity, best.url, best.audioUrl, referer,
+                                title, result.thumbnailUrl, best.headers);
+                    } else {
+                        BrowserFileDownloader.start(activity, best.url, "video", best.mimeType,
+                                referer, title, result.thumbnailUrl, best.headers);
+                    }
+                    DownloadDiagnostics.recordExtraction(activity, entry.url,
+                            "تم إرسال العنصر إلى طابور التنزيل باستخدام الصيغة: " + best.label);
+                    enqueuePlaylistEntries(activity, entries, selected, cursor + 1, queued + 1, failed);
+                });
+            }
+            @Override public void onPlaylist(String nestedTitle,
+                    List<YtDlpPackageEngine.PlaylistEntry> nested, boolean nestedLimited) {
+                MAIN.post(() -> enqueuePlaylistEntries(activity, entries, selected,
+                        cursor + 1, queued, failed + 1));
+            }
+            @Override public void onFailure(String reason) {
+                DownloadDiagnostics.recordExtraction(activity, entry.url, "فشل تجهيز عنصر القائمة: " + reason);
+                MAIN.post(() -> enqueuePlaylistEntries(activity, entries, selected,
+                        cursor + 1, queued, failed + 1));
+            }
+        }));
+    }
+
+    private static ExtractionResult.Format choosePlaylistFormat(ExtractionResult result) {
+        if (result == null || result.formats == null || result.formats.isEmpty()) return null;
+        ExtractionResult.Format bestVideo = null;
+        ExtractionResult.Format bestAudio = null;
+        for (ExtractionResult.Format format : result.formats) {
+            if (format == null || format.url.isEmpty()) continue;
+            if (format.audioOnly) {
+                if (bestAudio == null || format.bitrate > bestAudio.bitrate) bestAudio = format;
+                continue;
+            }
+            if (bestVideo == null
+                    || format.height > bestVideo.height
+                    || (format.height == bestVideo.height && !format.videoOnly && bestVideo.videoOnly)
+                    || (format.height == bestVideo.height && format.videoOnly == bestVideo.videoOnly
+                        && format.bitrate > bestVideo.bitrate)) {
+                bestVideo = format;
+            }
+        }
+        return bestVideo != null ? bestVideo : bestAudio;
+    }
+
     private static void runNextOrderedEngine(OrderedExtraction state) {
         Activity activity = state.activity;
         if (activity.isFinishing() || !state.loading.isShowing()) return;
         if (state.index >= state.order.size()) {
-            finishPendingOptions(activity, state.pageUrl, state.loading, "وسائط", state.successfulEngine);
+            finishPendingOptions(activity, state.pageUrl, state.loading, "وسائط", state.successfulEngine, state.previewListener);
             return;
         }
         String engine = state.order.get(state.index++);
@@ -514,15 +682,7 @@ final class SocialMediaDownloadFlow {
         DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
                 "بدء المحرك " + attempt + "/" + state.order.size() + ": " + engine);
         if ("yt_dlp".equals(engine)) {
-            if (!YtDlpPackageEngine.isInstalled(activity)) {
-                DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
-                        "تم تجاوز yt-dlp: حزمة التشغيل المنفصلة غير مثبتة؛ الانتقال للمحركات الاحتياطية.");
-                MAIN.post(() -> {
-                    DownloaderRuntimeInstaller.offer(activity);
-                    runNextOrderedEngine(state);
-                });
-                return;
-            }
+            // yt-dlp is embedded in this APK; no companion package installation is required.
             WORKER.execute(() -> YtDlpPackageEngine.extract(activity, state.pageUrl,
                     new YtDlpPackageEngine.Callback() {
                 @Override public void onProgress(String stage) {
@@ -556,10 +716,64 @@ final class SocialMediaDownloadFlow {
                         runNextOrderedEngine(state);
                     });
                 }
+                @Override public void onPlaylist(String title,
+                        List<YtDlpPackageEngine.PlaylistEntry> entries, boolean limited) {
+                    MAIN.post(() -> {
+                        if (state.activity.isFinishing() || !state.loading.isShowing()) return;
+                        state.loading.dismiss();
+                        showYtDlpPlaylistPicker(activity, title, entries, limited);
+                        DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                                "اكتشف yt-dlp قائمة تشغيل بها " + entries.size()
+                                        + " عنصرًا" + (limited ? " (تم تحديد أول 50 عنصرًا)." : "."));
+                    });
+                }
                 @Override public void onFailure(String reason) {
                     MAIN.post(() -> {
                         DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
                                 "فشل yt-dlp: " + reason);
+                        runNextOrderedEngine(state);
+                    });
+                }
+            }));
+            return;
+        }
+        if ("youtube_native".equals(engine)) {
+            WORKER.execute(() -> YoutubeQuickJsFallback.extract(activity, state.pageUrl,
+                    new YoutubeQuickJsFallback.Callback() {
+                @Override public void onProgress(String stage) {
+                    DownloadDiagnostics.recordExtraction(activity, state.pageUrl, "YouTube QuickJS: " + stage);
+                }
+                @Override public void onSuccess(ExtractionResult result) {
+                    ArrayList<Option> options = new ArrayList<>();
+                    for (ExtractionResult.Format format : result.formats) {
+                        if (format == null) continue;
+                        if (format.audioOnly) {
+                            options.add(new Option("MP3 / صوت • " + format.label, format.url, null,
+                                    result.title, format.headers));
+                        } else if (!format.url.isEmpty()) {
+                            options.add(new Option(format.label, format.url,
+                                    format.audioUrl.isEmpty() ? null : format.audioUrl,
+                                    result.title, format.headers));
+                        }
+                    }
+                    MAIN.post(() -> {
+                        if (state.activity.isFinishing() || !state.loading.isShowing()) return;
+                        if (!options.isEmpty()) {
+                            if (state.successfulEngine == null) state.successfulEngine = "YouTube QuickJS";
+                            DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                                    "نجح YouTube QuickJS وأعاد " + options.size() + " صيغة.");
+                            addPendingOptions(state.pageUrl, options);
+                        } else {
+                            DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                                    "YouTube QuickJS لم يُرجع صيغًا قابلة للاستخدام.");
+                        }
+                        runNextOrderedEngine(state);
+                    });
+                }
+                @Override public void onFailure(String reason) {
+                    MAIN.post(() -> {
+                        DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                                "فشل YouTube QuickJS: " + reason);
                         runNextOrderedEngine(state);
                     });
                 }
@@ -1065,10 +1279,14 @@ final class SocialMediaDownloadFlow {
     }
 
     private static void showChooser(Activity activity, String referer, ArrayList<Option> options, String platform) {
-        showChooser(activity, referer, options, platform, null);
+        showChooser(activity, referer, options, platform, null, null);
     }
 
     private static void showChooser(Activity activity, String referer, ArrayList<Option> options, String platform, String successfulEngine) {
+        showChooser(activity, referer, options, platform, successfulEngine, null);
+    }
+
+    private static void showChooser(Activity activity, String referer, ArrayList<Option> options, String platform, String successfulEngine, PreviewListener previewListener) {
         if (options == null || options.isEmpty()) {
             showFailure(activity, referer, "لم تُرجع المنصة أي جودة قابلة للتنزيل");
             return;
@@ -1116,13 +1334,95 @@ final class SocialMediaDownloadFlow {
         root.addView(heading, headingParams);
 
         TextView hint = new TextView(activity);
-        hint.setText("اختر الجودة المناسبة، أو انتقل إلى تنزيل الصوت فقط");
+        hint.setText("شاهد معاينة الفيديو أولاً، ثم اختر الجودة أو نزّل الصوت فقط");
         hint.setTextColor(muted);
         hint.setTextSize(12);
         hint.setGravity(Gravity.RIGHT);
         LinearLayout.LayoutParams hintParams = centeredParams();
         hintParams.topMargin = dp(activity, 4);
         root.addView(hint, hintParams);
+
+        // Inline preview, matching the reference flow: inspect the media before choosing a download.
+        Option previewOption = null;
+        for (Option candidate : options) {
+            if (candidate != null && candidate.video != null && !candidate.video.trim().isEmpty()) {
+                previewOption = candidate;
+                if (candidate.audio == null || candidate.audio.trim().isEmpty()
+                        || candidate.video.toLowerCase(Locale.ROOT).contains(".m3u8")) break;
+            }
+        }
+        if (previewOption != null) {
+            if (previewListener != null) {
+                try {
+                    previewListener.onPreviewReady(
+                            previewOption.title == null ? "" : previewOption.title,
+                            previewOption.video, previewOption.headers);
+                } catch (Exception ignored) { }
+            }
+            LinearLayout previewCard = new LinearLayout(activity);
+            previewCard.setOrientation(LinearLayout.VERTICAL);
+            previewCard.setPadding(dp(activity, 9), dp(activity, 9), dp(activity, 9), dp(activity, 9));
+            GradientDrawable previewBg = new GradientDrawable();
+            previewBg.setColor(Color.rgb(239, 243, 248));
+            previewBg.setCornerRadius(dp(activity, 16));
+            previewCard.setBackground(previewBg);
+            LinearLayout.LayoutParams previewCardParams = new LinearLayout.LayoutParams(-1, -2);
+            previewCardParams.topMargin = dp(activity, 13);
+            root.addView(previewCard, previewCardParams);
+
+            TextView previewTitle = new TextView(activity);
+            previewTitle.setText("معاينة الفيديو");
+            previewTitle.setTextColor(ink);
+            previewTitle.setTextSize(13);
+            previewTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            previewCard.addView(previewTitle);
+
+            FrameLayout videoFrame = new FrameLayout(activity);
+            videoFrame.setBackgroundColor(Color.BLACK);
+            LinearLayout.LayoutParams videoFrameParams = new LinearLayout.LayoutParams(-1, dp(activity, 190));
+            videoFrameParams.topMargin = dp(activity, 7);
+            previewCard.addView(videoFrame, videoFrameParams);
+            VideoView videoPreview = new VideoView(activity);
+            videoFrame.addView(videoPreview, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+            MediaController mediaControls = new MediaController(activity);
+            mediaControls.setAnchorView(videoFrame);
+            videoPreview.setMediaController(mediaControls);
+            try {
+                if (previewOption.headers != null && !previewOption.headers.isEmpty())
+                    videoPreview.setVideoURI(Uri.parse(previewOption.video), previewOption.headers);
+                else videoPreview.setVideoURI(Uri.parse(previewOption.video));
+                videoPreview.setOnPreparedListener(player -> {
+                    player.setLooping(false);
+                    mediaControls.show(5000);
+                });
+                videoPreview.setOnErrorListener((player, what, extra) -> {
+                    Toast.makeText(activity, "تعذرت معاينة هذا المسار؛ يمكنك تجربة جودة أخرى.", Toast.LENGTH_LONG).show();
+                    return true;
+                });
+            } catch (Exception previewError) {
+                TextView unavailable = new TextView(activity);
+                unavailable.setText("المعاينة غير متاحة لهذا المسار");
+                unavailable.setTextColor(Color.WHITE);
+                unavailable.setGravity(Gravity.CENTER);
+                videoFrame.addView(unavailable, new FrameLayout.LayoutParams(-1, -1));
+            }
+            TextView previewName = new TextView(activity);
+            previewName.setText(previewOption.title == null || previewOption.title.trim().isEmpty()
+                    ? "وسائط المصدر" : previewOption.title);
+            previewName.setTextColor(ink);
+            previewName.setTextSize(12);
+            previewName.setMaxLines(2);
+            LinearLayout.LayoutParams previewNameParams = new LinearLayout.LayoutParams(-1, -2);
+            previewNameParams.topMargin = dp(activity, 7);
+            previewCard.addView(previewName, previewNameParams);
+            if (previewOption.audio != null && !previewOption.audio.trim().isEmpty()) {
+                TextView silentHint = new TextView(activity);
+                silentHint.setText("قد تعمل المعاينة بدون صوت لأن الصوت يُنزّل كمسار منفصل.");
+                silentHint.setTextColor(muted);
+                silentHint.setTextSize(10);
+                previewCard.addView(silentHint);
+            }
+        }
 
         final AlertDialog[] chooserHolder = new AlertDialog[1];
         for (int i = 0; i < options.size(); i++) {

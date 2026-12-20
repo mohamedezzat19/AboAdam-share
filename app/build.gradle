@@ -1,11 +1,18 @@
 plugins {
     id 'com.android.application'
+    id 'com.chaquo.python'
 }
 
 def ciVersionCode = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
 def ciVersionName = "1.0.${ciVersionCode}"
 
 android {
+    sourceSets {
+        main {
+            python.srcDir '../runtime-python/src/main/python'
+        }
+    }
+
     namespace 'com.aboezzat.share'
     compileSdk 34
 
@@ -48,6 +55,21 @@ android {
     }
 }
 
+chaquopy {
+    defaultConfig {
+        version = "3.11"
+        pip {
+            // Pin yt-dlp and its matching EJS scripts. Avoid the "default" extra:
+            // it includes Mutagen (GPL-2.0-or-later), which this app does not need.
+            install("yt-dlp==2026.12.12")
+            install("yt-dlp-ejs==0.9.0")
+            install("certifi==2026.11.20")
+            install("brotli==1.0.7")
+            install("pycryptodomex==3.21.0")
+        }
+    }
+}
+
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'com.google.android.material:material:1.11.0'
@@ -58,6 +80,10 @@ dependencies {
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     implementation 'com.google.zxing:core:3.5.3'
     implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+    implementation files('libs/yt-dlp-android-1.0.0.aar')
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
+    implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
 
     testImplementation 'junit:junit:4.13.2'
 }

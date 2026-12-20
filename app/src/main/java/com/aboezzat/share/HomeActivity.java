@@ -51,6 +51,8 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.VideoView;
+import android.widget.MediaController;
 import android.widget.Toast;
 
 import com.aboezzat.share.transfer.TransferForegroundService;
@@ -89,6 +91,7 @@ public final class HomeActivity extends Activity {
     private static final int PICK_WEB_FILES = 7104;
     private static final int PICK_QR_IMAGE = 7106;
     private static final int PICK_VIDEO_FALLBACK = 7107;
+    static final int PICK_YTDLP_COOKIES = 7110;
     private static final int REQUEST_NOTIFICATIONS = 7102;
     private static final int REQUEST_MEDIA_PERMISSIONS = 7105;
     private String pendingMediaKind = "";
@@ -107,6 +110,23 @@ public final class HomeActivity extends Activity {
     private LinearLayout root;
     private LinearLayout bottomNav;
     private boolean downloaderMode;
+    private LinearLayout linkPreviewCard;
+    private ImageView linkPreviewImage;
+    private TextView linkPreviewTitle;
+    private TextView linkPreviewDuration;
+    private LinearLayout extractedPreviewCard;
+    private TextView extractedPreviewTitle;
+    private VideoView extractedPreviewVideo;
+    private MediaController extractedPreviewControls;
+    private String previewRequestedUrl = "";
+    private final Handler previewHandler = new Handler(Looper.getMainLooper());
+    private final Runnable previewTask = new Runnable() {
+        @Override public void run() {
+            if (linkPreviewCard == null || !downloaderMode) return;
+            View tag = linkPreviewCard.getTag() instanceof View ? (View) linkPreviewCard.getTag() : null;
+            if (tag instanceof EditText) loadLinkPreview(((EditText) tag).getText().toString().trim());
+        }
+    };
     private final LruCache<String, Bitmap> thumbnailCache = new LruCache<>(32);
     private final Set<String> thumbnailLoading = ConcurrentHashMap.newKeySet();
     private TextView connectionText;
@@ -158,6 +178,7 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        BrowserFileDownloader.recoverInterrupted(getApplicationContext());
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
         getWindow().getDecorView().setSystemUiVisibility(0);
@@ -190,6 +211,9 @@ public final class HomeActivity extends Activity {
         // The foreground work service owns the transfer lifetime; closing this UI
         // must not cancel an active sender or shut down its background worker.
         mediaExecutor.shutdown();
+        if (extractedPreviewVideo != null) {
+            try { extractedPreviewVideo.stopPlayback(); } catch (Exception ignored) { }
+        }
         if (webShareServer != null) webShareServer.close();
         super.onDestroy();
     }
@@ -366,7 +390,80 @@ public final class HomeActivity extends Activity {
             return false;
         });
         inputCard.addView(analyze, params(-1, 50, 0, 0, 0, 0));
-        page.addView(inputCard, params(-1, -2, 0, 0, 0, 18));
+        page.addView(inputCard, params(-1, -2, 0, 0, 0, 12));
+
+        linkPreviewCard = new LinearLayout(this);
+        linkPreviewCard.setOrientation(LinearLayout.HORIZONTAL);
+        linkPreviewCard.setGravity(Gravity.CENTER_VERTICAL);
+        linkPreviewCard.setPadding(dp(11), dp(11), dp(11), dp(11));
+        linkPreviewCard.setBackground(round(SURFACE_2, 16, Color.rgb(48, 68, 98)));
+        linkPreviewImage = new ImageView(this);
+        linkPreviewImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        linkPreviewImage.setBackground(round(SURFACE, 10, Color.rgb(55, 76, 108)));
+        linkPreviewCard.addView(linkPreviewImage, new LinearLayout.LayoutParams(dp(112), dp(72)));
+        LinearLayout previewInfo = new LinearLayout(this);
+        previewInfo.setOrientation(LinearLayout.VERTICAL);
+        previewInfo.setPadding(dp(11), 0, 0, 0);
+        linkPreviewTitle = text("معاينة الرابط ستظهر هنا", 14, TEXT, true);
+        linkPreviewTitle.setMaxLines(2);
+        previewInfo.addView(linkPreviewTitle);
+        linkPreviewDuration = text("الصق رابطًا لعرض العنوان والصورة المصغّرة", 11, MUTED, false);
+        LinearLayout.LayoutParams previewSub = params(-1, -2, 0, 0, 0, 0);
+        previewSub.topMargin = dp(5);
+        previewInfo.addView(linkPreviewDuration, previewSub);
+        linkPreviewCard.addView(previewInfo, new LinearLayout.LayoutParams(0, -2, 1));
+        linkPreviewCard.setVisibility(View.GONE);
+        linkPreviewCard.setTag(url);
+        page.addView(linkPreviewCard, params(-1, -2, 0, 0, 0, 8));
+
+        extractedPreviewCard = new LinearLayout(this);
+        extractedPreviewCard.setOrientation(LinearLayout.VERTICAL);
+        extractedPreviewCard.setPadding(dp(11), dp(10), dp(11), dp(10));
+        extractedPreviewCard.setBackground(round(SURFACE_2, 16, Color.rgb(48, 68, 98)));
+        extractedPreviewTitle = text("معاينة الفيديو المستخرج", 13, TEXT, true);
+        extractedPreviewCard.addView(extractedPreviewTitle, params(-1, -2, 0, 0, 0, 0));
+        FrameLayout extractedFrame = new FrameLayout(this);
+        extractedFrame.setBackgroundColor(Color.BLACK);
+        LinearLayout.LayoutParams extractedFrameParams = params(-1, dp(205), 0, 0, 0, 0);
+        extractedFrameParams.topMargin = dp(8);
+        extractedPreviewCard.addView(extractedFrame, extractedFrameParams);
+        extractedPreviewVideo = new VideoView(this);
+        extractedFrame.addView(extractedPreviewVideo, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        extractedPreviewControls = new MediaController(this);
+        extractedPreviewControls.setAnchorView(extractedFrame);
+        extractedPreviewVideo.setMediaController(extractedPreviewControls);
+        extractedPreviewVideo.setOnPreparedListener(player -> {
+            player.setLooping(false);
+            extractedPreviewControls.show(0);
+        });
+        extractedPreviewVideo.setOnErrorListener((player, what, extra) -> {
+            toast("تعذرت معاينة هذا المسار على المشغل الداخلي؛ جرّب اختيار جودة أخرى.");
+            return true;
+        });
+        extractedPreviewCard.setVisibility(View.GONE);
+        page.addView(extractedPreviewCard, params(-1, -2, 0, 0, 0, 15));
+
+        url.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence value, int start, int before, int count) {
+                previewHandler.removeCallbacks(previewTask);
+                String candidate = value == null ? "" : value.toString().trim();
+                if (extractedPreviewVideo != null) {
+                    try { extractedPreviewVideo.stopPlayback(); } catch (Exception ignored) { }
+                    extractedPreviewCard.setVisibility(View.GONE);
+                }
+                if (candidate.isEmpty()) {
+                    linkPreviewCard.setVisibility(View.GONE);
+                } else {
+                    linkPreviewCard.setVisibility(View.VISIBLE);
+                    linkPreviewImage.setImageDrawable(null);
+                    linkPreviewTitle.setText("جاري قراءة بيانات الرابط…");
+                    linkPreviewDuration.setText("نجهّز معاينة الصفحة");
+                    previewHandler.postDelayed(previewTask, 650L);
+                }
+            }
+            @Override public void afterTextChanged(android.text.Editable value) {}
+        });
 
         page.addView(sectionTitle("التنزيلات", "تابع الملفات التي يجري تنزيلها أو اكتملت"),
                 params(-1, -2, 0, 0, 0, 8));
@@ -376,6 +473,156 @@ public final class HomeActivity extends Activity {
                 new LinearLayout.LayoutParams(-1, dp(118)));
         page.addView(text("للتنزيل من منصات التواصل: افتح الفيديو ثم مشاركة ← AboAdam Share. ستظهر خيارات الفيديو والصوت والجودات التي يوفرها المصدر.",
                 12, MUTED, false), params(-1, -2, 0, 0, 0, 18));
+    }
+
+    private void loadLinkPreview(String rawUrl) {
+        String url = SocialMediaDownloadFlow.findUrl(rawUrl);
+        if (url == null || linkPreviewCard == null) return;
+        if (url.equals(previewRequestedUrl)) return;
+        previewRequestedUrl = url;
+        linkPreviewTitle.setText("جاري جلب عنوان الفيديو…");
+        linkPreviewDuration.setText(Uri.parse(url).getHost());
+        mediaExecutor.execute(() -> {
+            String title = "";
+            String imageUrl = "";
+            String duration = "";
+            java.net.HttpURLConnection connection = null;
+            try {
+                java.net.URL target = new java.net.URL(url);
+                connection = (java.net.HttpURLConnection) target.openConnection();
+                connection.setConnectTimeout(7000);
+                connection.setReadTimeout(7000);
+                connection.setInstanceFollowRedirects(true);
+                connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36");
+                connection.setRequestProperty("Accept", "text/html,application/xhtml+xml");
+                connection.connect();
+                StringBuilder html = new StringBuilder();
+                try (java.io.InputStream in = connection.getInputStream()) {
+                    byte[] buffer = new byte[8192];
+                    int count;
+                    while ((count = in.read(buffer)) > 0 && html.length() < 512 * 1024)
+                        html.append(new String(buffer, 0, count, java.nio.charset.StandardCharsets.UTF_8));
+                }
+                String source = html.toString();
+                title = metaContent(source, "og:title");
+                if (title.isEmpty()) title = htmlTitle(source);
+                imageUrl = metaContent(source, "og:image");
+                if (imageUrl.isEmpty()) imageUrl = metaContent(source, "twitter:image");
+                duration = metaContent(source, "video:duration");
+                if (duration.isEmpty()) duration = metaContent(source, "og:video:duration");
+            } catch (Exception ignored) {
+                title = "";
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+            final String foundTitle = title;
+            final String foundImage = imageUrl;
+            final String foundDuration = duration;
+            main.post(() -> {
+                if (isFinishing() || linkPreviewCard == null || !url.equals(previewRequestedUrl)) return;
+                linkPreviewTitle.setText(foundTitle.isEmpty() ? "تعذّر قراءة عنوان الصفحة" : foundTitle);
+                String sub = Uri.parse(url).getHost();
+                if (!foundDuration.isEmpty()) sub += " • " + formatPreviewDuration(foundDuration);
+                linkPreviewDuration.setText(sub);
+                if (!foundImage.isEmpty()) loadPreviewImage(foundImage, url);
+            });
+        });
+    }
+
+    private static String metaContent(String html, String property) {
+        String escaped = java.util.regex.Pattern.quote(property);
+        java.util.regex.Pattern p = java.util.regex.Pattern.compile(
+                "(?is)<meta[^>]+(?:property|name)\\s*=\\s*['\\\"]" + escaped
+                + "['\\\"][^>]+content\\s*=\\s*['\\\"]([^'\\\"]+)");
+        java.util.regex.Matcher m = p.matcher(html);
+        boolean found = m.find();
+        if (!found) {
+            p = java.util.regex.Pattern.compile("(?is)<meta[^>]+content\\s*=\\s*['\\\"]([^'\\\"]+)['\\\"][^>]+(?:property|name)\\s*=\\s*['\\\"]"
+                    + escaped + "['\\\"]");
+            m = p.matcher(html);
+            found = m.find();
+        }
+        if (!found) return "";
+        return android.text.Html.fromHtml(m.group(1), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim();
+    }
+
+    private static String htmlTitle(String html) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?is)<title[^>]*>(.*?)</title>").matcher(html);
+        return m.find() ? android.text.Html.fromHtml(m.group(1), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim() : "";
+    }
+
+    private static String formatPreviewDuration(String raw) {
+        if (raw == null) return "";
+        String value = raw.trim();
+        try {
+            long seconds = Long.parseLong(value);
+            return String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
+        } catch (Exception ignored) { }
+        // Open Graph duration may be ISO-8601 (for example PT1H2M3S).
+        java.util.regex.Matcher iso = java.util.regex.Pattern.compile(
+                "(?i)^PT(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+(?:\\.\\d+)?)S)?$").matcher(value);
+        if (iso.matches()) {
+            try {
+                long hours = iso.group(1) == null ? 0 : Long.parseLong(iso.group(1));
+                long minutes = iso.group(2) == null ? 0 : Long.parseLong(iso.group(2));
+                long secs = iso.group(3) == null ? 0 : (long) Double.parseDouble(iso.group(3));
+                long total = hours * 3600L + minutes * 60L + secs;
+                return hours > 0
+                        ? String.format(Locale.ROOT, "%d:%02d:%02d", total / 3600, (total / 60) % 60, total % 60)
+                        : String.format(Locale.ROOT, "%d:%02d", total / 60, total % 60);
+            } catch (Exception ignored) { }
+        }
+        return value;
+    }
+
+    private void loadPreviewImage(String imageUrl, String pageUrl) {
+        mediaExecutor.execute(() -> {
+            Bitmap bitmap = null;
+            java.net.HttpURLConnection connection = null;
+            try {
+                java.net.URL resolvedImage = new java.net.URL(new java.net.URL(pageUrl), imageUrl);
+                connection = (java.net.HttpURLConnection) resolvedImage.openConnection();
+                connection.setConnectTimeout(6000);
+                connection.setReadTimeout(6000);
+                connection.setInstanceFollowRedirects(true);
+                connection.setRequestProperty("User-Agent", "Mozilla/5.0");
+                int declaredLength = connection.getContentLength();
+                if (declaredLength < 0 || declaredLength <= 3 * 1024 * 1024) {
+                    try (java.io.InputStream in = connection.getInputStream();
+                         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+                        byte[] buffer = new byte[8192];
+                        int count;
+                        int total = 0;
+                        while ((count = in.read(buffer)) != -1) {
+                            total += count;
+                            if (total > 3 * 1024 * 1024) break;
+                            out.write(buffer, 0, count);
+                        }
+                        if (total <= 3 * 1024 * 1024) {
+                            byte[] bytes = out.toByteArray();
+                            BitmapFactory.Options bounds = new BitmapFactory.Options();
+                            bounds.inJustDecodeBounds = true;
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+                            BitmapFactory.Options decode = new BitmapFactory.Options();
+                            int largest = Math.max(bounds.outWidth, bounds.outHeight);
+                            while (largest > 640) {
+                                decode.inSampleSize *= 2;
+                                largest /= 2;
+                            }
+                            bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, decode);
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+            final Bitmap result = bitmap;
+            main.post(() -> {
+                if (result != null && linkPreviewCard != null && pageUrl.equals(previewRequestedUrl))
+                    linkPreviewImage.setImageBitmap(result);
+            });
+        });
     }
 
     private View actionCard(String title, String subtitle, int iconRes, int[] colors, Runnable action) {
@@ -1051,9 +1298,29 @@ public final class HomeActivity extends Activity {
             InputMethodManager keyboard = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
             if (keyboard != null) keyboard.hideSoftInputFromWindow(editText.getWindowToken(), 0);
         } catch (Exception ignored) { }
-        if (SocialMediaDownloadFlow.isSupportedPage(value))
-            SocialMediaDownloadFlow.start(this, value);
-        else BrowserFileDownloader.start(this, value, "video", "video/mp4", value);
+        if (SocialMediaDownloadFlow.isSupportedPage(value)) {
+            previewRequestedUrl = value;
+            SocialMediaDownloadFlow.start(this, value, (title, mediaUrl, headers) ->
+                    main.post(() -> showExtractedPreview(value, title, mediaUrl, headers)));
+        } else BrowserFileDownloader.start(this, value, "video", "video/mp4", value);
+    }
+
+    private void showExtractedPreview(String sourceUrl, String title, String mediaUrl,
+                                      java.util.Map<String, String> headers) {
+        if (isFinishing() || extractedPreviewVideo == null || !sourceUrl.equals(previewRequestedUrl)) return;
+        try {
+            extractedPreviewVideo.stopPlayback();
+            extractedPreviewTitle.setText(title == null || title.trim().isEmpty()
+                    ? "معاينة الفيديو المستخرج" : title);
+            if (headers != null && !headers.isEmpty())
+                extractedPreviewVideo.setVideoURI(Uri.parse(mediaUrl), headers);
+            else extractedPreviewVideo.setVideoURI(Uri.parse(mediaUrl));
+            extractedPreviewCard.setVisibility(View.VISIBLE);
+            extractedPreviewCard.requestLayout();
+        } catch (Exception error) {
+            extractedPreviewCard.setVisibility(View.GONE);
+            toast("تعذر تجهيز معاينة الفيديو.");
+        }
     }
 
     private void showDirectDownloadForUrl(String value) {
@@ -1439,6 +1706,11 @@ public final class HomeActivity extends Activity {
             if (scan.getContents() != null) handleScannedPairCode(scan.getContents());
             return;
         }
+        if (requestCode == PICK_YTDLP_COOKIES) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null)
+                importYtDlpCookies(data.getData());
+            return;
+        }
         if (requestCode == PICK_QR_IMAGE) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null)
                 decodeQrImage(data.getData());
@@ -1499,6 +1771,52 @@ public final class HomeActivity extends Activity {
         if (activeInvite != null && !activeInvite.isEmpty())
             confirmAndBeginSend(activeInvite, "الجهاز المستقبِل");
         else showInviteEntry();
+    }
+
+    private void importYtDlpCookies(Uri uri) {
+        File directory = new File(getFilesDir(), "yt-dlp");
+        File temporary = new File(directory, "cookies.txt.tmp");
+        File target = new File(directory, "cookies.txt");
+        try {
+            if (!directory.exists() && !directory.mkdirs())
+                throw new IllegalStateException("تعذر إنشاء مجلد ملفات Cookies.");
+            long copied = 0L;
+            byte[] buffer = new byte[16 * 1024];
+            try (java.io.InputStream input = getContentResolver().openInputStream(uri);
+                 FileOutputStream output = new FileOutputStream(temporary, false)) {
+                if (input == null) throw new IllegalStateException("تعذر قراءة الملف المختار.");
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    copied += count;
+                    if (copied > 4L * 1024L * 1024L)
+                        throw new IllegalArgumentException("ملف Cookies أكبر من الحد المسموح (4 ميجابايت).");
+                    output.write(buffer, 0, count);
+                }
+                output.flush();
+                output.getFD().sync();
+            }
+            byte[] header = new byte[8192];
+            int length;
+            try (FileInputStream input = new FileInputStream(temporary)) {
+                length = input.read(header);
+            }
+            String preview = length <= 0 ? "" : new String(header, 0, length, java.nio.charset.StandardCharsets.UTF_8);
+            if (!preview.contains("# Netscape HTTP Cookie File")
+                    && !preview.contains("# HTTP Cookie File")) {
+                temporary.delete();
+                throw new IllegalArgumentException("الملف ليس بصيغة Netscape cookies.txt المدعومة.");
+            }
+            if (target.exists() && !target.delete()) throw new IllegalStateException("تعذر استبدال ملف Cookies القديم.");
+            if (!temporary.renameTo(target)) throw new IllegalStateException("تعذر حفظ ملف Cookies.");
+            getSharedPreferences("extractor_preferences", MODE_PRIVATE).edit()
+                    .putBoolean("yt_dlp_cookies_enabled", true).apply();
+            Toast.makeText(this, "تم استيراد ملف Cookies بنجاح", Toast.LENGTH_LONG).show();
+        } catch (Exception error) {
+            temporary.delete();
+            Toast.makeText(this, "تعذر استيراد Cookies: "
+                    + (error.getMessage() == null ? "ملف غير صالح" : error.getMessage()),
+                    Toast.LENGTH_LONG).show();
+        }
     }
 
     private void addSelectedUri(Uri uri, Intent result) {

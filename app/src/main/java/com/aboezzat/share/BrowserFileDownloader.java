@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.LinkedHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import okhttp3.Call;
 
 import okhttp3.OkHttpClient;
@@ -54,14 +55,63 @@ final class BrowserFileDownloader {
             .build();
 
     private static final ConcurrentHashMap<Long, Call> ACTIVE_CALLS = new ConcurrentHashMap<>();
+    // Millisecond timestamps alone can collide when users queue several downloads quickly.
+    private static final AtomicLong DOWNLOAD_IDS = new AtomicLong(System.currentTimeMillis());
+
+    private static long nextDownloadId() {
+        return DOWNLOAD_IDS.updateAndGet(previous ->
+                Math.max(System.currentTimeMillis(), previous + 1L));
+    }
     private static final ConcurrentHashMap<String, Long> YOUTUBE_403_REFRESHED = new ConcurrentHashMap<>();
 
-    static void cancel(long id) {
+    static void cancel(Context context, long id) {
         Call call = ACTIVE_CALLS.get(id);
-        if (call != null) call.cancel();
+        if (call != null) {
+            call.cancel();
+            return;
+        }
+        // AsyncTask.execute uses a FIFO serial executor on supported Android versions.
+        // A queued item has no Call yet, so mark it terminal; its worker checks this
+        // state before opening a network connection.
+        if (context != null) {
+            JSONObject item = findItem(context, id);
+            if (item != null && "queued".equals(item.optString("status"))) {
+                updateCancelled(context, id);
+            }
+        }
     }
 
     private BrowserFileDownloader() {}
+
+    /**
+     * A process restart destroys AsyncTask workers and their in-memory queue. Do not leave
+     * those records looking active forever: preserve their byte counts and mark them
+     * retryable so the user can explicitly restart them from the download manager.
+     * This is recovery of the UI state, not byte-range resume.
+     */
+    static void recoverInterrupted(Context context) {
+        if (context == null) return;
+        JSONArray items = readItems(context);
+        boolean changed = false;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null) continue;
+            String status = item.optString("status", "");
+            if (!"queued".equals(status) && !"downloading".equals(status)) continue;
+            try {
+                item.put("status", "failed");
+                item.put("error", "توقف التطبيق أو أُعيد تشغيله قبل اكتمال التنزيل. اضغط إعادة المحاولة للبدء من جديد.");
+                item.put("stage", "توقف غير مكتمل — جاهز لإعادة المحاولة");
+                item.put("progress", 0);
+                changed = true;
+                BackgroundWorkService.finish(context, "download:" + item.optLong("id", -1));
+            } catch (Exception ignored) { }
+        }
+        if (changed) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putString(KEY, items.toString()).apply();
+        }
+    }
 
     // Only this app's dedicated temporary media folders are cleaned. Published downloads
     // live in MediaStore and are never touched by this routine.
@@ -144,7 +194,7 @@ final class BrowserFileDownloader {
             mime = normalizeMime(hintedMime, extension, type);
             if (extension.isEmpty()) extension = extensionForMime(mime, type);
         }
-        long id = System.currentTimeMillis();
+        long id = nextDownloadId();
         String fallbackTitle = "image".equals(type) ? "صورة" : "audio".equals(type) ? "ملف صوتي" : "فيديو";
         String title = contentTitle == null || contentTitle.trim().isEmpty() ? fallbackTitle : contentTitle.trim();
         String fileName = safeFileBase(title) + "_" + id + extension;
@@ -161,7 +211,7 @@ final class BrowserFileDownloader {
             item.put("source_url", savedReferer.isEmpty() ? target : savedReferer);
             item.put("referer", savedReferer);
             if (posterUrl != null && (posterUrl.startsWith("http://") || posterUrl.startsWith("https://"))) item.put("poster", posterUrl);
-            item.put("status", "downloading");
+            item.put("status", "queued");
             item.put("bytes", 0L);
             item.put("total", -1L);
             item.put("progress", -1);
@@ -202,6 +252,7 @@ final class BrowserFileDownloader {
         final Context app = activity.getApplicationContext();
 
         AsyncTask.execute(() -> {
+            if (!markStarted(app, recordId)) return;
             Uri destination = null;
             boolean published = false;
             long received = 0L;
@@ -282,10 +333,16 @@ final class BrowserFileDownloader {
                     try { app.getContentResolver().delete(destination, null, null); } catch (Exception ignored) {}
                 }
                 String failureReason = error.getMessage() == null ? "فشل التنزيل" : error.getMessage();
+                boolean wasCancelled = activeCallWasCancelled(recordId, failureReason);
+                if (wasCancelled) {
+                    updateCancelled(app, recordId);
+                    if (activity != null) activity.runOnUiThread(() ->
+                            Toast.makeText(activity, "تم إلغاء التنزيل", Toast.LENGTH_SHORT).show());
+                    return;
+                }
                 updateFailed(app, recordId, failureReason);
-                // Persist the actual HTTP/network failure before opening the report.
-                // This replaces the earlier "extraction started" snapshot with the
-                // current download-stage result and includes the selected media URL.
+                // Persist only genuine HTTP/network failures. User cancellation is
+                // a normal terminal state, not a diagnostic failure.
                 JSONObject failedItem = findItem(app, recordId);
                 DownloadDiagnostics.recordDownloadFailure(app, failedItem, failureReason);
                 String sourcePage = failedItem == null ? finalReferer
@@ -331,14 +388,14 @@ final class BrowserFileDownloader {
         final String source = sourceUrl.trim();
         final String pageReferer = referer == null ? "" : referer;
         final String safeTitle = title == null || title.trim().isEmpty() ? "فيديو" : title.trim();
-        final long id = System.currentTimeMillis();
+        final long id = nextDownloadId();
         final String fileName = safeFileBase(safeTitle) + "_" + id + ".mp4";
         JSONObject record = new JSONObject();
         try {
             record.put("id", id); record.put("title", safeTitle); record.put("file", fileName);
             record.put("type", "video"); record.put("mime", "video/mp4"); record.put("url", source);
             record.put("source_url", pageReferer.isEmpty() ? source : pageReferer); record.put("referer", pageReferer);
-            record.put("status", "downloading"); record.put("bytes", 0L); record.put("total", -1L);
+            record.put("status", "queued"); record.put("bytes", 0L); record.put("total", -1L);
             record.put("progress", -1); record.put("created", System.currentTimeMillis());
             record.put("operation", "adaptive-video"); saveItem(activity, record);
         } catch (Exception ignored) { }
@@ -351,6 +408,7 @@ final class BrowserFileDownloader {
         final String ua = capturedAgent == null || capturedAgent.trim().isEmpty()
                 ? WebSettings.getDefaultUserAgent(activity) : capturedAgent.trim();
         AsyncTask.execute(() -> {
+            if (!markStarted(app, id)) return;
             File output = null;
             Uri destination = null;
             boolean published = false;
@@ -445,7 +503,7 @@ final class BrowserFileDownloader {
         final boolean adaptiveSource = isAdaptiveOrLive(source);
         final Context app = activity.getApplicationContext();
         cleanTemporaryWork(app);
-        final long id = System.currentTimeMillis();
+        final long id = nextDownloadId();
         final String safeTitle = title == null || title.trim().isEmpty() ? "صوت" : title.trim();
         final String fileName = safeFileBase(safeTitle) + "_" + id + ".mp3";
         final String pageReferer = referer == null ? "" : referer;
@@ -458,7 +516,7 @@ final class BrowserFileDownloader {
         try {
             record.put("id", id); record.put("title", safeTitle); record.put("file", fileName);
             record.put("type", "audio"); record.put("mime", "audio/mpeg");
-            record.put("url", source); record.put("source_url", pageReferer.isEmpty() ? source : pageReferer); record.put("referer", pageReferer); record.put("status", "downloading");
+            record.put("url", source); record.put("source_url", pageReferer.isEmpty() ? source : pageReferer); record.put("referer", pageReferer); record.put("status", "queued");
             record.put("bytes", 0L); record.put("total", -1L); record.put("progress", -1);
             record.put("created", System.currentTimeMillis()); record.put("operation", "mp3");
             saveItem(activity, record);
@@ -467,6 +525,7 @@ final class BrowserFileDownloader {
         BackgroundWorkService.start(activity, "download:" + id, "جارٍ استخراج الصوت وتنزيله");
         Toast.makeText(activity, "بدأ استخراج الصوت وتحويله إلى MP3", Toast.LENGTH_SHORT).show();
         AsyncTask.execute(() -> {
+            if (!markStarted(app, id)) return;
             File input = null, output = null;
             Uri destination = null;
             boolean published = false;
@@ -578,7 +637,7 @@ final class BrowserFileDownloader {
             return;
         }
 
-        final long recordId = System.currentTimeMillis();
+        final long recordId = nextDownloadId();
         final String safeTitle = title == null || title.trim().isEmpty() ? "فيديو بصوت وصورة" : title.trim();
         final String fileName = safeFileBase(safeTitle) + "_" + recordId + "_merged.mp4";
         JSONObject record = new JSONObject();
@@ -592,7 +651,7 @@ final class BrowserFileDownloader {
             record.put("audio_url", audio);
             record.put("source_url", referer == null || referer.trim().isEmpty() ? video : referer.trim());
             record.put("referer", referer == null ? "" : referer.trim());
-            record.put("status", "downloading");
+            record.put("status", "queued");
             record.put("bytes", 0L);
             record.put("total", -1L);
             record.put("progress", 0);
@@ -613,6 +672,7 @@ final class BrowserFileDownloader {
         final String userAgent = capturedMuxAgent == null || capturedMuxAgent.isEmpty()
                 ? WebSettings.getDefaultUserAgent(activity) : capturedMuxAgent;
         AsyncTask.execute(() -> {
+            if (!markStarted(app, recordId)) return;
             File videoTemp = null;
             File audioTemp = null;
             File mergedTemp = null;
@@ -849,7 +909,7 @@ final class BrowserFileDownloader {
             ContentValues values = new ContentValues();
             values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
             values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
-            values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AboEzzat Cast");
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AboAdam Share");
             values.put(MediaStore.MediaColumns.IS_PENDING, 1);
             return context.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
         }
@@ -918,6 +978,19 @@ final class BrowserFileDownloader {
         }
     }
 
+    private static boolean markStarted(Context context, long id) {
+        JSONObject item = findItem(context, id);
+        if (item == null || "cancelled".equals(item.optString("status"))) return false;
+        try {
+            item.put("status", "downloading");
+            item.put("stage", "جارٍ بدء التنزيل");
+            saveItem(context, item);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     private static void updateProgress(Context context, long id, long bytes, long total) {
         JSONObject item = findItem(context, id);
         if (item == null) return;
@@ -959,6 +1032,26 @@ final class BrowserFileDownloader {
             saveItem(context, item);
             BackgroundWorkService.finish(context, "download:" + id);
         } catch (Exception ignored) {}
+    }
+
+    private static void updateCancelled(Context context, long id) {
+        JSONObject item = findItem(context, id);
+        if (item == null) return;
+        try {
+            item.put("status", "cancelled");
+            item.put("error", "تم إلغاء التنزيل");
+            item.put("progress", 0);
+            saveItem(context, item);
+            BackgroundWorkService.finish(context, "download:" + id);
+        } catch (Exception ignored) {}
+    }
+
+    private static boolean activeCallWasCancelled(long id, String reason) {
+        Call call = ACTIVE_CALLS.get(id);
+        return (call != null && call.isCanceled())
+                || (reason != null && (reason.equalsIgnoreCase("Canceled")
+                || reason.toLowerCase(Locale.ROOT).contains("cancelled")
+                || reason.contains("تم إلغاء التنزيل")));
     }
 
     private static void updateFailed(Context context, long id, String error) {
@@ -1023,7 +1116,7 @@ final class BrowserFileDownloader {
         String name = value == null ? "" : value.trim();
         name = name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
         name = name.replaceAll("\\s+", " ").trim();
-        if (name.isEmpty()) name = "AboEzzat_Download";
+        if (name.isEmpty()) name = "AboAdam_Download";
         if (name.length() > 90) name = name.substring(0, 90).trim();
         return name;
     }

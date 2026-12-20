@@ -62,6 +62,11 @@ final class DownloadManagerDialog {
     private final EditText search;
     private final ScrollView scroll;
     private final LinearLayout filters;
+    private final LinearLayout statusFilters;
+    private LinearLayout dateFilters;
+    private String statusFilter = "all";
+    private String dateFilter = "all";
+    private boolean newestFirst = true;
     private final String[] categories = {"all", "video", "audio", "image", "file"};
     private final String[] categoryLabels = {"الكل", "فيديو", "صوت", "صور", "ملفات"};
     private String category;
@@ -145,6 +150,26 @@ final class DownloadManagerDialog {
         root.addView(filterScroll, filterParams);
         buildFilters();
 
+        android.widget.HorizontalScrollView statusScroll = new android.widget.HorizontalScrollView(activity);
+        statusScroll.setHorizontalScrollBarEnabled(false);
+        statusFilters = new LinearLayout(activity);
+        statusFilters.setOrientation(LinearLayout.HORIZONTAL);
+        statusScroll.addView(statusFilters);
+        LinearLayout.LayoutParams statusParams = params(-1, dp(44));
+        statusParams.topMargin = dp(2);
+        root.addView(statusScroll, statusParams);
+        buildStatusFilters();
+
+        android.widget.HorizontalScrollView dateScroll = new android.widget.HorizontalScrollView(activity);
+        dateScroll.setHorizontalScrollBarEnabled(false);
+        dateFilters = new LinearLayout(activity);
+        dateFilters.setOrientation(LinearLayout.HORIZONTAL);
+        dateScroll.addView(dateFilters);
+        LinearLayout.LayoutParams dateParams = params(-1, dp(40));
+        dateParams.topMargin = dp(1);
+        root.addView(dateScroll, dateParams);
+        buildDateFilters();
+
         summary = text("", 12, MUTED, false);
         LinearLayout.LayoutParams summaryParams = params(-1, -2);
         summaryParams.topMargin = dp(5);
@@ -221,38 +246,125 @@ final class DownloadManagerDialog {
         }
     }
 
+    private void buildStatusFilters() {
+        statusFilters.removeAllViews();
+        String[] values = {"all", "queued", "downloading", "cancelled", "failed", "complete"};
+        String[] labels = {"الكل", "في الطابور", "جاري", "الملغاة", "الفاشلة", "المكتملة"};
+        for (int i = 0; i < values.length; i++) {
+            final String value = values[i];
+            Button b = new Button(activity);
+            b.setText(labels[i]);
+            b.setAllCaps(false);
+            b.setTextSize(11);
+            b.setMinHeight(0);
+            b.setMinimumHeight(0);
+            b.setPadding(dp(11), 0, dp(11), 0);
+            b.setTextColor(Color.WHITE);
+            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                    value.equals(statusFilter) ? Color.rgb(27, 125, 145) : Color.rgb(39, 51, 70)));
+            LinearLayout.LayoutParams p = params(-2, dp(34));
+            p.setMargins(dp(2), dp(3), dp(5), dp(3));
+            statusFilters.addView(b, p);
+            b.setOnClickListener(v -> {
+                statusFilter = value;
+                buildStatusFilters();
+                render();
+            });
+        }
+        Button sort = new Button(activity);
+        sort.setText(newestFirst ? "الأحدث أولاً ↕" : "الأقدم أولاً ↕");
+        sort.setAllCaps(false);
+        sort.setTextSize(11);
+        sort.setMinHeight(0);
+        sort.setMinimumHeight(0);
+        sort.setTextColor(Color.WHITE);
+        sort.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(48, 69, 94)));
+        LinearLayout.LayoutParams sortParams = params(-2, dp(34));
+        sortParams.setMargins(dp(2), dp(3), dp(5), dp(3));
+        statusFilters.addView(sort, sortParams);
+        sort.setOnClickListener(v -> {
+            newestFirst = !newestFirst;
+            buildStatusFilters();
+            render();
+        });
+    }
+
+    private void buildDateFilters() {
+        dateFilters.removeAllViews();
+        String[] values = {"all", "today", "week", "month"};
+        String[] labels = {"كل التواريخ", "اليوم", "آخر 7 أيام", "آخر 30 يوم"};
+        for (int i = 0; i < values.length; i++) {
+            final String value = values[i];
+            Button b = new Button(activity);
+            b.setText(labels[i]);
+            b.setAllCaps(false);
+            b.setTextSize(11);
+            b.setMinHeight(0);
+            b.setMinimumHeight(0);
+            b.setPadding(dp(12), 0, dp(12), 0);
+            b.setTextColor(Color.WHITE);
+            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                    value.equals(dateFilter) ? Color.rgb(92, 105, 166) : Color.rgb(39, 51, 70)));
+            LinearLayout.LayoutParams p = params(-2, dp(32));
+            p.setMargins(dp(2), dp(2), dp(5), dp(2));
+            dateFilters.addView(b, p);
+            b.setOnClickListener(v -> {
+                dateFilter = value;
+                buildDateFilters();
+                render();
+            });
+        }
+    }
+
     private void render() {
         if (activity.isFinishing()) return;
         int oldY = scroll.getScrollY();
         JSONArray data = readItems();
         List<JSONObject> all = new ArrayList<>();
-        int downloading = 0, complete = 0, failed = 0;
+        int queued = 0, downloading = 0, complete = 0, cancelled = 0, failed = 0;
         for (int i = 0; i < data.length(); i++) {
             JSONObject item = data.optJSONObject(i);
             if (item == null) continue;
             all.add(item);
             String status = item.optString("status", "failed");
-            if ("downloading".equals(status)) downloading++;
+            if ("queued".equals(status)) queued++;
+            else if ("downloading".equals(status)) downloading++;
             else if ("complete".equals(status)) complete++;
+            else if ("cancelled".equals(status)) cancelled++;
             else failed++;
         }
-        Collections.sort(all, (a, b) -> Long.compare(b.optLong("created", b.optLong("id", 0)),
-                a.optLong("created", a.optLong("id", 0))));
-        stats.setText("قيد التنزيل  " + downloading + "     •     مكتمل  " + complete
-                + "     •     فشل  " + failed + "     •     الإجمالي  " + all.size());
+        Collections.sort(all, (a, b) -> {
+            long left = a.optLong("created", a.optLong("id", 0));
+            long right = b.optLong("created", b.optLong("id", 0));
+            return newestFirst ? Long.compare(right, left) : Long.compare(left, right);
+        });
+        stats.setText("في الطابور  " + queued + "     •     قيد التنزيل  " + downloading + "     •     مكتمل  " + complete
+                + "     •     ملغى  " + cancelled + "     •     فشل  " + failed + "     •     الإجمالي  " + all.size());
 
         rows.removeAllViews();
         int shown = 0;
         for (JSONObject item : all) {
             String type = category(item);
             if (!"all".equals(category) && !category.equals(type)) continue;
+            String itemStatus = item.optString("status", "failed");
+            if (!"all".equals(statusFilter) && !statusFilter.equals(itemStatus)) continue;
+            long created = item.optLong("created", item.optLong("id", 0));
+            long now = System.currentTimeMillis();
+            if ("today".equals(dateFilter)) {
+                java.util.Calendar midnight = java.util.Calendar.getInstance();
+                midnight.set(java.util.Calendar.HOUR_OF_DAY, 0);
+                midnight.set(java.util.Calendar.MINUTE, 0);
+                midnight.set(java.util.Calendar.SECOND, 0);
+                midnight.set(java.util.Calendar.MILLISECOND, 0);
+                if (created < midnight.getTimeInMillis()) continue;
+            } else if ("week".equals(dateFilter) && created < now - 7L * 24L * 60L * 60L * 1000L) continue;
+            else if ("month".equals(dateFilter) && created < now - 30L * 24L * 60L * 60L * 1000L) continue;
             String title = item.optString("title", item.optString("file", "ملف بدون اسم"));
             String file = item.optString("file", "");
             if (!query.isEmpty() && !(title + " " + file + " " + type).toLowerCase(Locale.ROOT).contains(query)) continue;
             shown++;
             addCard(item, type);
         }
-        summary.setText(shown + " نتيجة ظاهرة من " + all.size() + " تنزيل");
         summary.setText(shown + " تنزيل ظاهر من " + all.size() + " إجمالي");
         if (shown == 0) {
             TextView empty = text(all.isEmpty() ? "لا توجد تنزيلات حتى الآن\nابدأ تنزيل ملف من المتصفح وسيظهر هنا." :
@@ -336,9 +448,15 @@ final class DownloadManagerDialog {
         if ("complete".equals(status)) {
             state = "اكتمل التنزيل";
             stateColor = Color.rgb(104, 220, 150);
+        } else if ("queued".equals(status)) {
+            state = "في انتظار بدء التنزيل";
+            stateColor = Color.rgb(125, 190, 245);
+        } else if ("cancelled".equals(status)) {
+            state = "تم إلغاء التنزيل";
+            stateColor = Color.rgb(255, 190, 125);
         } else if ("failed".equals(status)) {
             String failure = item.optString("error", "سبب غير محدد");
-            state = failure.contains("تم إلغاء التنزيل") ? "تم إلغاء التنزيل" : "فشل التنزيل • " + failure;
+            state = "فشل التنزيل • " + failure;
             stateColor = Color.rgb(255, 135, 125);
         } else {
             state = stage.isEmpty() ? "جارٍ التنزيل" : stage;
@@ -368,7 +486,8 @@ final class DownloadManagerDialog {
                     + (progressValue >= 0 ? "  •  " + progressValue + "%" : "");
         } else {
             progressLine = "تم استلام " + formatSize(received)
-                    + (received == 0 && "downloading".equals(status) ? "  •  في انتظار البيانات" : "");
+                    + ("queued".equals(status) ? "  •  في انتظار دوره" :
+                    received == 0 && "downloading".equals(status) ? "  •  في انتظار البيانات" : "");
         }
         TextView bytes = text(progressLine, 11, MUTED, false);
         LinearLayout.LayoutParams bytesP = params(-1, -2);
@@ -388,9 +507,9 @@ final class DownloadManagerDialog {
             card.addView(done);
         }
 
-        if ("downloading".equals(status)) {
+        if ("downloading".equals(status) || "queued".equals(status)) {
             Button cancel = new Button(activity);
-            cancel.setText("إلغاء التنزيل");
+            cancel.setText("queued".equals(status) ? "إلغاء من الطابور" : "إلغاء التنزيل");
             cancel.setAllCaps(false);
             cancel.setTextSize(12);
             cancel.setTextColor(Color.rgb(255, 190, 175));
@@ -402,7 +521,7 @@ final class DownloadManagerDialog {
             cancelParams.topMargin = dp(9);
             card.addView(cancel, cancelParams);
             cancel.setOnClickListener(v -> {
-                BrowserFileDownloader.cancel(item.optLong("id", -1));
+                BrowserFileDownloader.cancel(activity, item.optLong("id", -1));
                 Toast.makeText(activity, "جارٍ إلغاء التنزيل…", Toast.LENGTH_SHORT).show();
                 render();
             });
@@ -438,7 +557,7 @@ final class DownloadManagerDialog {
         String status = item.optString("status", "");
         String uri = item.optString("uri", "");
         boolean complete = "complete".equals(status) && item.optLong("bytes", 0) > 0 && !uri.isEmpty();
-        boolean active = "downloading".equals(status);
+        boolean active = "downloading".equals(status) || "queued".equals(status);
         List<String> options = new ArrayList<>();
         if (complete) {
             options.add("فتح الملف");
@@ -513,15 +632,34 @@ final class DownloadManagerDialog {
     }
 
     private void retry(JSONObject item) {
-        String url = item.optString("url", "");
+        String url = item.optString("url", "").trim();
+        String operation = item.optString("operation", "direct");
+        String sourceReferer = item.optString("referer", item.optString("source_url", referer));
+        String title = item.optString("title", "");
+        String poster = item.optString("poster", item.optString("thumbnail", ""));
         if (url.isEmpty()) {
-            Toast.makeText(activity, "لا يوجد رابط مباشر محفوظ لإعادة المحاولة", Toast.LENGTH_LONG).show();
+            Toast.makeText(activity, "لا يوجد رابط مصدر محفوظ لإعادة المحاولة", Toast.LENGTH_LONG).show();
+            return;
+        }
+        // Retry the same pipeline that created the record. Sending an HLS manifest
+        // through the direct-file path or retrying MP3/mux as a plain video corrupts
+        // the result or saves a manifest instead of playable media.
+        String audioUrl = item.optString("audio_url", "").trim();
+        if ("mux".equals(operation) && audioUrl.isEmpty()) {
+            Toast.makeText(activity, "تعذر إعادة المحاولة: رابط مسار الصوت غير محفوظ", Toast.LENGTH_LONG).show();
             return;
         }
         removeRecord(item.optLong("id", -1));
-        BrowserFileDownloader.start(activity, url, item.optString("type", "video"),
-                item.optString("mime", "video/mp4"), referer,
-                item.optString("title", ""), item.optString("poster", item.optString("thumbnail", "")));
+        if ("adaptive-video".equals(operation)) {
+            BrowserFileDownloader.startAdaptiveVideo(activity, url, sourceReferer, title);
+        } else if ("mp3".equals(operation)) {
+            BrowserFileDownloader.startMp3(activity, url, sourceReferer, title);
+        } else if ("mux".equals(operation)) {
+            BrowserFileDownloader.startMux(activity, url, audioUrl, sourceReferer, title, poster);
+        } else {
+            BrowserFileDownloader.start(activity, url, item.optString("type", "video"),
+                    item.optString("mime", "video/mp4"), sourceReferer, title, poster);
+        }
         render();
     }
 

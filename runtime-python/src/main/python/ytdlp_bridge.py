@@ -3,22 +3,59 @@ import yt_dlp
 
 MAX_FORMATS = 80
 
-def extract(url):
+def extract(url, cookie_file=''):
     options = {
         "quiet": True,
         "no_warnings": True,
         "skip_download": True,
-        "noplaylist": True,
+        "noplaylist": False,
+        "extract_flat": "in_playlist",
+        "playlistend": 51,
         "socket_timeout": 20,
         "retries": 1,
         "extractor_retries": 1,
         "ignoreerrors": False,
     }
+    if cookie_file:
+        import os
+        if os.path.isfile(cookie_file) and os.path.getsize(cookie_file) > 0:
+            options["cookiefile"] = cookie_file
+
     with yt_dlp.YoutubeDL(options) as ydl:
         info = ydl.extract_info(url, download=False)
 
     if not isinstance(info, dict):
         raise ValueError("لم يتم العثور على بيانات الوسائط.")
+
+    entries = info.get("entries")
+    if entries is not None and info.get("_type") in ("playlist", "multi_video"):
+        import itertools
+        bounded_entries = list(itertools.islice(iter(entries), 51))
+        playlist_entries = []
+        for entry in bounded_entries[:50]:
+            if not isinstance(entry, dict):
+                continue
+            entry_url = entry.get("webpage_url") or entry.get("original_url") or entry.get("url")
+            if entry_url and not str(entry_url).startswith(("http://", "https://")):
+                entry_id = entry.get("id") or entry_url
+                entry_url = "https://www.youtube.com/watch?v=" + str(entry_id)
+            if not entry_url:
+                continue
+            playlist_entries.append({
+                "title": entry.get("title") or entry.get("id") or "عنصر بدون عنوان",
+                "url": str(entry_url),
+                "thumbnail": entry.get("thumbnail") or "",
+                "duration": int(entry.get("duration") or 0),
+            })
+        if playlist_entries:
+            playlist_count = info.get("playlist_count")
+            return json.dumps({
+                "is_playlist": True,
+                "title": info.get("title") or "قائمة تشغيل",
+                "entries": playlist_entries,
+                "entries_total": playlist_count or len(playlist_entries),
+                "entries_limited": len(bounded_entries) > 50 or (playlist_count or 0) > 50,
+            }, ensure_ascii=False, separators=(",", ":"))
 
     raw_formats = info.get("formats") or []
     best_audio = None

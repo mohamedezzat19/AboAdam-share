@@ -15,7 +15,6 @@ import java.util.List;
  * A package is considered installed only when Android PackageManager confirms its package.
  */
 final class DownloaderPackageRegistry {
-    static final String PYTHON = "python";
     static final String JAVASCRIPT = "javascript";
     static final String FFMPEG = "ffmpeg";
     static final String ARIA2 = "aria2";
@@ -49,8 +48,6 @@ final class DownloaderPackageRegistry {
     private static final List<PackageSpec> SPECS;
     static {
         List<PackageSpec> items = new ArrayList<>();
-        items.add(new PackageSpec(PYTHON, "com.aboadam.share.runtime.python",
-                "Python + yt-dlp", true));
         items.add(new PackageSpec(JAVASCRIPT, "com.aboadam.share.runtime.javascript",
                 "JavaScript runtimes", false));
         items.add(new PackageSpec(FFMPEG, "com.aboadam.share.runtime.ffmpeg",

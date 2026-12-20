@@ -1,79 +1,30 @@
-# AboAdam yt-dlp Runtime Package Protocol
+# AboAdam Share embedded media extraction engines
 
-This document defines the contract between the small AboAdam Share host APK and the optional, separately signed Python/yt-dlp runtime APK.
+AboAdam Share packages its Python/yt-dlp engine and its YouTube QuickJS fallback inside the main Android application. Users install and update one APK only.
 
-## Why a separate APK
+## Architecture
 
-The host app must not download a native executable into writable app storage and attempt to chmod/execute it. On modern Android versions that approach is restricted and fragile. The runtime is installed as a normal Android package and exposes a ContentProvider. This keeps Python, yt-dlp, challenge-solving dependencies and native libraries out of the base APK.
+- Main application ID remains `com.aboezzat.share` to preserve update compatibility.
+- Chaquopy embeds Python 3.11 in the app process.
+- Gradle pins `yt-dlp==2026.12.12` and its matching `yt-dlp-ejs==0.9.0` challenge scripts, plus Brotli, Certifi, and PyCryptodomex support packages. The broad `default` extra is intentionally avoided because it pulls in Mutagen (GPL-2.0-or-later), which is not needed for this app's direct-download and FFmpeg-muxing workflow.
+- The Python bridge source is maintained at `runtime-python/src/main/python/ytdlp_bridge.py` and included in the app's Python source set.
+- `YtDlpPackageEngine` starts the embedded Python runtime and calls the bridge directly.
+- An optional Netscape-format `cookies.txt` can be imported from extractor settings. The file is copied into app-private storage and passed to yt-dlp only when present.
+- A pinned MIT-licensed YTDLPDroid/QuickJS AAR is bundled as a YouTube-specific fallback for InnerTube extraction and player-JavaScript deciphering. CI downloads the fixed release and verifies its SHA-256 before packaging.
+- There is no companion runtime APK, ContentProvider IPC, runtime installer, or Android package-install permission.
 
-## Package identity
+## Extraction result
 
-- Application ID: `com.aboadam.share.runtime.python`
-- Provider authority: `com.aboadam.share.runtime.python.ytdlp`
-- Provider must be exported for the host app to call it.
-- Protect the provider with a signature-level permission shared by the host and runtime signing certificate before shipping production packages.
-- Host app package remains `com.aboezzat.share`; do not change it.
+The yt-dlp bridge returns title, thumbnail, duration, and a bounded list of formats. A format may include a video URL, separate audio URL, safe HTTP headers, file size, height, bitrate, and audio/video-only flags.
 
-## Provider call
+The YouTube QuickJS fallback returns adaptive video/audio URLs, a muxed fallback when available, stream User-Agent, and video metadata. The stream User-Agent is forwarded to the downloader because YouTube's CDN may reject requests whose User-Agent differs from the one used to generate the stream URL.
 
-The host calls:
+Cookie and authorization headers are never copied into the chooser result or diagnostics.
 
-- URI: `content://com.aboadam.share.runtime.python.ytdlp`
-- Method: `extract`
-- Argument: `null`
-- Extras: `url` containing the page URL.
+## Build and release
 
-Return a Bundle containing either:
+CI builds and uploads only the signed `app-release.apk`. A normal AboAdam Share update includes the embedded Python runtime, yt-dlp/EJS packages, and the bundled QuickJS fallback. APK size must be checked on every release because embedding these components increases the single APK size compared with the former base-only APK.
 
-- `result_json`: UTF-8 JSON extraction result, or
-- `error`: human-readable error.
+## Verification status
 
-The call must run off the main thread. The host has a timeout/fallback responsibility and must continue to existing extractors if the package is missing or fails.
-
-## Extraction JSON schema
-
-```json
-{
-  "title": "Video title",
-  "thumbnail": "https://example.com/thumb.jpg",
-  "duration": 123,
-  "formats": [
-    {
-      "format_id": "137+140",
-      "label": "1080p • MP4",
-      "url": "https://example.com/video",
-      "audio_url": "",
-      "ext": "mp4",
-      "mime_type": "video/mp4",
-      "filesize": 12345678,
-      "height": 1080,
-      "tbr": 2400,
-      "audio_only": false,
-      "video_only": false
-    }
-  ]
-}
-```
-
-The runtime should return only real, validated downloadable format URLs. If yt-dlp reports separate video/audio streams, either expose both URLs for host-side muxing or provide a merged format URL. For audio-only formats, set `audio_only=true` and return the media URL in `url`.
-
-## Runtime behavior
-
-1. Use yt-dlp's JSON metadata extraction without downloading the media for the chooser.
-2. Keep cookies and authentication data private to the runtime; never include them in diagnostics.
-3. Support yt-dlp format selection, playlists and metadata in later protocol revisions.
-4. Report clear errors for DRM, login-required pages, unsupported URLs, throttling and expired signed URLs. Do not claim DRM bypass.
-5. Keep yt-dlp, Python and JavaScript challenge runtimes independently versioned and updateable.
-6. FFmpeg and Aria2 may be optional companion packages; do not bundle them into the host APK.
-7. Verify all third-party dependency licenses before packaging or distributing the runtime.
-
-## Current status
-
-The host-side bridge and extraction-format parser are implemented. A first standalone Python/yt-dlp runtime APK implementation now exists in `runtime-python/` using Chaquopy and the pure-Python yt-dlp package. Its exported ContentProvider is protected by a signature permission, and the host and runtime are configured to use the same release signing certificate. The workflow builds the host APK and runtime APK as separate artifacts. The runtime is not yet considered production-verified until CI succeeds and real URLs are tested on-device. The host currently detects the runtime package and invokes it when installed; automatic in-app runtime download/installation is a follow-up step.
-
-
-## Storage and package size
-
-The host application is built independently from the Python/yt-dlp runtime APK. In the successful CI build 1022, the host APK artifact was approximately 21.7 MB and the separate runtime APK approximately 22.3 MB; these are separate downloads, not one enlarged host APK. Final sizes must be rechecked on the latest build.
-
-Temporary FFmpeg/download work is restricted to the app cache subfolders `media_downloads` and `media_mux`. Temporary outputs are deleted in each operation's `finally` block. On the next media operation, stale files older than 12 hours are cleaned from those dedicated folders. Published MediaStore downloads are outside these folders and are never removed by cache cleanup.
+A successful Android CI build confirms compilation and packaging only. Physical-device verification is still required for Python startup, public direct-media and social-site extraction, cookie-based login where permitted, YouTube QuickJS extraction, stream playback/download, and clean fallback behavior for login, bot-check, DRM, unavailable, and unsupported-site errors.

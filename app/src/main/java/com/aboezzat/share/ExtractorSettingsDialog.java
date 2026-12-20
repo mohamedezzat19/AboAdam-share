@@ -3,6 +3,7 @@ package com.aboezzat.share;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -21,8 +22,8 @@ import java.util.List;
 /** Modern, persistent extractor preferences UI. */
 final class ExtractorSettingsDialog {
     private static final String PREFS = "extractor_preferences";
-    private static final String[] IDS = {"yt_dlp", "web_android", "web_windows", "newpipe", "fast"};
-    private static final String[] NAMES = {"yt-dlp", "WebView Android", "WebView Windows", "NewPipe", "FastMediaExtractor"};
+    private static final String[] IDS = {"yt_dlp", "youtube_native", "newpipe", "web_android", "web_windows", "fast"};
+    private static final String[] NAMES = {"yt-dlp", "YouTube QuickJS", "NewPipe", "WebView Android", "WebView Windows", "FastMediaExtractor"};
     private static final String[] AGENTS = {
             "Android WebView الافتراضي", "Chrome Android", "Chrome Windows",
             "Chrome macOS", "Safari iPhone", "User-Agent مخصص"
@@ -60,8 +61,40 @@ final class ExtractorSettingsDialog {
                 "يسجّل النجاح بعد التحقق من رابط الوسائط، ويمكن استخدامه لترتيب محاولات المنصة لاحقًا.",
                 prefs.getBoolean("learn_success", true), value -> prefs.edit().putBoolean("learn_success", value).apply());
 
-        addActionCard(activity, root, "ترتيب المحركات", "خمس خانات مستقلة لكل منصة، بدون تكرار المحرك.",
+        addActionCard(activity, root, "ترتيب المحركات", "ست خانات مستقلة لكل منصة، بدون تكرار المحرك.",
                 "تخصيص الترتيب", () -> showPlatformPicker(activity, prefs));
+
+        addActionCard(activity, root, "ملفات Cookies لتسجيل الدخول",
+                "استورد ملف cookies.txt بصيغة Netscape للمواقع التي تتطلب تسجيل الدخول، مثل حسابك في يوتيوب.",
+                prefs.getBoolean("yt_dlp_cookies_enabled", false) ? "ملف مستورد" : "استيراد ملف",
+                () -> {
+                    Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.setType("*/*");
+                    pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    try { activity.startActivityForResult(pick, HomeActivity.PICK_YTDLP_COOKIES); }
+                    catch (Exception error) {
+                        new AlertDialog.Builder(activity).setTitle("تعذر فتح الملفات")
+                                .setMessage("لم نتمكن من فتح مدير الملفات لاختيار cookies.txt.")
+                                .setPositiveButton("حسنًا", null).show();
+                    }
+                });
+        if (prefs.getBoolean("yt_dlp_cookies_enabled", false)) {
+            addActionCard(activity, root, "حذف ملف Cookies المحفوظ",
+                    "احذف بيانات تسجيل الدخول المستوردة من مساحة التطبيق الخاصة.",
+                    "حذف الملف", () -> new AlertDialog.Builder(activity)
+                            .setTitle("حذف ملف Cookies")
+                            .setMessage("سيتم حذف ملف تسجيل الدخول المحفوظ من هذا الجهاز.")
+                            .setNegativeButton("إلغاء", null)
+                            .setPositiveButton("حذف", (dialog, which) -> {
+                                java.io.File file = new java.io.File(activity.getFilesDir(), "yt-dlp/cookies.txt");
+                                if (file.exists()) file.delete();
+                                prefs.edit().putBoolean("yt_dlp_cookies_enabled", false).apply();
+                                new AlertDialog.Builder(activity).setMessage("تم حذف ملف Cookies.")
+                                        .setPositiveButton("حسنًا", null).show();
+                            }).show());
+        }
+
 
         addActionCard(activity, root, "نوع المتصفح (User-Agent) — عام لكل المنصات", "يُطبّق الاختيار نفسه على جلسات WebView في جميع المنصات.",
                 prefs.getString("agent_name", AGENTS[0]), () -> showAgentPicker(activity, prefs));
@@ -151,7 +184,8 @@ final class ExtractorSettingsDialog {
 
         final String[] currentKey = {"global"};
         final ArrayList<String>[] currentOrder = new ArrayList[]{readOrder(prefs.getString("order_global", ""))};
-        final TextView[] slots = new TextView[5];
+        final TextView[] slots = new TextView[IDS.length];
+        final Switch[] engineSwitches = new Switch[IDS.length];
         final TextView[] tabs = new TextView[KEYS.length];
         final int[] dragging = {-1};
 
@@ -177,8 +211,20 @@ final class ExtractorSettingsDialog {
                         selected ? CYAN : Color.rgb(51, 77, 106)));
                 tabs[i].setTextColor(TEXT);
             }
-            for (int i = 0; i < 5; i++) {
-                slots[i].setText((i + 1) + "    ⋮⋮    " + NAMES[indexOf(currentOrder[0].get(i))]);
+            for (int i = 0; i < IDS.length; i++) {
+                String id = currentOrder[0].get(i);
+                slots[i].setText((i + 1) + "    ⋮⋮    " + NAMES[indexOf(id)]);
+                Switch toggle = engineSwitches[i];
+                toggle.setOnCheckedChangeListener(null);
+                boolean enabled = isEngineEnabled(prefs, currentKey[0], id);
+                toggle.setChecked(enabled);
+                toggle.setText(enabled ? "مفعّل" : "متوقف");
+                toggle.setTextColor(enabled ? GREEN : MUTED);
+                toggle.setOnCheckedChangeListener((button, value) -> {
+                    prefs.edit().putBoolean(enabledKey(currentKey[0], id), value).apply();
+                    button.setText(value ? "مفعّل" : "متوقف");
+                    button.setTextColor(value ? GREEN : MUTED);
+                });
             }
         };
 
@@ -200,7 +246,7 @@ final class ExtractorSettingsDialog {
             });
         }
 
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < IDS.length; i++) {
             final int targetIndex = i;
             TextView slot = text(a, "", 14, TEXT, true);
             slot.setPadding(dp(a, 15), dp(a, 17), dp(a, 15), dp(a, 17));
@@ -208,15 +254,31 @@ final class ExtractorSettingsDialog {
             slot.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams sp = params();
             sp.topMargin = dp(a, 9);
-            orderPanel.addView(slot, sp);
+            LinearLayout engineRow = new LinearLayout(a);
+            engineRow.setOrientation(LinearLayout.HORIZONTAL);
+            engineRow.setGravity(Gravity.CENTER_VERTICAL);
+            engineRow.setPadding(dp(a, 10), dp(a, 3), dp(a, 10), dp(a, 3));
+            engineRow.setBackground(shape(CARD, 14, Color.rgb(51, 77, 106)));
+            orderPanel.addView(engineRow, sp);
+            engineRow.addView(slot, new LinearLayout.LayoutParams(0, -2, 1f));
             slots[i] = slot;
+            Switch enabledSwitch = new Switch(a);
+            enabledSwitch.setShowText(false);
+            enabledSwitch.setThumbTintList(new ColorStateList(
+                    new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                    new int[]{GREEN, Color.rgb(135, 150, 170)}));
+            enabledSwitch.setTrackTintList(new ColorStateList(
+                    new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                    new int[]{Color.rgb(34, 125, 112), Color.rgb(65, 78, 98)}));
+            engineRow.addView(enabledSwitch);
+            engineSwitches[i] = enabledSwitch;
             slot.setOnLongClickListener(v -> {
                 dragging[0] = targetIndex;
                 android.content.ClipData data = android.content.ClipData.newPlainText("extractor-index", String.valueOf(targetIndex));
                 v.startDragAndDrop(data, new View.DragShadowBuilder(v), null, 0);
                 return true;
             });
-            slot.setOnDragListener((v, event) -> {
+            engineRow.setOnDragListener((v, event) -> {
                 if (event.getAction() == android.view.DragEvent.ACTION_DROP) {
                     int from = dragging[0];
                     if (from >= 0 && from < currentOrder[0].size() && from != targetIndex) {
@@ -278,6 +340,42 @@ final class ExtractorSettingsDialog {
         String raw = prefs.getString("order_" + key, "");
         if (raw == null || raw.trim().isEmpty()) raw = prefs.getString("order_global", "");
         return readOrder(raw);
+    }
+
+    static List<String> enabledOrderForUrl(Activity activity, String pageUrl) {
+        List<String> ordered = orderForUrl(activity, pageUrl);
+        SharedPreferences prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
+        String key = platformKeyForUrl(pageUrl);
+        ArrayList<String> enabled = new ArrayList<>();
+        for (String id : ordered) if (isEngineEnabled(prefs, key, id)) enabled.add(id);
+        return enabled;
+    }
+
+    private static String platformKeyForUrl(String pageUrl) {
+        try {
+            String host = android.net.Uri.parse(pageUrl).getHost();
+            if (host != null) {
+                host = host.toLowerCase(java.util.Locale.ROOT);
+                if (host.equals("instagram.com") || host.endsWith(".instagram.com")) return "instagram";
+                if (host.equals("tiktok.com") || host.endsWith(".tiktok.com")) return "tiktok";
+                if (host.equals("facebook.com") || host.endsWith(".facebook.com") || host.equals("fb.watch")) return "facebook";
+                if (host.equals("youtube.com") || host.endsWith(".youtube.com") || host.equals("youtu.be")) return "youtube";
+                if (host.equals("x.com") || host.endsWith(".x.com") || host.equals("twitter.com") || host.endsWith(".twitter.com")) return "x";
+                if (host.equals("threads.net") || host.endsWith(".threads.net") || host.equals("threads.com") || host.endsWith(".threads.com")) return "threads";
+            }
+        } catch (Exception ignored) { }
+        return "other";
+    }
+
+    private static String enabledKey(String platform, String engine) {
+        return "enabled_" + platform + "_" + engine;
+    }
+
+    private static boolean isEngineEnabled(SharedPreferences prefs, String platform, String engine) {
+        String key = enabledKey(platform, engine);
+        if (prefs.contains(key)) return prefs.getBoolean(key, true);
+        if (!"global".equals(platform)) return prefs.getBoolean(enabledKey("global", engine), true);
+        return true;
     }
 
     private static ArrayList<String> readOrder(String raw) {
