@@ -82,6 +82,16 @@ final class SocialMediaDownloadFlow {
         } catch (Exception ignored) { return null; }
     }
 
+    private static boolean isThreadsPage(String url) {
+        try {
+            String host = Uri.parse(url).getHost();
+            return host != null && (host.equalsIgnoreCase("threads.com")
+                    || host.toLowerCase(Locale.ROOT).endsWith(".threads.com")
+                    || host.equalsIgnoreCase("threads.net")
+                    || host.toLowerCase(Locale.ROOT).endsWith(".threads.net"));
+        } catch (Exception ignored) { return false; }
+    }
+
     static boolean isSupportedPage(String url) {
         if (url == null) return false;
         try {
@@ -501,8 +511,12 @@ final class SocialMediaDownloadFlow {
                     supported.add(id);
                 }
             }
-            // Engine order, including yt-dlp, is user-configurable per platform.
-            // Existing extractors remain automatic fallbacks when the runtime package is absent.
+            // Keep the user's order on every platform. Threads is the measured exception:
+            // Windows WebView has already proven to capture its media, so try it first.
+            if (isThreadsPage(url)) {
+                int windows = supported.indexOf("web_windows");
+                if (windows > 0) supported.add(0, supported.remove(windows));
+            }
             order = supported;
         }
     }
@@ -892,6 +906,13 @@ final class SocialMediaDownloadFlow {
                 if (state.activity.isFinishing() || !state.loading.isShowing()) return;
                 if (!matched.isEmpty() && state.successfulEngine == null) state.successfulEngine = engineDisplayName(state.order.get(state.index - 1), state.index);
                 addPendingOptions(state.pageUrl, matched);
+                if (isThreadsPage(state.pageUrl) && !matched.isEmpty()) {
+                    DownloadDiagnostics.recordExtraction(state.activity, state.pageUrl,
+                            "نجح WebView في التقاط وسائط Threads؛ إيقاف بقية المحركات لتجنب التأخير.");
+                    finishPendingOptions(state.activity, state.pageUrl, state.loading,
+                            "وسائط", state.successfulEngine, state.previewListener);
+                    return;
+                }
                 runNextOrderedEngine(state);
             });
         });
@@ -1547,9 +1568,36 @@ final class SocialMediaDownloadFlow {
             if (seen.add(option.audio)) found.add(new YoutubeDirectExtractor.QualityOption(
                     option.audio, null, option.title, "صوت منفصل من المصدر"));
         }
+        if (isThreadsPage(referer) && videoOptions != null && !videoOptions.isEmpty()) {
+            appendMuxedVideoAudioFallback(videoOptions, found, seen, capturedHeaders);
+            if (!found.isEmpty()) {
+                DownloadDiagnostics.recordExtraction(activity, referer,
+                        "Threads: لا يوجد مسار صوت منفصل؛ استخدام مسار الفيديو الملتقط لاستخراج الصوت محليًا عبر FFmpeg.");
+                finishAudioExtraction(activity, referer, loading, found, capturedHeaders);
+                return;
+            }
+        }
         extractAudioWithNewPipe(activity, referer, loading, found, seen,
                 () -> extractAudioWithYoutube(activity, referer, loading, found, seen,
                         () -> extractAudioWithFastMedia(activity, referer, loading, found, seen, capturedHeaders)));
+    }
+
+    private static void appendMuxedVideoAudioFallback(List<Option> videoOptions,
+            ArrayList<YoutubeDirectExtractor.QualityOption> found, java.util.Set<String> seen,
+            Map<String, Map<String, String>> capturedHeaders) {
+        if (videoOptions == null || found == null || !found.isEmpty()) return;
+        for (Option option : videoOptions) {
+            if (option == null || option.video == null || option.video.trim().isEmpty()) continue;
+            String lower = option.video.toLowerCase(Locale.ROOT);
+            if (lower.contains(".m3u8") || lower.contains(".mpd")) continue;
+            if (!seen.add(option.video)) continue;
+            if (capturedHeaders != null && option.headers != null)
+                capturedHeaders.put(option.video, new LinkedHashMap<>(option.headers));
+            found.add(new YoutubeDirectExtractor.QualityOption(option.video, null,
+                    option.title == null ? "Threads" : option.title,
+                    "استخراج الصوت من الفيديو الملتقط"));
+            return;
+        }
     }
 
     private static void extractAudioWithNewPipe(Activity activity, String referer, AlertDialog loading,
