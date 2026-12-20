@@ -274,8 +274,10 @@ final class SocialMediaDownloadFlow {
         if (mediaUrl == null) return "";
         try {
             Uri uri = Uri.parse(mediaUrl);
-            String[] keys = {"video_id", "videoid", "aweme_id", "item_id", "media_id",
-                    "clip_id", "story_id", "reel_id", "v", "id"};
+            String[] keys = {"video_id", "videoid", "videoId", "aweme_id", "awemeId",
+                    "item_id", "itemId", "media_id", "mediaId", "clip_id", "clipId",
+                    "story_id", "storyId", "reel_id", "reelId", "post_id", "postId",
+                    "playback_id", "content_id", "v", "id"};
             for (String key : keys) {
                 String value = uri.getQueryParameter(key);
                 if (value != null && value.trim().length() >= 5) return value.trim();
@@ -283,7 +285,7 @@ final class SocialMediaDownloadFlow {
             String path = uri.getPath();
             if (path != null) {
                 java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
-                        "(?i)/(?:video|videos|clip|reel|watch)/([A-Za-z0-9_-]{5,})").matcher(path);
+                        "(?i)/(?:video|videos|clip|reel|watch|media|item)/([A-Za-z0-9_-]{5,})").matcher(path);
                 if (matcher.find()) return matcher.group(1);
             }
         } catch (Exception ignored) { }
@@ -336,7 +338,10 @@ final class SocialMediaDownloadFlow {
                     continue;
                 }
             }
-            result.add(video);
+            // If the same capture session exposed separate audio streams but none
+            // carries the exact same media identity, do not advertise this video as complete.
+            // Never attach an unrelated soundtrack merely because it is the only audio URL.
+            if (audioOptions == null || audioOptions.isEmpty()) result.add(video);
         }
         return result;
     }
