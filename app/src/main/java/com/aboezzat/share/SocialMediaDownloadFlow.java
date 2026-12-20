@@ -256,6 +256,7 @@ final class SocialMediaDownloadFlow {
             chipBg.setColor(Color.rgb(18, 139, 170));
             chipBg.setCornerRadius(dp(activity, 22));
             chip.setBackground(chipBg);
+            ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
             FrameLayout.LayoutParams chipParams = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
             int bottomInset = 0;
             if (android.os.Build.VERSION.SDK_INT >= 23) {
@@ -263,7 +264,6 @@ final class SocialMediaDownloadFlow {
                 if (insets != null) bottomInset = insets.getSystemWindowInsetBottom();
             }
             chipParams.bottomMargin = bottomInset + dp(activity, 88);
-            ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
             decor.addView(chip, chipParams);
             EXTRACTION_CHIPS.put(dialog, chip);
             chip.setOnClickListener(view -> {
@@ -431,7 +431,7 @@ final class SocialMediaDownloadFlow {
     private static void updateExtractionAttempt(AlertDialog dialog, int attempt, int total, String label) {
         if (dialog == null || !dialog.isShowing()) return;
         TextView counter = EXTRACTION_COUNTERS.get(dialog);
-        if (counter != null) counter.setText(String.format(Locale.ROOT, "%02d", Math.max(0, attempt)));
+        if (counter != null) counter.setText(String.valueOf(Math.max(0, attempt)));
         TextView engine = EXTRACTION_ENGINES.get(dialog);
         if (engine != null) {
             String name = engineDisplayName(label, attempt);
@@ -539,6 +539,7 @@ final class SocialMediaDownloadFlow {
                         for (YoutubeDirectExtractor.QualityOption q : qualities)
                             if (q != null && q.videoUrl != null && !q.videoUrl.trim().isEmpty())
                                 options.add(new Option(q.quality, q.videoUrl, q.audioUrl, q.title));
+                        if (!options.isEmpty() && state.successfulEngine == null) state.successfulEngine = engineDisplayName(engine, attempt);
                         addPendingOptions(state.pageUrl, options);
                     }
                     MAIN.post(() -> runNextOrderedEngine(state));
@@ -564,6 +565,7 @@ final class SocialMediaDownloadFlow {
                         if (options.isEmpty() && videoUrl != null && !videoUrl.trim().isEmpty())
                             options.add(new Option("جودة المصدر الأصلية", videoUrl, audioUrl, platform));
                         MAIN.post(() -> {
+                            if (!options.isEmpty() && state.successfulEngine == null) state.successfulEngine = engineDisplayName(engine, attempt);
                             addPendingOptions(state.pageUrl, options);
                             runNextOrderedEngine(state);
                         });
