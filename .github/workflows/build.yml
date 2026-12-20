@@ -13,6 +13,7 @@ on:
       - redesign/abo-adam-share-new-home
       - feature/abo-adam-downloader-engine
       - feature/ytdlnis-experience
+      - feature/downloader-chooser-dark-selection
     tags:
       - 'v*'
   pull_request:
