@@ -59,7 +59,13 @@ chaquopy {
     defaultConfig {
         version = "3.11"
         pip {
-            install("yt-dlp[default]")
+            // Pin yt-dlp and its matching EJS scripts. Avoid the "default" extra:
+            // it includes Mutagen (GPL-2.0-or-later), which this app does not need.
+            install("yt-dlp==2026.12.12")
+            install("yt-dlp-ejs==0.9.0")
+            install("certifi")
+            install("brotli")
+            install("pycryptodomex")
         }
     }
 }
