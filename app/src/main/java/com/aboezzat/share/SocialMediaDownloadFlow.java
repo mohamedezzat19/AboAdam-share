@@ -493,7 +493,8 @@ final class SocialMediaDownloadFlow {
             List<String> configured = ExtractorSettingsDialog.enabledOrderForUrl(a, url);
             ArrayList<String> supported = new ArrayList<>();
             for (String id : configured) {
-                if ("newpipe".equals(id) && !NewPipeDirectExtractor.supportsUrl(url)) {
+                if (("newpipe".equals(id) || "youtube_native".equals(id))
+                        && !NewPipeDirectExtractor.supportsUrl(url)) {
                     skipped.add(id);
                 } else {
                     supported.add(id);
@@ -572,6 +573,49 @@ final class SocialMediaDownloadFlow {
                     MAIN.post(() -> {
                         DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
                                 "فشل yt-dlp: " + reason);
+                        runNextOrderedEngine(state);
+                    });
+                }
+            }));
+            return;
+        }
+        if ("youtube_native".equals(engine)) {
+            WORKER.execute(() -> YoutubeQuickJsFallback.extract(activity, state.pageUrl,
+                    new YoutubeQuickJsFallback.Callback() {
+                @Override public void onProgress(String stage) {
+                    DownloadDiagnostics.recordExtraction(activity, state.pageUrl, "YouTube QuickJS: " + stage);
+                }
+                @Override public void onSuccess(ExtractionResult result) {
+                    ArrayList<Option> options = new ArrayList<>();
+                    for (ExtractionResult.Format format : result.formats) {
+                        if (format == null) continue;
+                        if (format.audioOnly) {
+                            options.add(new Option("MP3 / صوت • " + format.label, format.url, null,
+                                    result.title, format.headers));
+                        } else if (!format.url.isEmpty()) {
+                            options.add(new Option(format.label, format.url,
+                                    format.audioUrl.isEmpty() ? null : format.audioUrl,
+                                    result.title, format.headers));
+                        }
+                    }
+                    MAIN.post(() -> {
+                        if (state.activity.isFinishing() || !state.loading.isShowing()) return;
+                        if (!options.isEmpty()) {
+                            if (state.successfulEngine == null) state.successfulEngine = "YouTube QuickJS";
+                            DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                                    "نجح YouTube QuickJS وأعاد " + options.size() + " صيغة.");
+                            addPendingOptions(state.pageUrl, options);
+                        } else {
+                            DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                                    "YouTube QuickJS لم يُرجع صيغًا قابلة للاستخدام.");
+                        }
+                        runNextOrderedEngine(state);
+                    });
+                }
+                @Override public void onFailure(String reason) {
+                    MAIN.post(() -> {
+                        DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                                "فشل YouTube QuickJS: " + reason);
                         runNextOrderedEngine(state);
                     });
                 }
