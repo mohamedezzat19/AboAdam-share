@@ -94,16 +94,16 @@ final class InstagramBrowserCapture {
                 cleanupHiddenWebView(decor, webView);
                 int capturedCandidates;
                 int checkedCandidates;
-                int verifiedCount;
+                int playableCount;
                 synchronized (lock) {
                     capturedCandidates = candidates.size();
                     checkedCandidates = checked.size();
-                    verifiedCount = verifiedCandidates.size();
+                    playableCount = verifiedCandidates.size();
                 }
                 DownloadDiagnostics.recordExtraction(activity, resolvedPageUrl.get(),
                         "انتهت مهلة الالتقاط المخفي دون العثور على مسار فيديو صالح من جلسة Instagram."
-                                + " إحصائيات الالتقاط: requests=" + capturedCandidates
-                                + ", verified=" + checkedCandidates + ", playable=" + verifiedCount + ".");
+                                + " إحصائيات الالتقاط: candidates=" + capturedCandidates
+                                + ", checked=" + checkedCandidates + ", playable=" + playableCount + ".");
                 callback.onFailed("انتهت مهلة الالتقاط المخفي دون العثور على مسار فيديو صالح من جلسة Instagram");
             }
         };
@@ -311,11 +311,14 @@ final class InstagramBrowserCapture {
                                                Object lock, String userAgent, String referer) {
         if (webView == null) return;
         String script = "(function(){try{var out=[],seen={};"
-                + "function add(u){if(!u)return;u=String(u).replace(/\\\\\\//g,'/').replace(/&amp;/g,'&');"
+                + "function add(u){if(!u)return;u=String(u).replace(/\\\\\\//g,'/').replace(/&amp;/g,'&').replace(/\\\\u0026/g,'&');"
                 + "if(/^https?:\\/\\//i.test(u)&&!seen[u]){seen[u]=1;out.push(u);}}"
+                + "function scan(t){if(!t)return;var re=/https?:\\\\\\/\\\\\\/[^\\\\\\"'\\\\\\s<>]+/gi,m;while((m=re.exec(t))!==null)add(m[0].replace(/\\\\\\\\\\\\\\\\u0026/g,'&'));}"
                 + "document.querySelectorAll('video,video source,source').forEach(function(v){add(v.currentSrc||v.src||v.getAttribute('src'));});"
                 + "performance.getEntriesByType('resource').forEach(function(e){add(e.name);});"
-                + "return JSON.stringify(out.slice(-120));}catch(e){return '[]';}})()";
+                + "document.querySelectorAll('script[type="application/json"],script:not([src])').forEach(function(s){scan(s.textContent||'');});"
+                + "['__additionalDataLoaded','__INITIAL_STATE__','__NEXT_DATA__'].forEach(function(k){try{scan(JSON.stringify(window[k]||''));}catch(e){}});"
+                + "return JSON.stringify(out.slice(-240));}catch(e){return '[]';}})()";
         webView.evaluateJavascript(script, value -> {
             try {
                 Object decoded = new JSONTokener(value == null ? "\"\"" : value).nextValue();
