@@ -464,13 +464,21 @@ final class SocialMediaDownloadFlow {
     }
 
     static void startUniversalBrowserCapture(Activity activity, String pageUrl) {
+        startUniversalBrowserCapture(activity, pageUrl, false);
+    }
+
+    private static void startUniversalBrowserCapture(Activity activity, String pageUrl, boolean windowsRetry) {
         if (activity == null || activity.isFinishing()) return;
+        final int stage = windowsRetry ? 2 : 1;
+        final String engineLabel = windowsRetry ? "WebView Windows" : "WebView Android";
         DownloadDiagnostics.recordExtraction(activity, pageUrl,
-                "بدأت الطريقة 1: التقاط الوسائط من المتصفح المخفي بواجهة Windows.");
-        final AlertDialog loading = showExtractionLoading(activity);
-        UniversalBrowserCapture.show(activity, pageUrl, new UniversalBrowserCapture.Callback() {
+                "بدأت الطريقة " + stage + ": التقاط الوسائط عبر " + engineLabel + ".");
+        final AlertDialog loading = windowsRetry
+                ? findActiveExtractionDialog(activity) : showExtractionLoading(activity);
+        if (loading == null || !loading.isShowing()) return;
+        UniversalBrowserCapture.Callback callback = new UniversalBrowserCapture.Callback() {
             @Override public void onProgress(int attempt, int total, String label) {
-                updateExtractionAttempt(loading, attempt, isYoutubeUrl(pageUrl) ? 4 : total, label);
+                updateExtractionAttempt(loading, stage, 4, engineLabel + " — " + label);
             }
             @Override public void onCaptured(List<String> videoUrls, List<Map<String, String>> headersList,
                                              List<String> audioUrls, List<Map<String, String>> audioHeadersList) {
@@ -499,34 +507,53 @@ final class SocialMediaDownloadFlow {
                     MAIN.post(() -> {
                         if (activity.isFinishing() || !loading.isShowing()) return;
                         if (!finalOptions.isEmpty()) addPendingOptions(pageUrl, finalOptions);
-                        tryUniversalExtractorFallback(activity, pageUrl, loading, 2);
+                        if (!windowsRetry) {
+                            startUniversalBrowserCapture(activity, pageUrl, true);
+                        } else {
+                            tryUniversalExtractorFallback(activity, pageUrl, loading, 3);
+                        }
                     });
                 });
             }
             @Override public void onFailed(String reason) {
                 DownloadDiagnostics.recordExtraction(activity, pageUrl,
-                        "فشلت الطريقة 1 (المتصفح المخفي): " + reason);
-                tryUniversalExtractorFallback(activity, pageUrl, loading, 2);
+                        "فشلت الطريقة " + stage + " (" + engineLabel + "): " + reason);
+                if (!windowsRetry) {
+                    MAIN.post(() -> startUniversalBrowserCapture(activity, pageUrl, true));
+                } else {
+                    MAIN.post(() -> tryUniversalExtractorFallback(activity, pageUrl, loading, 3));
+                }
             }
-        });
+        };
+        UniversalBrowserCapture.show(activity, pageUrl, callback,
+                windowsRetry ? ExtractorPreferences.windowsUserAgent() : null);
+    }
+
+    private static AlertDialog findActiveExtractionDialog(Activity activity) {
+        synchronized (EXTRACTION_COUNTERS) {
+            for (AlertDialog dialog : EXTRACTION_COUNTERS.keySet()) {
+                if (dialog != null && dialog.isShowing()) return dialog;
+            }
+        }
+        return null;
     }
 
     private static void tryUniversalExtractorFallback(Activity activity, String pageUrl,
                                                        AlertDialog loading, int attempt) {
         if (activity.isFinishing() || !loading.isShowing()) return;
         boolean youtube = isYoutubeUrl(pageUrl);
-        updateExtractionAttempt(loading, 2, youtube ? 4 : 3, "الطريقة 2: NewPipe");
+        updateExtractionAttempt(loading, 3, 4, "الطريقة 3: NewPipe");
         YoutubeDirectExtractor.initialize();
         final java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean(false);
         final Runnable next = () -> {
             if (activity.isFinishing() || !loading.isShowing()) return;
             if (youtube) tryUniversalYoutubeFallback(activity, pageUrl, loading);
-            else tryUniversalFastFallback(activity, pageUrl, loading, 3, 3);
+            else tryUniversalFastFallback(activity, pageUrl, loading, 4, 4);
         };
         final Runnable timeout = () -> {
             if (!done.compareAndSet(false, true)) return;
             DownloadDiagnostics.recordExtraction(activity, pageUrl,
-                    "انتهت مهلة الطريقة 2 (NewPipe)؛ الانتقال للمستخرج التالي.");
+                    "انتهت مهلة الطريقة 3 (NewPipe)؛ الانتقال للمستخرج التالي.");
             next.run();
         };
         if (!NewPipeDirectExtractor.supportsUrl(pageUrl)) {
@@ -553,7 +580,7 @@ final class SocialMediaDownloadFlow {
                 if (!done.compareAndSet(false, true)) return;
                 MAIN.removeCallbacks(timeout);
                 DownloadDiagnostics.recordExtraction(activity, pageUrl,
-                        "فشلت الطريقة 2 (NewPipe): " + reason);
+                        "فشلت الطريقة 3 (NewPipe): " + reason);
                 MAIN.post(next);
             }
         });
