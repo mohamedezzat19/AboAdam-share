@@ -790,8 +790,13 @@ final class SocialMediaDownloadFlow {
                         String media = format.url;
                         String audio = format.audioUrl;
                         if (media.isEmpty() && !audio.isEmpty()) {
-                            options.add(new Option("MP3 / صوت • " + format.label, audio, null,
-                                    result.title, format.headers));
+                            ArrayList<YoutubeDirectExtractor.QualityOption> captured =
+                                    PENDING_CAPTURED_AUDIO.computeIfAbsent(state.pageUrl,
+                                            key -> new ArrayList<>());
+                            synchronized (captured) {
+                                captured.add(new YoutubeDirectExtractor.QualityOption(
+                                        audio, null, result.title, "yt-dlp • " + format.label));
+                            }
                         } else if (!media.isEmpty()) {
                             options.add(new Option(format.label, media,
                                     audio.isEmpty() ? null : audio, result.title, format.headers));
