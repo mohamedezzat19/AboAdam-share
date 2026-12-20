@@ -1926,18 +1926,75 @@ final class SocialMediaDownloadFlow {
             Toast.makeText(activity, "لا توجد جودات صوت متاحة", Toast.LENGTH_LONG).show();
             return;
         }
-        String[] labels = new String[audioOptions.size()];
-        for (int i = 0; i < audioOptions.size(); i++) labels[i] = "MP3  •  " + audioOptions.get(i).quality;
-        new AlertDialog.Builder(activity).setTitle("اختر جودة الصوت")
-                .setItems(labels, (d, index) -> {
-                    String audioUrl = audioOptions.get(index).videoUrl;
-                    Map<String, String> headers = capturedHeaders == null ? null : capturedHeaders.get(audioUrl);
-                    if (headers == null) headers = isYoutubeUrl(referer)
-                            ? youtubeMediaHeaders(referer) : java.util.Collections.emptyMap();
-                    BrowserFileDownloader.startMp3(activity, audioUrl, referer,
-                            audioOptions.get(index).title, headers);
-                })
-                .setNegativeButton("إغلاق", null).show();
+        final int[] selectedIndex = {-1};
+        LinearLayout root = new LinearLayout(activity);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(activity, 18), dp(activity, 16), dp(activity, 18), dp(activity, 14));
+        root.setBackground(pillBackground(Color.WHITE, dp(activity, 20)));
+        TextView title = new TextView(activity);
+        title.setText("اختر جودة الصوت");
+        title.setTextColor(Color.rgb(19, 29, 45));
+        title.setTextSize(19);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        root.addView(title, centeredParams());
+        LinearLayout choices = new LinearLayout(activity);
+        choices.setOrientation(LinearLayout.VERTICAL);
+        root.addView(choices, centeredParams());
+        TextView download = new TextView(activity);
+        download.setText("تنزيل الصوت المحدد");
+        download.setTextColor(Color.WHITE);
+        download.setTextSize(14);
+        download.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        download.setGravity(Gravity.CENTER);
+        download.setPadding(dp(activity, 12), dp(activity, 13), dp(activity, 12), dp(activity, 13));
+        download.setBackground(pillBackground(Color.rgb(18, 139, 170), dp(activity, 13)));
+        download.setAlpha(0.45f);
+        download.setEnabled(false);
+        LinearLayout.LayoutParams downloadParams = new LinearLayout.LayoutParams(-1, -2);
+        downloadParams.topMargin = dp(activity, 12);
+        root.addView(download, downloadParams);
+        AlertDialog dialog = new AlertDialog.Builder(activity).setView(root)
+                .setNegativeButton("إغلاق", null).create();
+        for (int i = 0; i < audioOptions.size(); i++) {
+            final int index = i;
+            TextView choice = new TextView(activity);
+            choice.setText("♫   MP3 • " + audioOptions.get(i).quality);
+            choice.setTextColor(Color.rgb(19, 29, 45));
+            choice.setTextSize(14);
+            choice.setPadding(dp(activity, 13), dp(activity, 13), dp(activity, 13), dp(activity, 13));
+            choice.setBackground(pillBackground(Color.rgb(242, 246, 250), dp(activity, 12)));
+            LinearLayout.LayoutParams choiceParams = new LinearLayout.LayoutParams(-1, -2);
+            choiceParams.topMargin = dp(activity, 7);
+            choices.addView(choice, choiceParams);
+            choice.setOnClickListener(v -> {
+                selectedIndex[0] = index;
+                for (int j = 0; j < choices.getChildCount(); j++) {
+                    View child = choices.getChildAt(j);
+                    child.setBackground(pillBackground(j == index
+                            ? Color.rgb(222, 244, 248) : Color.rgb(242, 246, 250), dp(activity, 12)));
+                }
+                download.setEnabled(true);
+                download.setAlpha(1f);
+            });
+        }
+        download.setOnClickListener(v -> {
+            int index = selectedIndex[0];
+            if (index < 0 || index >= audioOptions.size()) return;
+            YoutubeDirectExtractor.QualityOption selected = audioOptions.get(index);
+            String audioUrl = selected.videoUrl;
+            Map<String, String> headers = capturedHeaders == null ? null : capturedHeaders.get(audioUrl);
+            if (headers == null) headers = isYoutubeUrl(referer)
+                    ? youtubeMediaHeaders(referer) : java.util.Collections.emptyMap();
+            dialog.dismiss();
+            BrowserFileDownloader.startMp3(activity, audioUrl, referer, selected.title, headers);
+        });
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            dialog.getWindow().setLayout(Math.min(dp(activity, 390),
+                    activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 28)),
+                    WindowManager.LayoutParams.WRAP_CONTENT);
+        }
     }
 
     private static void downloadVideo(Activity activity, String referer, Option option) {
