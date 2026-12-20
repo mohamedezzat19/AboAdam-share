@@ -35,7 +35,7 @@ public final class YtDlpRuntimeProvider extends ContentProvider {
         try {
             synchronized (PYTHON_LOCK) {
                 if (!Python.isStarted()) {
-                    Python.start(new AndroidPlatform(requireContext()));
+                    Python.start(new AndroidPlatform(safeRuntimeContext()));
                 }
                 PyObject module = Python.getInstance().getModule("ytdlp_bridge");
                 String json = module.callAttr("extract", url).toString();
@@ -62,7 +62,7 @@ public final class YtDlpRuntimeProvider extends ContentProvider {
         return clean.length() > 500 ? clean.substring(0, 500) : clean;
     }
 
-    private android.content.Context requireContext() {
+    private android.content.Context safeRuntimeContext() {
         android.content.Context context = getContext();
         if (context == null) throw new IllegalStateException("Runtime context unavailable");
         return context;
