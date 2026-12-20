@@ -230,7 +230,7 @@ final class ExtractorSettingsDialog {
             });
         }
 
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < IDS.length; i++) {
             final int targetIndex = i;
             TextView slot = text(a, "", 14, TEXT, true);
             slot.setPadding(dp(a, 15), dp(a, 17), dp(a, 15), dp(a, 17));
