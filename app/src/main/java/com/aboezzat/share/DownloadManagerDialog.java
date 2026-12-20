@@ -248,8 +248,8 @@ final class DownloadManagerDialog {
 
     private void buildStatusFilters() {
         statusFilters.removeAllViews();
-        String[] values = {"all", "downloading", "failed", "complete"};
-        String[] labels = {"الكل", "جاري", "الملغاة / الفاشلة", "المكتملة"};
+        String[] values = {"all", "downloading", "cancelled", "failed", "complete"};
+        String[] labels = {"الكل", "جاري", "الملغاة", "الفاشلة", "المكتملة"};
         for (int i = 0; i < values.length; i++) {
             final String value = values[i];
             Button b = new Button(activity);
@@ -321,7 +321,7 @@ final class DownloadManagerDialog {
         int oldY = scroll.getScrollY();
         JSONArray data = readItems();
         List<JSONObject> all = new ArrayList<>();
-        int downloading = 0, complete = 0, failed = 0;
+        int downloading = 0, complete = 0, cancelled = 0, failed = 0;
         for (int i = 0; i < data.length(); i++) {
             JSONObject item = data.optJSONObject(i);
             if (item == null) continue;
@@ -329,6 +329,7 @@ final class DownloadManagerDialog {
             String status = item.optString("status", "failed");
             if ("downloading".equals(status)) downloading++;
             else if ("complete".equals(status)) complete++;
+            else if ("cancelled".equals(status)) cancelled++;
             else failed++;
         }
         Collections.sort(all, (a, b) -> {
@@ -337,7 +338,7 @@ final class DownloadManagerDialog {
             return newestFirst ? Long.compare(right, left) : Long.compare(left, right);
         });
         stats.setText("قيد التنزيل  " + downloading + "     •     مكتمل  " + complete
-                + "     •     فشل  " + failed + "     •     الإجمالي  " + all.size());
+                + "     •     ملغى  " + cancelled + "     •     فشل  " + failed + "     •     الإجمالي  " + all.size());
 
         rows.removeAllViews();
         int shown = 0;
@@ -447,9 +448,12 @@ final class DownloadManagerDialog {
         if ("complete".equals(status)) {
             state = "اكتمل التنزيل";
             stateColor = Color.rgb(104, 220, 150);
+        } else if ("cancelled".equals(status)) {
+            state = "تم إلغاء التنزيل";
+            stateColor = Color.rgb(255, 190, 125);
         } else if ("failed".equals(status)) {
             String failure = item.optString("error", "سبب غير محدد");
-            state = failure.contains("تم إلغاء التنزيل") ? "تم إلغاء التنزيل" : "فشل التنزيل • " + failure;
+            state = "فشل التنزيل • " + failure;
             stateColor = Color.rgb(255, 135, 125);
         } else {
             state = stage.isEmpty() ? "جارٍ التنزيل" : stage;
