@@ -397,7 +397,7 @@ public final class HomeActivity extends Activity {
         linkPreviewTitle.setMaxLines(2);
         previewInfo.addView(linkPreviewTitle);
         linkPreviewDuration = text("الصق رابطًا لعرض العنوان والصورة المصغّرة", 11, MUTED, false);
-        LinearLayout.LayoutParams previewSub = params(-1, -2);
+        LinearLayout.LayoutParams previewSub = params(-1, -2, 0, 0, 0, 0);
         previewSub.topMargin = dp(5);
         previewInfo.addView(linkPreviewDuration, previewSub);
         linkPreviewCard.addView(previewInfo, new LinearLayout.LayoutParams(0, -2, 1));
@@ -495,7 +495,8 @@ public final class HomeActivity extends Activity {
                     + java.util.regex.Pattern.quote(property) + "['\\\"]");
             m = p.matcher(html);
         }
-        return m.find(0) ? android.text.Html.fromHtml(m.group(1), android.text.Html.FROM_HTML_MODE_LEGACY).toString() : "";
+        if (!m.find()) return "";
+        return android.text.Html.fromHtml(m.group(1), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim();
     }
 
     private static String htmlTitle(String html) {
