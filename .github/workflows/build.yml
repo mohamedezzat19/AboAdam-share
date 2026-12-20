@@ -12,6 +12,7 @@ on:
       - abo-adam-share-foundation
       - redesign/abo-adam-share-new-home
       - feature/abo-adam-downloader-engine
+      - feature/ytdlnis-experience
     tags:
       - 'v*'
   pull_request:
