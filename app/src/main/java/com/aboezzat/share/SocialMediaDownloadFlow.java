@@ -1363,14 +1363,14 @@ final class SocialMediaDownloadFlow {
         hintParams.topMargin = dp(activity, 4);
         root.addView(hint, hintParams);
 
-        // Inline preview, matching the reference flow: inspect the media before choosing a download.
+        // Select only a video URL for the video preview; audio-only streams must never reach VideoView.
         Option previewOption = null;
         for (Option candidate : options) {
-            if (candidate != null && candidate.video != null && !candidate.video.trim().isEmpty()) {
-                previewOption = candidate;
-                if (candidate.audio == null || candidate.audio.trim().isEmpty()
-                        || candidate.video.toLowerCase(Locale.ROOT).contains(".m3u8")) break;
-            }
+            if (candidate == null || candidate.video == null || candidate.video.trim().isEmpty()) continue;
+            String candidateUrl = candidate.video.toLowerCase(Locale.ROOT);
+            if (candidateUrl.matches(".*\\.(mp3|m4a|aac|opus|ogg)(\\?.*)?$")) continue;
+            previewOption = candidate;
+            if (candidate.audio != null && !candidate.audio.trim().isEmpty()) break;
         }
         if (previewOption != null) {
             if (previewListener != null) {
@@ -1519,7 +1519,14 @@ final class SocialMediaDownloadFlow {
             LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(-1, -2);
             itemParams.topMargin = dp(activity, 9);
             root.addView(item, itemParams);
-            item.setOnClickListener(v -> { if (chooserHolder[0] != null) chooserHolder[0].dismiss(); downloadVideo(activity, referer, option); });
+            item.setOnClickListener(v -> Toast.makeText(activity,
+                    "تم تحديد " + (option.label == null ? "المصدر" : option.label) + " — اضغط زر تنزيل بشكل مستقل",
+                    Toast.LENGTH_SHORT).show());
+            arrow.setText("تنزيل");
+            arrow.setOnClickListener(v -> {
+                if (chooserHolder[0] != null) chooserHolder[0].dismiss();
+                downloadVideo(activity, referer, option);
+            });
         }
 
         TextView audio = new TextView(activity);
