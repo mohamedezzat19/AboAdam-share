@@ -63,9 +63,11 @@ final class ExtractorPreferences {
         lp.topMargin = topInset + (int) (64 * a.getResources().getDisplayMetrics().density + 0.5f);
         lp.rightMargin = (int) (16 * a.getResources().getDisplayMetrics().density + 0.5f);
         parent.addView(close,lp);
+        web.setTag(close);
         close.setOnClickListener(v -> {
             try { web.stopLoading(); web.loadUrl("about:blank"); if(web.getParent()==parent) parent.removeView(web); web.destroy(); } catch(Exception ignored) {}
             if(close.getParent()==parent) parent.removeView(close);
+            web.setTag(null);
         });
     }
 }
