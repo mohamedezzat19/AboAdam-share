@@ -1438,6 +1438,15 @@ final class SocialMediaDownloadFlow {
                 videoPreview.setOnPreparedListener(player -> {
                     player.setLooping(false);
                     previewControl.setVisibility(View.VISIBLE);
+                    // Render an actual frame for the chooser thumbnail instead of
+                    // leaving a successful Windows/WebView capture as a black box.
+                    previewControl.setText("Ⅱ  إيقاف المعاينة");
+                    videoPreview.start();
+                    MAIN.postDelayed(() -> {
+                        if (!videoPreview.isPlaying()) return;
+                        videoPreview.pause();
+                        previewControl.setText("▶  تشغيل المعاينة");
+                    }, 650);
                 });
                 videoPreview.setOnCompletionListener(player ->
                         previewControl.setText("↻  إعادة المعاينة"));
