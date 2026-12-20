@@ -1387,19 +1387,58 @@ public final class HomeActivity extends Activity {
 
     private void showExtractedPreview(String sourceUrl, String title, String mediaUrl,
                                       java.util.Map<String, String> headers) {
-        if (isFinishing() || extractedPreviewVideo == null || !sourceUrl.equals(previewRequestedUrl)) return;
+        if (isFinishing() || !sourceUrl.equals(previewRequestedUrl)
+                || mediaUrl == null || mediaUrl.trim().isEmpty()) return;
         try {
-            extractedPreviewVideo.stopPlayback();
-            extractedPreviewTitle.setText(title == null || title.trim().isEmpty()
-                    ? "معاينة الفيديو المستخرج" : title);
-            if (headers != null && !headers.isEmpty())
-                extractedPreviewVideo.setVideoURI(Uri.parse(mediaUrl), headers);
-            else extractedPreviewVideo.setVideoURI(Uri.parse(mediaUrl));
-            extractedPreviewCard.setVisibility(View.VISIBLE);
-            extractedPreviewCard.requestLayout();
+            LinearLayout content = new LinearLayout(this);
+            content.setOrientation(LinearLayout.VERTICAL);
+            content.setPadding(dp(12), dp(10), dp(12), dp(8));
+            content.setBackground(round(SURFACE_2, 16, Color.rgb(35, 48, 69)));
+            TextView heading = text(title == null || title.trim().isEmpty()
+                    ? "معاينة الفيديو" : title, 15, TEXT, true);
+            heading.setMaxLines(2);
+            content.addView(heading, params(-1, -2, 0, 0, 0, 8));
+            VideoView player = new VideoView(this);
+            FrameLayout frame = new FrameLayout(this);
+            frame.setBackgroundColor(Color.BLACK);
+            frame.addView(player, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+            content.addView(frame, params(-1, dp(218), 0, 0, 0, 8));
+            TextView source = text("فتح رابط المصدر", 13, Color.rgb(115, 190, 255), true);
+            source.setGravity(Gravity.CENTER_VERTICAL);
+            source.setPadding(dp(4), dp(8), dp(4), dp(8));
+            source.setOnClickListener(v -> {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(sourceUrl))); }
+                catch (Exception ignored) { toast("لا يوجد تطبيق مناسب لفتح الرابط."); }
+            });
+            content.addView(source, params(-1, -2, 0, 0, 0, 0));
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                    .setView(content).setNegativeButton("إغلاق", null).create();
+            dialog.setOnDismissListener(d -> {
+                try { player.stopPlayback(); } catch (Exception ignored) { }
+            });
+            dialog.setOnShowListener(d -> {
+                try {
+                    if (headers != null && !headers.isEmpty())
+                        player.setVideoURI(Uri.parse(mediaUrl), headers);
+                    else player.setVideoURI(Uri.parse(mediaUrl));
+                    player.setOnPreparedListener(mp -> player.start());
+                    player.setOnErrorListener((mp, what, extra) -> {
+                        toast("تعذرت معاينة هذا الفيديو بالمشغل الداخلي.");
+                        dialog.dismiss();
+                        return true;
+                    });
+                } catch (Exception error) {
+                    toast("تعذر تجهيز معاينة الفيديو.");
+                    dialog.dismiss();
+                }
+                if (dialog.getWindow() != null)
+                    dialog.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT,
+                            WindowManager.LayoutParams.WRAP_CONTENT);
+            });
+            dialog.setCanceledOnTouchOutside(true);
+            dialog.show();
         } catch (Exception error) {
-            extractedPreviewCard.setVisibility(View.GONE);
-            toast("تعذر تجهيز معاينة الفيديو.");
+            toast("تعذر فتح نافذة معاينة الفيديو.");
         }
     }
 
