@@ -408,6 +408,16 @@ final class SocialMediaDownloadFlow {
     }
 
     private static void finishPendingOptions(Activity activity, String pageUrl,
+                                             AlertDialog loading, String platform) {
+        finishPendingOptions(activity, pageUrl, loading, platform, null, null);
+    }
+
+    private static void finishPendingOptions(Activity activity, String pageUrl,
+                                             AlertDialog loading, String platform, String successfulEngine) {
+        finishPendingOptions(activity, pageUrl, loading, platform, successfulEngine, null);
+    }
+
+    private static void finishPendingOptions(Activity activity, String pageUrl,
                                              AlertDialog loading, String platform, String successfulEngine,
                                              PreviewListener previewListener) {
         if (activity == null || activity.isFinishing()) return;
@@ -1075,7 +1085,11 @@ final class SocialMediaDownloadFlow {
     }
 
     private static void showChooser(Activity activity, String referer, ArrayList<Option> options, String platform) {
-        showChooser(activity, referer, options, platform, null);
+        showChooser(activity, referer, options, platform, null, null);
+    }
+
+    private static void showChooser(Activity activity, String referer, ArrayList<Option> options, String platform, String successfulEngine) {
+        showChooser(activity, referer, options, platform, successfulEngine, null);
     }
 
     private static void showChooser(Activity activity, String referer, ArrayList<Option> options, String platform, String successfulEngine, PreviewListener previewListener) {
