@@ -31,9 +31,16 @@ final class ExtractorPreferences {
         if ("safari_iphone".equals(id)) return "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
         return WebSettings.getDefaultUserAgent(a);
     }
+    static String windowsUserAgent() {
+        return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    }
     static void configure(Activity a, WebView w) {
+        configure(a, w, null);
+    }
+    static void configure(Activity a, WebView w, String overrideAgent) {
         boolean visible = isBrowserVisible(a);
-        w.getSettings().setUserAgentString(userAgent(a));
+        w.getSettings().setUserAgentString(overrideAgent == null || overrideAgent.trim().isEmpty()
+                ? userAgent(a) : overrideAgent);
         w.setAlpha(visible ? 1f : 0f);
         w.setClickable(visible);
         w.setFocusable(visible);
