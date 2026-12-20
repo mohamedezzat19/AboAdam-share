@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.webkit.CookieManager;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -13,20 +14,15 @@ import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/**
- * Bridge to the separately signed yt-dlp runtime APK.
- *
- * The runtime exposes a ContentProvider so the host never executes downloaded binaries
- * from writable app storage (restricted on modern Android releases).
- */
+/** Bridge to the separately signed yt-dlp runtime APK. */
 final class YtDlpPackageEngine {
     static final String PACKAGE = "com.aboadam.share.runtime.python";
     static final String AUTHORITY = "com.aboadam.share.runtime.python.ytdlp";
     static final String METHOD_EXTRACT = "extract";
     static final String KEY_URL = "url";
+    static final String KEY_COOKIES = "cookies";
     static final String KEY_RESULT = "result_json";
     static final String KEY_ERROR = "error";
-    static final String KEY_STAGE = "stage";
 
     interface Callback {
         void onProgress(String stage);
@@ -60,6 +56,14 @@ final class YtDlpPackageEngine {
             callback.onProgress("الاتصال بحزمة yt-dlp");
             Bundle extras = new Bundle();
             extras.putString(KEY_URL, url);
+            // Reuse only the app's own WebView cookie jar. Never log or persist cookies.
+            String cookies = "";
+            try {
+                CookieManager manager = CookieManager.getInstance();
+                String value = manager.getCookie(url);
+                if (value != null) cookies = value;
+            } catch (Exception ignored) { }
+            extras.putString(KEY_COOKIES, cookies);
             Bundle response = context.getContentResolver().call(
                     Uri.parse("content://" + AUTHORITY), METHOD_EXTRACT, null, extras);
             if (response == null) {
@@ -103,10 +107,9 @@ final class YtDlpPackageEngine {
                 boolean videoOnly = item.optBoolean("video_only", false);
                 if (mediaUrl.isEmpty() && audioUrl.isEmpty()) continue;
                 String label = item.optString("label", "");
-                if (label.isEmpty()) {
-                    label = audioOnly ? (bitrate > 0 ? bitrate + " kbps • صوت" : "صوت")
-                            : (height > 0 ? height + "p" : "جودة المصدر");
-                }
+                if (label.isEmpty()) label = audioOnly
+                        ? (bitrate > 0 ? bitrate + " kbps • صوت" : "صوت")
+                        : (height > 0 ? height + "p" : "جودة المصدر");
                 Map<String, String> headers = new LinkedHashMap<>();
                 JSONObject headerObject = item.optJSONObject("headers");
                 if (headerObject != null) {
