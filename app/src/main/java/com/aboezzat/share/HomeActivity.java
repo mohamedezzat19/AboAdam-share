@@ -355,7 +355,7 @@ public final class HomeActivity extends Activity {
         settings.setImageResource(R.drawable.ic_share_settings);
         settings.setPadding(dp(10), dp(10), dp(10), dp(10));
         settings.setBackground(round(SURFACE_2, 14, Color.rgb(48, 67, 96)));
-        settings.setImageResource(R.drawable.ic_share_menu);
+        settings.setImageResource(R.drawable.ic_share_settings);
         settings.setContentDescription("قائمة التنزيلات");
         settings.setOnClickListener(v -> showDownloaderDrawer());
         top.addView(settings, new LinearLayout.LayoutParams(dp(42), dp(42)));
