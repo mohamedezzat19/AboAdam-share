@@ -540,7 +540,7 @@ final class SocialMediaDownloadFlow {
         boolean[] selected = new boolean[entries.size()];
         AlertDialog picker = new AlertDialog.Builder(activity)
                 .setTitle("قائمة التشغيل")
-                .setMessage(heading + "\\nحدد فيديو واحدًا أو أكثر للتنزيل الجماعي.")
+                .setMessage(heading + "\nحدد فيديو واحدًا أو أكثر للتنزيل الجماعي.")
                 .setMultiChoiceItems(labels, selected, (dialog, which, checked) -> {
                     if (which >= 0 && which < selected.length) selected[which] = checked;
                 })
