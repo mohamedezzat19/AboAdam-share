@@ -142,43 +142,88 @@ final class ExtractorSettingsDialog {
     }
 
     private static void showPlatformPicker(Activity a, SharedPreferences prefs) {
-        new AlertDialog.Builder(a).setTitle("اختر المنصة")
-                .setItems(PLATFORMS, (d, which) -> showOrderEditor(a, prefs, KEYS[which], PLATFORMS[which])).show();
-    }
-
-    private static void showOrderEditor(Activity a, SharedPreferences prefs, String key, String label) {
-        String prefKey = "order_" + key;
-        ArrayList<String> order = readOrder(prefs.getString(prefKey, ""));
         LinearLayout panel = new LinearLayout(a);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(a, 18), dp(a, 12), dp(a, 18), dp(a, 8));
-        TextView note = text(a, "اضغط مطولًا على المحرك واسحبه إلى مكانه الجديد. يُحفظ الترتيب لهذه المنصة ويُستخدم في المحاولات.", 12, MUTED, false);
+        panel.setPadding(dp(a, 16), dp(a, 12), dp(a, 16), dp(a, 10));
+
+        TextView note = text(a, "اسحب أي محرك مباشرة إلى مكانه الجديد. الترتيب العام يعمل على كل المنصات، ويمكن تخصيص ترتيب مستقل لأي منصة.", 12, MUTED, false);
         panel.addView(note);
+
+        final String[] currentKey = {"global"};
+        final ArrayList<String>[] currentOrder = new ArrayList[]{readOrder(prefs.getString("order_global", ""))};
         final TextView[] slots = new TextView[4];
+        final TextView[] tabs = new TextView[KEYS.length];
         final int[] dragging = {-1};
+
+        android.widget.HorizontalScrollView platformScroll = new android.widget.HorizontalScrollView(a);
+        platformScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout platformRow = new LinearLayout(a);
+        platformRow.setOrientation(LinearLayout.HORIZONTAL);
+        platformScroll.addView(platformRow);
+        LinearLayout.LayoutParams scrollParams = params();
+        scrollParams.topMargin = dp(a, 12);
+        panel.addView(platformScroll, scrollParams);
+
+        LinearLayout orderPanel = new LinearLayout(a);
+        orderPanel.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams orderParams = params();
+        orderParams.topMargin = dp(a, 8);
+        panel.addView(orderPanel, orderParams);
+
+        Runnable refresh = () -> {
+            for (int i = 0; i < tabs.length; i++) {
+                boolean selected = KEYS[i].equals(currentKey[0]);
+                tabs[i].setBackground(shape(selected ? Color.rgb(25, 105, 125) : CARD, 18,
+                        selected ? CYAN : Color.rgb(51, 77, 106)));
+                tabs[i].setTextColor(TEXT);
+            }
+            for (int i = 0; i < 4; i++) {
+                slots[i].setText((i + 1) + "    ⋮⋮    " + NAMES[indexOf(currentOrder[0].get(i))]);
+            }
+        };
+
+        for (int i = 0; i < KEYS.length; i++) {
+            final int tabIndex = i;
+            TextView tab = text(a, PLATFORMS[i], 12, TEXT, true);
+            tab.setGravity(Gravity.CENTER);
+            tab.setPadding(dp(a, 13), dp(a, 10), dp(a, 13), dp(a, 10));
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
+            tp.rightMargin = dp(a, 7);
+            platformRow.addView(tab, tp);
+            tabs[i] = tab;
+            tab.setOnClickListener(v -> {
+                currentKey[0] = KEYS[tabIndex];
+                String raw = prefs.getString("order_" + currentKey[0], "");
+                if (raw == null || raw.trim().isEmpty()) raw = prefs.getString("order_global", "");
+                currentOrder[0] = readOrder(raw);
+                refresh.run();
+            });
+        }
+
         for (int i = 0; i < 4; i++) {
-            final int index = i;
+            final int targetIndex = i;
             TextView slot = text(a, "", 14, TEXT, true);
-            slot.setPadding(dp(a, 14), dp(a, 16), dp(a, 14), dp(a, 16));
+            slot.setPadding(dp(a, 15), dp(a, 17), dp(a, 15), dp(a, 17));
             slot.setBackground(shape(CARD, 14, Color.rgb(51, 77, 106)));
             slot.setGravity(Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams p = params(); p.topMargin = dp(a, 8);
-            panel.addView(slot, p);
+            LinearLayout.LayoutParams sp = params();
+            sp.topMargin = dp(a, 9);
+            orderPanel.addView(slot, sp);
             slots[i] = slot;
             slot.setOnLongClickListener(v -> {
-                dragging[0] = index;
-                android.content.ClipData data = android.content.ClipData.newPlainText("extractor-index", String.valueOf(index));
+                dragging[0] = targetIndex;
+                android.content.ClipData data = android.content.ClipData.newPlainText("extractor-index", String.valueOf(targetIndex));
                 v.startDragAndDrop(data, new View.DragShadowBuilder(v), null, 0);
                 return true;
             });
             slot.setOnDragListener((v, event) -> {
                 if (event.getAction() == android.view.DragEvent.ACTION_DROP) {
                     int from = dragging[0];
-                    if (from >= 0 && from < order.size() && from != index) {
-                        String moved = order.remove(from);
-                        order.add(index, moved);
-                        prefs.edit().putString(prefKey, join(order)).apply();
-                        refreshSlots(slots, order);
+                    if (from >= 0 && from < currentOrder[0].size() && from != targetIndex) {
+                        String moved = currentOrder[0].remove(from);
+                        currentOrder[0].add(targetIndex, moved);
+                        prefs.edit().putString("order_" + currentKey[0], join(currentOrder[0])).apply();
+                        refresh.run();
                     }
                     dragging[0] = -1;
                     return true;
@@ -193,19 +238,17 @@ final class ExtractorSettingsDialog {
                         || event.getAction() == android.view.DragEvent.ACTION_DRAG_LOCATION;
             });
         }
-        refreshSlots(slots, order);
-        new AlertDialog.Builder(a).setTitle("ترتيب " + label).setView(panel)
-                .setNegativeButton("رجوع", null)
-                .setNeutralButton("الترتيب الافتراضي", (d, w) -> {
-                    prefs.edit().remove(prefKey).apply();
-                    showOrderEditor(a, prefs, key, label);
-                }).setPositiveButton("حفظ", (d, w) -> prefs.edit().putString(prefKey, join(order)).apply()).show();
-    }
+        refresh.run();
 
-    private static void refreshSlots(TextView[] slots, List<String> order) {
-        for (int i = 0; i < 4; i++) {
-            slots[i].setText((i + 1) + "   ⋮⋮   " + NAMES[indexOf(order.get(i))]);
-        }
+        new AlertDialog.Builder(a).setTitle("ترتيب محركات الاستخراج")
+                .setView(panel)
+                .setNegativeButton("إغلاق", null)
+                .setNeutralButton("استعادة الافتراضي", (d, w) -> {
+                    prefs.edit().remove("order_" + currentKey[0]).apply();
+                    String raw = prefs.getString("order_global", "");
+                    currentOrder[0] = readOrder(raw);
+                    refresh.run();
+                }).show();
     }
 
     private static void showAgentPicker(Activity a, SharedPreferences prefs) {
