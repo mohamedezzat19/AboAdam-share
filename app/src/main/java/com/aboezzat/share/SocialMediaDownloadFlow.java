@@ -119,27 +119,8 @@ final class SocialMediaDownloadFlow {
         PENDING_OPTIONS.remove(pageUrl);
         PENDING_CAPTURED_AUDIO.remove(pageUrl);
         PENDING_AUDIO_HEADERS.remove(pageUrl);
-        String host = Uri.parse(pageUrl).getHost();
-        boolean isTikTok = host != null && (host.equalsIgnoreCase("tiktok.com")
-                || host.toLowerCase(Locale.ROOT).endsWith(".tiktok.com"));
-        // TikTok is captured in a fully hidden WebView from the FIRST share attempt.
-        // Do not show extraction overlays, browser-opening messages, or failure dialogs.
-        if (isTikTok) {
-            DownloadDiagnostics.recordExtraction(activity, pageUrl,
-                    "بدأ الالتقاط المخفي لجلسة TikTok؛ لن تظهر واجهة متصفح أو رسائل وسيطة.");
-            startTikTokBrowserCapture(activity, pageUrl);
-            return;
-        }
-        boolean isInstagram = host != null && (host.equalsIgnoreCase("instagram.com")
-                || host.toLowerCase(Locale.ROOT).endsWith(".instagram.com"));
-        if (isInstagram) {
-            DownloadDiagnostics.recordExtraction(activity, pageUrl,
-                    "بدأ الالتقاط المخفي لجلسة Instagram؛ سيتم فحص روابط CDN ثم تجربة المستخرجات البديلة بصمت.");
-            startInstagramBrowserCapture(activity, pageUrl);
-            return;
-        }
-        // All remaining supported services use the same hidden Windows-UA browser first.
-        // Site-specific and generic extractors are silent fallbacks; only final qualities are shown.
+        // Every supported platform now uses the same configurable extraction pipeline.
+        // The saved global order is the fallback; a platform-specific order overrides it.
         startUniversalBrowserCapture(activity, pageUrl);
         return;
     }
