@@ -91,6 +91,7 @@ public final class HomeActivity extends Activity {
     private static final int PICK_WEB_FILES = 7104;
     private static final int PICK_QR_IMAGE = 7106;
     private static final int PICK_VIDEO_FALLBACK = 7107;
+    static final int PICK_YTDLP_COOKIES = 7110;
     private static final int REQUEST_NOTIFICATIONS = 7102;
     private static final int REQUEST_MEDIA_PERMISSIONS = 7105;
     private String pendingMediaKind = "";
@@ -1704,6 +1705,11 @@ public final class HomeActivity extends Activity {
             if (scan.getContents() != null) handleScannedPairCode(scan.getContents());
             return;
         }
+        if (requestCode == PICK_YTDLP_COOKIES) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null)
+                importYtDlpCookies(data.getData());
+            return;
+        }
         if (requestCode == PICK_QR_IMAGE) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null)
                 decodeQrImage(data.getData());
@@ -1764,6 +1770,52 @@ public final class HomeActivity extends Activity {
         if (activeInvite != null && !activeInvite.isEmpty())
             confirmAndBeginSend(activeInvite, "الجهاز المستقبِل");
         else showInviteEntry();
+    }
+
+    private void importYtDlpCookies(Uri uri) {
+        File directory = new File(getFilesDir(), "yt-dlp");
+        File temporary = new File(directory, "cookies.txt.tmp");
+        File target = new File(directory, "cookies.txt");
+        try {
+            if (!directory.exists() && !directory.mkdirs())
+                throw new IllegalStateException("تعذر إنشاء مجلد ملفات Cookies.");
+            long copied = 0L;
+            byte[] buffer = new byte[16 * 1024];
+            try (java.io.InputStream input = getContentResolver().openInputStream(uri);
+                 FileOutputStream output = new FileOutputStream(temporary, false)) {
+                if (input == null) throw new IllegalStateException("تعذر قراءة الملف المختار.");
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    copied += count;
+                    if (copied > 4L * 1024L * 1024L)
+                        throw new IllegalArgumentException("ملف Cookies أكبر من الحد المسموح (4 ميجابايت).");
+                    output.write(buffer, 0, count);
+                }
+                output.flush();
+                output.getFD().sync();
+            }
+            byte[] header = new byte[8192];
+            int length;
+            try (FileInputStream input = new FileInputStream(temporary)) {
+                length = input.read(header);
+            }
+            String preview = length <= 0 ? "" : new String(header, 0, length, java.nio.charset.StandardCharsets.UTF_8);
+            if (!preview.contains("# Netscape HTTP Cookie File")
+                    && !preview.contains("# HTTP Cookie File")) {
+                temporary.delete();
+                throw new IllegalArgumentException("الملف ليس بصيغة Netscape cookies.txt المدعومة.");
+            }
+            if (target.exists() && !target.delete()) throw new IllegalStateException("تعذر استبدال ملف Cookies القديم.");
+            if (!temporary.renameTo(target)) throw new IllegalStateException("تعذر حفظ ملف Cookies.");
+            getSharedPreferences("extractor_preferences", MODE_PRIVATE).edit()
+                    .putBoolean("yt_dlp_cookies_enabled", true).apply();
+            Toast.makeText(this, "تم استيراد ملف Cookies بنجاح", Toast.LENGTH_LONG).show();
+        } catch (Exception error) {
+            temporary.delete();
+            Toast.makeText(this, "تعذر استيراد Cookies: "
+                    + (error.getMessage() == null ? "ملف غير صالح" : error.getMessage()),
+                    Toast.LENGTH_LONG).show();
+        }
     }
 
     private void addSelectedUri(Uri uri, Intent result) {
