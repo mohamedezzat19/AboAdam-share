@@ -1387,7 +1387,7 @@ final class SocialMediaDownloadFlow {
         DownloadDiagnostics.recordExtraction(activity, pageUrl, reason);
         new AlertDialog.Builder(activity).setTitle("تعذر استخراج الفيديو")
                 .setMessage((reason == null ? "لم يتم العثور على رابط وسائط مباشر." : reason)
-                        + "\\nتم حفظ تقرير تشخيص يتضمن الرابط والجهاز والشبكة ومرحلة الفشل.")
+                        + "\nتم حفظ تقرير تشخيص يتضمن الرابط والجهاز والشبكة ومرحلة الفشل.")
                 .setPositiveButton("إعادة المحاولة", (d, w) -> start(activity, pageUrl))
                 .setNeutralButton("نسخ / مشاركة التقرير", (d, w) -> DownloadDiagnostics.showLatest(activity))
                 .setNegativeButton("إغلاق", null).show();
@@ -1685,9 +1685,9 @@ final class SocialMediaDownloadFlow {
                 selectedVideoOption[0] = option;
                 String formatDetails = "الجودة والصيغة: " +
                         (option.label == null || option.label.trim().isEmpty() ? "تفاصيل غير متاحة من المصدر" : option.label) +
-                        "\\nالصوت: " + (option.audio != null && !option.audio.trim().isEmpty()
+                        "\nالصوت: " + (option.audio != null && !option.audio.trim().isEmpty()
                                 ? "مسار منفصل سيتم دمجه مع الفيديو" : "ضمن المسار أو غير موضح من المصدر") +
-                        "\\nالعنوان: " + (option.title == null || option.title.trim().isEmpty()
+                        "\nالعنوان: " + (option.title == null || option.title.trim().isEmpty()
                                 ? "غير متاح" : option.title);
                 selectedDetails.setText(formatDetails);
                 if (selectedVideoView[0] != null) {
