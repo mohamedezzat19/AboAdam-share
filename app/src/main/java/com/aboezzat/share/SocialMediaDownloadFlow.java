@@ -505,7 +505,7 @@ final class SocialMediaDownloadFlow {
         int index = 0;
         String successfulEngine = null;
         OrderedExtraction(Activity a, String url, AlertDialog dialog, PreviewListener listener) {
-            this(a, url, dialog, listener, null, 0, 0, null);
+            this(a, url, dialog, listener, null, null, 0, null);
         }
         OrderedExtraction(Activity a, String url, AlertDialog dialog, PreviewListener listener,
                           List<String> selectedOrder, OrderedExtraction parent, int offset,
