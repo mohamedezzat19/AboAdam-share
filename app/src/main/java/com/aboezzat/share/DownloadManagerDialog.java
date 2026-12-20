@@ -147,8 +147,7 @@ final class DownloadManagerDialog {
         filterScroll.addView(filters);
         LinearLayout.LayoutParams filterParams = params(-1, dp(46));
         filterParams.topMargin = dp(5);
-        root.addView(filterScroll, filterParams);
-        buildFilters();
+        root.addView(filterScroll, filterParams);        buildFilters();
 
         android.widget.HorizontalScrollView statusScroll = new android.widget.HorizontalScrollView(activity);
         statusScroll.setHorizontalScrollBarEnabled(false);
@@ -297,8 +296,7 @@ final class DownloadManagerDialog {
             final String value = values[i];
             Button b = new Button(activity);
             b.setText(labels[i]);
-            b.setAllCaps(false);
-            b.setTextSize(11);
+            b.setAllCaps(false);            b.setTextSize(11);
             b.setMinHeight(0);
             b.setMinimumHeight(0);
             b.setPadding(dp(12), 0, dp(12), 0);
@@ -447,8 +445,7 @@ final class DownloadManagerDialog {
         int stateColor;
         if ("complete".equals(status)) {
             state = "اكتمل التنزيل";
-            stateColor = Color.rgb(104, 220, 150);
-        } else if ("queued".equals(status)) {
+            stateColor = Color.rgb(104, 220, 150);        } else if ("queued".equals(status)) {
             state = "في انتظار بدء التنزيل";
             stateColor = Color.rgb(125, 190, 245);
         } else if ("cancelled".equals(status)) {
@@ -597,8 +594,7 @@ final class DownloadManagerDialog {
                 else if ("إعادة المحاولة".equals(choice)) retry(item);
                 else showDetails(item);
             });
-        }
-        actionsDialog.show();
+        }        actionsDialog.show();
         actionsDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Color.WHITE);
         Window actionWindow = actionsDialog.getWindow();
         if (actionWindow != null) {
@@ -647,6 +643,11 @@ final class DownloadManagerDialog {
         String audioUrl = item.optString("audio_url", "").trim();
         if ("mux".equals(operation) && audioUrl.isEmpty()) {
             Toast.makeText(activity, "تعذر إعادة المحاولة: رابط مسار الصوت غير محفوظ", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if ("direct".equals(operation) || operation.isEmpty()) {
+            BrowserFileDownloader.retryDirect(activity, item);
+            render();
             return;
         }
         removeRecord(item.optLong("id", -1));
@@ -747,8 +748,7 @@ final class DownloadManagerDialog {
             final Bitmap result = bitmap;
             activity.runOnUiThread(() -> {
                 loadingThumbnails.remove(url);
-                if (result != null) {
-                    thumbnails.put(url, result);
+                if (result != null) {                    thumbnails.put(url, result);
                     if (url.equals(target.getTag())) target.setImageBitmap(result);
                 }
             });
