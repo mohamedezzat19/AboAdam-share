@@ -316,7 +316,7 @@ final class InstagramBrowserCapture {
                 + "function scan(t){if(!t)return;var re=/https?:\\\\\\/\\\\\\/[^\\\\\\"'\\\\\\s<>]+/gi,m;while((m=re.exec(t))!==null)add(m[0].replace(/\\\\\\\\\\\\\\\\u0026/g,'&'));}"
                 + "document.querySelectorAll('video,video source,source').forEach(function(v){add(v.currentSrc||v.src||v.getAttribute('src'));});"
                 + "performance.getEntriesByType('resource').forEach(function(e){add(e.name);});"
-                + "document.querySelectorAll('script[type="application/json"],script:not([src])').forEach(function(s){scan(s.textContent||'');});"
+                + "document.querySelectorAll('script[type=\\\"application/json\\\"],script:not([src])').forEach(function(s){scan(s.textContent||'');});"
                 + "['__additionalDataLoaded','__INITIAL_STATE__','__NEXT_DATA__'].forEach(function(k){try{scan(JSON.stringify(window[k]||''));}catch(e){}});"
                 + "return JSON.stringify(out.slice(-240));}catch(e){return '[]';}})()";
         webView.evaluateJavascript(script, value -> {
