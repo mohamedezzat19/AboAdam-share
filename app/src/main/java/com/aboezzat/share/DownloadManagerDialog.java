@@ -364,7 +364,6 @@ final class DownloadManagerDialog {
             shown++;
             addCard(item, type);
         }
-        summary.setText(shown + " نتيجة ظاهرة من " + all.size() + " تنزيل");
         summary.setText(shown + " تنزيل ظاهر من " + all.size() + " إجمالي");
         if (shown == 0) {
             TextView empty = text(all.isEmpty() ? "لا توجد تنزيلات حتى الآن\nابدأ تنزيل ملف من المتصفح وسيظهر هنا." :
