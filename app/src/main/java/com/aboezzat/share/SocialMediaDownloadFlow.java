@@ -1683,7 +1683,7 @@ final class SocialMediaDownloadFlow {
             arrow.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             item.addView(arrow);
 
-            if (currentGridRow == null || currentGridCount >= 2) {
+            if (currentGridRow == null || currentGridCount >= 1) {
                 currentGridRow = new LinearLayout(activity);
                 currentGridRow.setOrientation(LinearLayout.HORIZONTAL);
                 LinearLayout.LayoutParams gridRowParams = new LinearLayout.LayoutParams(-1, -2);
@@ -1691,16 +1691,18 @@ final class SocialMediaDownloadFlow {
                 videoResults.addView(currentGridRow, gridRowParams);
                 currentGridCount = 0;
             }
-            LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(0, -2, 1f);
-            itemParams.leftMargin = dp(activity, 4);
-            itemParams.rightMargin = dp(activity, 4);
+            LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(-1, -2);
+            itemParams.leftMargin = dp(activity, 2);
+            itemParams.rightMargin = dp(activity, 2);
             item.setOrientation(LinearLayout.VERTICAL);
             currentGridRow.addView(item, itemParams);
             currentGridCount++;
             item.setOnClickListener(v -> {
                 selectedVideoOption[0] = option;
-                String formatDetails = "الجودة والصيغة: " +
-                        (option.label == null || option.label.trim().isEmpty() ? "تفاصيل غير متاحة من المصدر" : option.label) +
+                String extension = mediaExtension(option.video);
+                String formatDetails = "الجودة: " +
+                        (option.label == null || option.label.trim().isEmpty() ? "غير محددة من المصدر" : option.label) +
+                        "\nالامتداد: " + (extension.isEmpty() ? "غير موضح من المصدر" : extension.toUpperCase(Locale.ROOT)) +
                         "\nالصوت: " + (option.audio != null && !option.audio.trim().isEmpty()
                                 ? "مسار منفصل سيتم دمجه مع الفيديو" : "ضمن المسار أو غير موضح من المصدر") +
                         "\nالعنوان: " + (option.title == null || option.title.trim().isEmpty()
@@ -1768,7 +1770,12 @@ final class SocialMediaDownloadFlow {
         root.addView(manage, centeredParams());
         manage.setOnClickListener(v -> DownloadManagerDialog.show(activity, "all", referer));
 
-        AlertDialog dialog = new AlertDialog.Builder(activity).setView(root).create();
+        // Keep every quality and action reachable on short phone screens.
+        android.widget.ScrollView chooserScroll = new android.widget.ScrollView(activity);
+        chooserScroll.setFillViewport(true);
+        chooserScroll.setClipToPadding(false);
+        chooserScroll.addView(root, new ViewGroup.LayoutParams(-1, -2));
+        AlertDialog dialog = new AlertDialog.Builder(activity).setView(chooserScroll).create();
         chooserHolder[0] = dialog;
         dialog.setCanceledOnTouchOutside(true);
         dialog.show();
@@ -1777,8 +1784,21 @@ final class SocialMediaDownloadFlow {
             window.setBackgroundDrawableResource(android.R.color.transparent);
             window.setLayout(Math.min(dp(activity, 390),
                     activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 28)),
-                    WindowManager.LayoutParams.WRAP_CONTENT);
+                    Math.min((int) (activity.getResources().getDisplayMetrics().heightPixels * 0.88f),
+                            dp(activity, 760)));
         }
+    }
+
+    private static String mediaExtension(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return "";
+        try {
+            String path = Uri.parse(rawUrl).getPath();
+            if (path == null) return "";
+            int dot = path.lastIndexOf('.');
+            if (dot < 0 || dot == path.length() - 1) return "";
+            String extension = path.substring(dot + 1).toLowerCase(Locale.ROOT);
+            return extension.matches("[a-z0-9]{2,6}") ? extension : "";
+        } catch (Exception ignored) { return ""; }
     }
 
     private static Map<String, String> youtubeMediaHeaders(String pageUrl) {
