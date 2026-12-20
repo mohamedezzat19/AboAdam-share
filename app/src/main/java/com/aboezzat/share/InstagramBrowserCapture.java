@@ -208,6 +208,7 @@ final class InstagramBrowserCapture {
                 // Instagram often inserts its player after the initial page-finished event.
                 // Re-run muted autoplay and bring the player into the viewport on every poll.
                 webView.evaluateJavascript("(function(){try{var vs=document.querySelectorAll('video');vs.forEach(function(v){v.muted=" + (!visibleBrowser) + ";v.playsInline=true;v.scrollIntoView({block:'center',inline:'nearest'});var p=v.play();if(p&&p.catch)p.catch(function(){});});}catch(e){}})();", null);
+                webView.evaluateJavascript(BrowserOverlayDismissal.script(), null);
                 collectPageCandidates(webView, candidates, lock, fallbackAgent, resolvedPageUrl.get());
                 validate.run();
                 MAIN.postDelayed(this, 1800L);
