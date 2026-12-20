@@ -601,11 +601,13 @@ public final class HomeActivity extends Activity {
 
     private void showSettingsMenu() {
         new AlertDialog.Builder(this).setTitle("الإعدادات")
-                .setItems(new String[]{"تقارير الأعطال", "التحقق من التحديثات", "معلومات التطبيق"}, (dialog, which) -> {
+                .setItems(new String[]{"البحث عن التحديثات", "المحركات", "تقارير الأعطال", "معلومات التطبيق"}, (dialog, which) -> {
                     if (which == 0) {
-                        showAllDiagnosticReports();
-                    } else if (which == 1) {
                         new AppUpdater(this).checkForUpdate(true);
+                    } else if (which == 1) {
+                        ExtractorSettingsDialog.show(this);
+                    } else if (which == 2) {
+                        showAllDiagnosticReports();
                     } else {
                         new AlertDialog.Builder(this)
                                 .setTitle("AboAdam Share")
