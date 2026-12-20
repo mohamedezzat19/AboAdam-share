@@ -1426,18 +1426,6 @@ final class SocialMediaDownloadFlow {
         brand.setLetterSpacing(0.08f);
         root.addView(brand, centeredParams());
 
-        if (successfulEngine != null && !successfulEngine.trim().isEmpty()) {
-            TextView winner = new TextView(activity);
-            winner.setText("المستخرج الناجح: " + successfulEngine);
-            winner.setTextColor(Color.rgb(17, 126, 151));
-            winner.setTextSize(13);
-            winner.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-            winner.setGravity(Gravity.RIGHT);
-            LinearLayout.LayoutParams winnerParams = centeredParams();
-            winnerParams.topMargin = dp(activity, 8);
-            root.addView(winner, winnerParams);
-        }
-
         TextView heading = new TextView(activity);
         heading.setText("اختر جودة الفيديو");
         heading.setTextColor(ink);
@@ -1626,14 +1614,8 @@ final class SocialMediaDownloadFlow {
             }
         }
 
-        // Keep each extractor's formats together, as in the reference downloader UI.
-        options.sort((left, right) -> {
-            String a = left.sourceEngine == null ? "مصادر أخرى" : left.sourceEngine;
-            String b = right.sourceEngine == null ? "مصادر أخرى" : right.sourceEngine;
-            return a.compareToIgnoreCase(b);
-        });
+        // Keep internal extractor names and retry details out of the user-facing chooser.
         final AlertDialog[] chooserHolder = new AlertDialog[1];
-        String lastEngineGroup = null;
         LinearLayout currentGridRow = null;
         final Option[] selectedVideoOption = {null};
         final View[] selectedVideoView = {null};
@@ -1649,23 +1631,6 @@ final class SocialMediaDownloadFlow {
         downloadSelected.setEnabled(false);
         int currentGridCount = 0;
         for (int i = 0; i < options.size(); i++) {
-            Option groupedOption = options.get(i);
-            String groupName = groupedOption.sourceEngine == null
-                    ? "مصادر أخرى" : groupedOption.sourceEngine;
-            if (!groupName.equals(lastEngineGroup)) {
-                TextView groupTitle = new TextView(activity);
-                groupTitle.setText(groupName);
-                groupTitle.setTextColor(ink);
-                groupTitle.setTextSize(13);
-                groupTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-                groupTitle.setGravity(Gravity.RIGHT);
-                LinearLayout.LayoutParams groupParams = centeredParams();
-                groupParams.topMargin = dp(activity, 14);
-                videoResults.addView(groupTitle, groupParams);
-                lastEngineGroup = groupName;
-                currentGridRow = null;
-                currentGridCount = 0;
-            }
             final Option option = options.get(i);
             LinearLayout item = new LinearLayout(activity);
             item.setOrientation(LinearLayout.HORIZONTAL);
