@@ -460,6 +460,7 @@ final class SocialMediaDownloadFlow {
         if (value.startsWith("web_android")) return "WebView Android";
         if (value.startsWith("web_windows")) return "WebView Windows";
         if (value.startsWith("yt_dlp")) return "yt-dlp • المحرك الشامل";
+        if (value.startsWith("youtube_native")) return "YouTube QuickJS";
         if (value.startsWith("newpipe")) return "NewPipe";
         if (value.startsWith("fast")) return "FastMediaExtractor";
         if (value.startsWith("youtube")) return "YouTube Direct";
