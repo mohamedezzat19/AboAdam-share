@@ -22,8 +22,8 @@ import java.util.List;
 /** Modern, persistent extractor preferences UI. */
 final class ExtractorSettingsDialog {
     private static final String PREFS = "extractor_preferences";
-    private static final String[] IDS = {"yt_dlp", "web_android", "web_windows", "newpipe", "fast"};
-    private static final String[] NAMES = {"yt-dlp", "WebView Android", "WebView Windows", "NewPipe", "FastMediaExtractor"};
+    private static final String[] IDS = {"yt_dlp", "youtube_native", "newpipe", "web_android", "web_windows", "fast"};
+    private static final String[] NAMES = {"yt-dlp", "YouTube QuickJS", "NewPipe", "WebView Android", "WebView Windows", "FastMediaExtractor"};
     private static final String[] AGENTS = {
             "Android WebView الافتراضي", "Chrome Android", "Chrome Windows",
             "Chrome macOS", "Safari iPhone", "User-Agent مخصص"
@@ -61,7 +61,7 @@ final class ExtractorSettingsDialog {
                 "يسجّل النجاح بعد التحقق من رابط الوسائط، ويمكن استخدامه لترتيب محاولات المنصة لاحقًا.",
                 prefs.getBoolean("learn_success", true), value -> prefs.edit().putBoolean("learn_success", value).apply());
 
-        addActionCard(activity, root, "ترتيب المحركات", "خمس خانات مستقلة لكل منصة، بدون تكرار المحرك.",
+        addActionCard(activity, root, "ترتيب المحركات", "ست خانات مستقلة لكل منصة، بدون تكرار المحرك.",
                 "تخصيص الترتيب", () -> showPlatformPicker(activity, prefs));
 
         addActionCard(activity, root, "ملفات Cookies لتسجيل الدخول",
@@ -168,8 +168,8 @@ final class ExtractorSettingsDialog {
 
         final String[] currentKey = {"global"};
         final ArrayList<String>[] currentOrder = new ArrayList[]{readOrder(prefs.getString("order_global", ""))};
-        final TextView[] slots = new TextView[5];
-        final Switch[] engineSwitches = new Switch[5];
+        final TextView[] slots = new TextView[IDS.length];
+        final Switch[] engineSwitches = new Switch[IDS.length];
         final TextView[] tabs = new TextView[KEYS.length];
         final int[] dragging = {-1};
 
@@ -195,7 +195,7 @@ final class ExtractorSettingsDialog {
                         selected ? CYAN : Color.rgb(51, 77, 106)));
                 tabs[i].setTextColor(TEXT);
             }
-            for (int i = 0; i < 5; i++) {
+            for (int i = 0; i < IDS.length; i++) {
                 String id = currentOrder[0].get(i);
                 slots[i].setText((i + 1) + "    ⋮⋮    " + NAMES[indexOf(id)]);
                 Switch toggle = engineSwitches[i];
