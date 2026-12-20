@@ -26,7 +26,7 @@ jobs:
   build:
     name: Build signed Release APK
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - name: Download repository
         uses: actions/checkout@v4
@@ -94,27 +94,11 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ABOEZZAT_SHARE_KEY_ALIAS_PASSWORD }}
         run: gradle --refresh-dependencies assembleRelease
 
-      - name: Build standalone yt-dlp runtime APK
-        env:
-          KEYSTORE_FILE: ${{ runner.temp }}/release-keystore.jks
-          KEYSTORE_PASSWORD: ${{ secrets.ABOEZZAT_SHARE_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ env.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ABOEZZAT_SHARE_KEY_ALIAS_PASSWORD }}
-        run: gradle --refresh-dependencies :runtime-python:assembleRelease
-
       - name: Upload signed release APK
         uses: actions/upload-artifact@v4
         with:
           name: AboAdamShare-release-${{ github.run_number }}
           path: app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload standalone yt-dlp runtime APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: AboAdam-yt-dlp-Runtime-${{ github.run_number }}
-          path: runtime-python/build/outputs/apk/release/runtime-python-release.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -127,5 +111,4 @@ jobs:
           body: "versionCode: ${{ github.run_number }}\nAutomated signed APK build."
           files: |
             app/build/outputs/apk/release/app-release.apk
-            runtime-python/build/outputs/apk/release/runtime-python-release.apk
           generate_release_notes: true
