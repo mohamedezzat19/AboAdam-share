@@ -99,10 +99,14 @@ final class BrowserFileDownloader {
             String status = item.optString("status", "");
             if (!"queued".equals(status) && !"downloading".equals(status)) continue;
             try {
+                long id = item.optLong("id", -1L);
+                long partialBytes = id > 0 ? partialFile(context, id).length() : 0L;
                 item.put("status", "failed");
-                item.put("error", "توقف التطبيق أو أُعيد تشغيله قبل اكتمال التنزيل. اضغط إعادة المحاولة للبدء من جديد.");
-                item.put("stage", "توقف غير مكتمل — جاهز لإعادة المحاولة");
-                item.put("progress", 0);
+                item.put("error", "توقف التطبيق قبل اكتمال التنزيل. اضغط إعادة المحاولة لاستكمال الجزء المحفوظ إذا كان الخادم يدعم ذلك؛ وإلا سيبدأ التنزيل من جديد.");
+                item.put("stage", partialBytes > 0 ? "توقف غير مكتمل — يوجد جزء محفوظ" : "توقف غير مكتمل — جاهز لإعادة المحاولة");
+                item.put("bytes", partialBytes);
+                long total = item.optLong("total", -1L);
+                item.put("progress", total > 0 ? (int) Math.min(99, partialBytes * 100L / total) : -1);
                 changed = true;
                 BackgroundWorkService.finish(context, "download:" + item.optLong("id", -1));
             } catch (Exception ignored) { }
@@ -148,7 +152,6 @@ final class BrowserFileDownloader {
                 DownloadManagerDialog.show(activity, "all", referer == null ? "" : referer);
             }
         });    }
-
 
     private static void reportImmediateFailure(Activity activity, String url, String reason) {
         if (activity == null) return;
@@ -297,8 +300,7 @@ final class BrowserFileDownloader {
                 long offset = partial.isFile() ? partial.length() : 0L;
                 JSONObject saved = findItem(app, recordId);
                 String validator = saved == null ? "" : saved.optString("etag", "");
-                String modified = saved == null ? "" : saved.optString("last_modified", "");
-                if (offset > 0 && validator.isEmpty() && modified.isEmpty()) {
+                String modified = saved == null ? "" : saved.optString("last_modified", "");                if (offset > 0 && validator.isEmpty() && modified.isEmpty()) {
                     partial.delete();
                     offset = 0L;
                 }
@@ -317,6 +319,12 @@ final class BrowserFileDownloader {
                     if (offset > 0 && response.code() == 200) {
                         partial.delete();
                         offset = 0L;
+                        JSONObject reset = findItem(app, recordId);
+                        if (reset != null) {
+                            reset.remove("etag");
+                            reset.remove("last_modified");
+                            saveItem(app, reset);
+                        }
                     } else if (response.code() == 206) {
                         String range = response.header("Content-Range", "");
                         java.util.regex.Matcher matcher = java.util.regex.Pattern
@@ -447,8 +455,7 @@ final class BrowserFileDownloader {
     static void startAdaptiveVideo(Activity activity, String sourceUrl, String referer, String title,
                                    Map<String, String> capturedHeaders) {
         if (activity == null || !isHttpUrl(sourceUrl)) {
-            reportImmediateFailure(activity, sourceUrl, "رابط الفيديو المتكيف غير صالح");
-            return;
+            reportImmediateFailure(activity, sourceUrl, "رابط الفيديو المتكيف غير صالح");            return;
         }
         final Context app = activity.getApplicationContext();
         cleanTemporaryWork(app);
@@ -597,8 +604,7 @@ final class BrowserFileDownloader {
             boolean published = false;
             try {
                 File work = new File(app.getCacheDir(), "media_downloads");
-                if (!work.exists() && !work.mkdirs()) throw new java.io.IOException("تعذر إنشاء مجلد العمل");
-                input = File.createTempFile("mp3_source_", ".media", work);
+                if (!work.exists() && !work.mkdirs()) throw new java.io.IOException("تعذر إنشاء مجلد العمل");                input = File.createTempFile("mp3_source_", ".media", work);
                 output = File.createTempFile("mp3_output_", ".mp3", work);
                 long bytes = 0L;
                 String inputArgument;
@@ -747,8 +753,7 @@ final class BrowserFileDownloader {
                 File work = new File(app.getCacheDir(), "media_mux");
                 if (!work.exists() && !work.mkdirs()) throw new java.io.IOException("تعذر إنشاء مجلد العمل المؤقت");
                 videoTemp = File.createTempFile("video_", ".bin", work);
-                audioTemp = File.createTempFile("audio_", ".bin", work);
-                mergedTemp = File.createTempFile("merged_", ".mp4", work);
+                audioTemp = File.createTempFile("audio_", ".bin", work);                mergedTemp = File.createTempFile("merged_", ".mp4", work);
 
                 updateProgressStage(app, recordId, 0L, "تنزيل مسار الفيديو");
                 long videoBytes = downloadToTemp(video, videoTemp, pageReferer, userAgent, app, recordId, 0L,
@@ -897,8 +902,7 @@ final class BrowserFileDownloader {
                 long lastUpdate = 0L;
                 while ((count = input.read(buffer)) != -1) {
                     output.write(buffer, 0, count);
-                    received += count;
-                    long now = System.currentTimeMillis();
+                    received += count;                    long now = System.currentTimeMillis();
                     if (now - lastUpdate >= 500) {
                         updateProgressStage(app, recordId, baseBytes + received, stage);
                         lastUpdate = now;
@@ -1047,8 +1051,7 @@ final class BrowserFileDownloader {
         try {
             item.put("status", "downloading");
             item.put("stage", "جارٍ بدء التنزيل");
-            saveItem(context, item);
-            return true;
+            saveItem(context, item);            return true;
         } catch (Exception ignored) {
             return false;
         }
@@ -1172,6 +1175,11 @@ final class BrowserFileDownloader {
         return new File(directory, id + ".part");
     }
 
+    static void discardPartial(Context context, JSONObject item) {
+        if (context == null || item == null) return;
+        try { partialFile(context, item.optLong("id", -1L)).delete(); } catch (Exception ignored) { }
+    }
+
     static void deleteFile(Context context, JSONObject item) {
         String value = item == null ? "" : item.optString("uri", "");
         if (!value.isEmpty()) {
@@ -1197,8 +1205,7 @@ final class BrowserFileDownloader {
             if (path == null) return "";
             int dot = path.lastIndexOf('.');
             if (dot < 0) return "";
-            String ext = path.substring(dot).toLowerCase(Locale.ROOT);
-            return ext.matches("\\.[a-z0-9]{2,7}") ? ext : "";
+            String ext = path.substring(dot).toLowerCase(Locale.ROOT);            return ext.matches("\\.[a-z0-9]{2,7}") ? ext : "";
         } catch (Exception ignored) { return ""; }
     }
 
