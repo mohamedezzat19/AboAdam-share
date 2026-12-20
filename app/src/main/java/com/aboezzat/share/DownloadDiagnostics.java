@@ -246,6 +246,7 @@ final class DownloadDiagnostics {
         if (value.contains("http 404")) return "المصدر لم يجد الملف؛ أعد استخراج رابط جديد من صفحة الفيديو.";
         if (value.contains("http 429")) return "المصدر فرض حدًا مؤقتًا للطلبات؛ انتظر ثم أعد المحاولة.";
         if (value.contains("timeout")) return "انتهت مهلة الاتصال؛ افحص الشبكة أو جرّب رابطًا جديدًا.";
+        if (value.contains("https or dtls protocol not found") || value.contains("protocol not found") || value.contains("tls") && value.contains("ffmpeg")) return "نسخة FFmpeg لا تحتوي دعم HTTPS/TLS؛ هذا نقص في بناء المكتبة وليس خطأ شهادة الهاتف أو شبكة المستخدم. يلزم بناء FFmpeg مع GnuTLS أو OpenSSL ثم إعادة المحاولة.";
         if (value.contains("ssl") || value.contains("certificate")) return "فشل اتصال TLS/الشهادة؛ تحقق من وقت الجهاز والشبكة.";
         if (value.contains("ffmpeg") || value.contains("mux") || value.contains("دمج")) return "فشل فك/دمج مسارات الوسائط؛ راجع تفاصيل FFmpeg والرابط المتكيف.";
         if (value.contains("فارغ") || value.contains("صفر بايت")) return "استجابة المصدر فارغة أو ليست ملف وسائط مباشرًا.";
