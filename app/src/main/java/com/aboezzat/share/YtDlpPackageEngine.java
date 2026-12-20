@@ -47,7 +47,10 @@ final class YtDlpPackageEngine {
                     Python.start(new AndroidPlatform(appContext == null ? context : appContext));
                 }
                 PyObject module = Python.getInstance().getModule("ytdlp_bridge");
-                json = module.callAttr("extract", url).toString();
+                java.io.File cookies = new java.io.File(appContext == null ? context.getFilesDir() : appContext.getFilesDir(),
+                        "yt-dlp/cookies.txt");
+                String cookiePath = cookies.isFile() && cookies.length() > 0 ? cookies.getAbsolutePath() : "";
+                json = module.callAttr("extract", url, cookiePath).toString();
             }
             if (json == null || json.trim().isEmpty()) {
                 callback.onFailure("استجابة yt-dlp فارغة.");
