@@ -14,6 +14,7 @@ import com.chaquo.python.android.AndroidPlatform;
 public final class YtDlpRuntimeProvider extends ContentProvider {
     private static final String METHOD_EXTRACT = "extract";
     private static final String KEY_URL = "url";
+    private static final String KEY_COOKIES = "cookies";
     private static final String KEY_RESULT = "result_json";
     private static final String KEY_ERROR = "error";
     private static final Object PYTHON_LOCK = new Object();
@@ -28,17 +29,16 @@ public final class YtDlpRuntimeProvider extends ContentProvider {
             return response;
         }
         String url = extras == null ? null : extras.getString(KEY_URL);
+        String cookies = extras == null ? "" : extras.getString(KEY_COOKIES, "");
         if (!isHttpUrl(url)) {
             response.putString(KEY_ERROR, "الرابط يجب أن يبدأ بـ http أو https.");
             return response;
         }
         try {
             synchronized (PYTHON_LOCK) {
-                if (!Python.isStarted()) {
-                    Python.start(new AndroidPlatform(safeRuntimeContext()));
-                }
+                if (!Python.isStarted()) Python.start(new AndroidPlatform(safeRuntimeContext()));
                 PyObject module = Python.getInstance().getModule("ytdlp_bridge");
-                String json = module.callAttr("extract", url).toString();
+                String json = module.callAttr("extract", url, cookies == null ? "" : cookies).toString();
                 response.putString(KEY_RESULT, json);
             }
         } catch (PyException error) {
