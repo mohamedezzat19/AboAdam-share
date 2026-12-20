@@ -171,7 +171,7 @@ final class TikTokBrowserCapture {
                 if (finished.get() || activity.isFinishing()) return;
                 // TikTok often inserts its player after the initial page-finished event.
                 // Re-run muted autoplay and bring the player into the viewport on every poll.
-                webView.evaluateJavascript("(function(){try{var vs=document.querySelectorAll('video');vs.forEach(function(v){v.muted=true;v.playsInline=true;v.scrollIntoView({block:'center',inline:'nearest'});var p=v.play();if(p&&p.catch)p.catch(function(){});});}catch(e){}})();", null);
+                webView.evaluateJavascript("(function(){try{var vs=document.querySelectorAll('video');vs.forEach(function(v){v.muted=" + (!visibleBrowser) + ";v.playsInline=true;v.scrollIntoView({block:'center',inline:'nearest'});var p=v.play();if(p&&p.catch)p.catch(function(){});});}catch(e){}})();", null);
                 validate.run();
                 MAIN.postDelayed(this, 1800L);
             }
@@ -180,7 +180,7 @@ final class TikTokBrowserCapture {
         webView.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView view, String url) {
                 // Ask the page's own player to start without exposing a browser UI.
-                view.evaluateJavascript("(function(){try{document.querySelectorAll('video').forEach(function(v){v.muted=true;var p=v.play();if(p&&p.catch)p.catch(function(){});});}catch(e){}})();", null);
+                view.evaluateJavascript("(function(){try{document.querySelectorAll('video').forEach(function(v){v.muted=" + (!visibleBrowser) + ";var p=v.play();if(p&&p.catch)p.catch(function(){});});}catch(e){}})();", null);
                 MAIN.postDelayed(poll[0], 1200L);
             }
 
