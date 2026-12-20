@@ -932,7 +932,7 @@ final class SocialMediaDownloadFlow {
                             if (!options.isEmpty() && state.successfulEngine == null) state.successfulEngine = engineDisplayName(engine, attempt);
                             if (options.isEmpty()) DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
                                     "فشل FastMediaExtractor: لم يُرجع رابط فيديو قابلًا للاستخدام.");
-                            addPendingOptions(state.pageUrl, options);
+                            addPendingOptions(state.pageUrl, options, engineDisplayName(engine, attempt));
                             runNextOrderedEngine(state);
                         });
                     });
