@@ -191,9 +191,9 @@ final class SocialMediaDownloadFlow {
         root.addView(spinnerHolder, spinnerParams);
 
         LinearLayout status = new LinearLayout(activity);
-        status.setOrientation(LinearLayout.VERTICAL);
+        status.setOrientation(LinearLayout.HORIZONTAL);
         status.setGravity(Gravity.CENTER_VERTICAL);
-        status.setPadding(dp(activity, 14), dp(activity, 11), dp(activity, 14), dp(activity, 11));
+        status.setPadding(dp(activity, 16), dp(activity, 13), dp(activity, 16), dp(activity, 13));
         GradientDrawable statusBg = new GradientDrawable();
         statusBg.setColor(panel);
         statusBg.setCornerRadius(dp(activity, 14));
@@ -202,32 +202,21 @@ final class SocialMediaDownloadFlow {
         statusParams.topMargin = dp(activity, 20);
         root.addView(status, statusParams);
 
-        LinearLayout statusTop = new LinearLayout(activity);
-        statusTop.setOrientation(LinearLayout.HORIZONTAL);
-        statusTop.setGravity(Gravity.CENTER_VERTICAL);
-        TextView stage = new TextView(activity);
-        stage.setText("المرحلة الحالية: تحليل صفحة المصدر");
-        stage.setTextColor(Color.WHITE);
-        stage.setTextSize(12);
-        stage.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        statusTop.addView(stage, new LinearLayout.LayoutParams(0, -2, 1f));
-
         TextView attemptCounter = new TextView(activity);
-        attemptCounter.setText("محاولة 1 / 3");
+        attemptCounter.setText("01");
         attemptCounter.setTextColor(accent);
-        attemptCounter.setTextSize(12);
-        attemptCounter.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        statusTop.addView(attemptCounter);
-        status.addView(statusTop, new LinearLayout.LayoutParams(-1, -2));
+        attemptCounter.setTextSize(22);
+        attemptCounter.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        status.addView(attemptCounter, new LinearLayout.LayoutParams(-2, -2));
 
         TextView engine = new TextView(activity);
-        engine.setText("المستخرج المستخدم: المتصفح المخفي (Windows Chrome)");
-        engine.setTextColor(accent);
-        engine.setTextSize(11);
+        engine.setText("WebView Android");
+        engine.setTextColor(Color.WHITE);
+        engine.setTextSize(14);
         engine.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        engine.setGravity(Gravity.RIGHT);
-        LinearLayout.LayoutParams engineParams = new LinearLayout.LayoutParams(-1, -2);
-        engineParams.topMargin = dp(activity, 7);
+        engine.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams engineParams = new LinearLayout.LayoutParams(0, -2, 1f);
+        engineParams.leftMargin = dp(activity, 14);
         status.addView(engine, engineParams);
 
         TextView footer = new TextView(activity);
@@ -249,7 +238,6 @@ final class SocialMediaDownloadFlow {
         });
         dialog.show();
         EXTRACTION_COUNTERS.put(dialog, attemptCounter);
-        EXTRACTION_STAGES.put(dialog, stage);
         EXTRACTION_ENGINES.put(dialog, engine);
         Window window = dialog.getWindow();
         if (window != null) {
@@ -392,26 +380,15 @@ final class SocialMediaDownloadFlow {
     private static void updateExtractionAttempt(AlertDialog dialog, int attempt, int total, String label) {
         if (dialog == null || !dialog.isShowing()) return;
         TextView counter = EXTRACTION_COUNTERS.get(dialog);
-        if (counter != null) counter.setText("محاولة " + attempt + " / " + total);
-        TextView stage = EXTRACTION_STAGES.get(dialog);
+        if (counter != null) counter.setText(String.format(Locale.ROOT, "%02d", Math.max(0, attempt)));
         TextView engine = EXTRACTION_ENGINES.get(dialog);
-        if (stage != null) {
-            String current = label == null ? "" : label;
-            String phase;
-            if (current.contains("تحليل صفحة المصدر")) phase = "تحليل صفحة المصدر";
-            else if (current.contains("فحص مسارات")) phase = "فحص مسارات الفيديو والصوت";
-            else if (current.contains("انتظار") || current.contains("تحميل")) phase = current;
-            else phase = "استخراج الجودات وفحص الروابط";
-            stage.setText("المرحلة الحالية: " + phase);
-        }
         if (engine != null) {
-            String name = attempt <= 1 ? "متصفح Android المخفي"
-                    : attempt == 2 ? "NewPipe / مستخرج المنصة" : "FastMediaExtractor";
-            if (label != null) {
-                String normalized = label.toLowerCase(Locale.ROOT).replace(" ", "");
-                if (normalized.contains("youtubedirect")) name = "YouTube Direct Extractor";
+            String name = attempt <= 1 ? "WebView Android"
+                    : attempt == 2 ? "NewPipe" : "FastMediaExtractor";
+            if (label != null && label.toLowerCase(Locale.ROOT).contains("windows")) {
+                name = "WebView Windows";
             }
-            engine.setText("المستخرج المستخدم: " + name);
+            engine.setText(name);
         }
     }
 
