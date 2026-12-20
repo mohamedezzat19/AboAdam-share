@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.LinkedHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import okhttp3.Call;
 
 import okhttp3.OkHttpClient;
@@ -54,6 +55,13 @@ final class BrowserFileDownloader {
             .build();
 
     private static final ConcurrentHashMap<Long, Call> ACTIVE_CALLS = new ConcurrentHashMap<>();
+    // Millisecond timestamps alone can collide when users queue several downloads quickly.
+    private static final AtomicLong DOWNLOAD_IDS = new AtomicLong(System.currentTimeMillis());
+
+    private static long nextDownloadId() {
+        return DOWNLOAD_IDS.updateAndGet(previous ->
+                Math.max(System.currentTimeMillis(), previous + 1L));
+    }
     private static final ConcurrentHashMap<String, Long> YOUTUBE_403_REFRESHED = new ConcurrentHashMap<>();
 
     static void cancel(long id) {
@@ -144,7 +152,7 @@ final class BrowserFileDownloader {
             mime = normalizeMime(hintedMime, extension, type);
             if (extension.isEmpty()) extension = extensionForMime(mime, type);
         }
-        long id = System.currentTimeMillis();
+        long id = nextDownloadId();
         String fallbackTitle = "image".equals(type) ? "صورة" : "audio".equals(type) ? "ملف صوتي" : "فيديو";
         String title = contentTitle == null || contentTitle.trim().isEmpty() ? fallbackTitle : contentTitle.trim();
         String fileName = safeFileBase(title) + "_" + id + extension;
@@ -337,7 +345,7 @@ final class BrowserFileDownloader {
         final String source = sourceUrl.trim();
         final String pageReferer = referer == null ? "" : referer;
         final String safeTitle = title == null || title.trim().isEmpty() ? "فيديو" : title.trim();
-        final long id = System.currentTimeMillis();
+        final long id = nextDownloadId();
         final String fileName = safeFileBase(safeTitle) + "_" + id + ".mp4";
         JSONObject record = new JSONObject();
         try {
@@ -584,7 +592,7 @@ final class BrowserFileDownloader {
             return;
         }
 
-        final long recordId = System.currentTimeMillis();
+        final long recordId = nextDownloadId();
         final String safeTitle = title == null || title.trim().isEmpty() ? "فيديو بصوت وصورة" : title.trim();
         final String fileName = safeFileBase(safeTitle) + "_" + recordId + "_merged.mp4";
         JSONObject record = new JSONObject();
