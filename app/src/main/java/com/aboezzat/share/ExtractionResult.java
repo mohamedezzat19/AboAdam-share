@@ -3,6 +3,8 @@ package com.aboezzat.share;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
 
 /** Normalized metadata returned by any extraction engine. */
 final class ExtractionResult {
@@ -34,10 +36,11 @@ final class ExtractionResult {
         final int bitrate;
         final boolean audioOnly;
         final boolean videoOnly;
+        final Map<String, String> headers;
 
         Format(String formatId, String label, String url, String audioUrl, String extension,
                String mimeType, long fileSize, int height, int bitrate,
-               boolean audioOnly, boolean videoOnly) {
+               boolean audioOnly, boolean videoOnly, Map<String, String> headers) {
             this.formatId = safe(formatId);
             this.label = safe(label);
             this.url = safe(url);
@@ -49,6 +52,8 @@ final class ExtractionResult {
             this.bitrate = Math.max(0, bitrate);
             this.audioOnly = audioOnly;
             this.videoOnly = videoOnly;
+            this.headers = headers == null ? Collections.emptyMap()
+                    : Collections.unmodifiableMap(new LinkedHashMap<>(headers));
         }
 
         private static String safe(String value) { return value == null ? "" : value; }
