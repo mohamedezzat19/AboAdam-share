@@ -419,10 +419,10 @@ public final class HomeActivity extends Activity {
         extractedPreviewCard.setPadding(dp(11), dp(10), dp(11), dp(10));
         extractedPreviewCard.setBackground(round(SURFACE_2, 16, Color.rgb(48, 68, 98)));
         extractedPreviewTitle = text("معاينة الفيديو المستخرج", 13, TEXT, true);
-        extractedPreviewCard.addView(extractedPreviewTitle, params(-1, -2));
+        extractedPreviewCard.addView(extractedPreviewTitle, params(-1, -2, 0, 0, 0, 0));
         FrameLayout extractedFrame = new FrameLayout(this);
         extractedFrame.setBackgroundColor(Color.BLACK);
-        LinearLayout.LayoutParams extractedFrameParams = params(-1, dp(205));
+        LinearLayout.LayoutParams extractedFrameParams = params(-1, dp(205), 0, 0, 0, 0);
         extractedFrameParams.topMargin = dp(8);
         extractedPreviewCard.addView(extractedFrame, extractedFrameParams);
         extractedPreviewVideo = new VideoView(this);
