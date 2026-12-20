@@ -1,0 +1,230 @@
+package com.aboezzat.share;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.content.res.ColorStateList;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/** Modern, persistent extractor preferences UI. */
+final class ExtractorSettingsDialog {
+    private static final String PREFS = "extractor_preferences";
+    private static final String[] IDS = {"web_android", "web_windows", "newpipe", "fast"};
+    private static final String[] NAMES = {"WebView Android", "WebView Windows", "NewPipe", "FastMediaExtractor"};
+    private static final String[] AGENTS = {
+            "Android WebView الافتراضي", "Chrome Android", "Chrome Windows",
+            "Chrome macOS", "Safari iPhone", "User-Agent مخصص"
+    };
+    private static final String[] PLATFORMS = {"عام لكل المواقع", "Instagram", "TikTok", "Facebook", "YouTube", "X / Twitter", "Threads", "مواقع أخرى"};
+    private static final String[] KEYS = {"global", "instagram", "tiktok", "facebook", "youtube", "x", "threads", "other"};
+    private static final int BG = Color.rgb(12, 20, 36);
+    private static final int CARD = Color.rgb(23, 35, 57);
+    private static final int TEXT = Color.WHITE;
+    private static final int MUTED = Color.rgb(166, 185, 207);
+    private static final int CYAN = Color.rgb(57, 211, 235);
+    private static final int GREEN = Color.rgb(53, 220, 155);
+
+    private ExtractorSettingsDialog() {}
+
+    static void show(Activity activity) {
+        SharedPreferences prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
+        LinearLayout root = new LinearLayout(activity);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(activity, 18), dp(activity, 18), dp(activity, 18), dp(activity, 14));
+        root.setBackgroundColor(BG);
+
+        TextView title = text(activity, "إعدادات الاستخراج", 21, TEXT, true);
+        root.addView(title);
+        TextView subtitle = text(activity, "تحكم في المحركات والمتصفح وترتيب المحاولات لكل منصة", 12, MUTED, false);
+        LinearLayout.LayoutParams sub = params();
+        sub.topMargin = dp(activity, 5);
+        root.addView(subtitle, sub);
+
+        addSwitchCard(activity, root, "إظهار المتصفح أثناء الاستخراج",
+                "يعرض صفحة المنصة لتتمكن من التفاعل مع «متابعة على الويب» أو تسجيل الدخول بنفسك.",
+                prefs.getBoolean("browser_visible", false), value -> prefs.edit().putBoolean("browser_visible", value).apply());
+
+        addSwitchCard(activity, root, "تذكّر المحرك الناجح لكل منصة",
+                "يسجّل النجاح بعد التحقق من رابط الوسائط، ويمكن استخدامه لترتيب محاولات المنصة لاحقًا.",
+                prefs.getBoolean("learn_success", true), value -> prefs.edit().putBoolean("learn_success", value).apply());
+
+        addActionCard(activity, root, "ترتيب المحركات", "أربع خانات مستقلة لكل منصة، بدون تكرار المحرك.",
+                "تخصيص الترتيب", () -> showPlatformPicker(activity, prefs));
+
+        addActionCard(activity, root, "نوع المتصفح (User-Agent)", "اختر هوية المتصفح المستخدمة في جلسة WebView.",
+                prefs.getString("agent_name", AGENTS[0]), () -> showAgentPicker(activity, prefs));
+
+        addActionCard(activity, root, "User-Agent مخصص", "اختياري — استخدمه إذا اخترت «User-Agent مخصص».",
+                prefs.getString("custom_agent", "").isEmpty() ? "غير محدد" : "تم حفظ قيمة مخصصة", () -> {
+                    android.widget.EditText input = new android.widget.EditText(activity);
+                    input.setSingleLine(false);
+                    input.setTextColor(TEXT);
+                    input.setHintTextColor(MUTED);
+                    input.setHint("Mozilla/5.0 ...");
+                    input.setText(prefs.getString("custom_agent", ""));
+                    new AlertDialog.Builder(activity).setTitle("User-Agent مخصص")
+                            .setView(input).setNegativeButton("إلغاء", null)
+                            .setPositiveButton("حفظ", (d, w) -> prefs.edit().putString("custom_agent", input.getText().toString().trim()).apply()).show();
+                });
+
+        ScrollView scroll = new ScrollView(activity);
+        scroll.setFillViewport(true);
+        scroll.addView(root);
+        AlertDialog dialog = new AlertDialog.Builder(activity).create();
+        dialog.setView(scroll);
+        dialog.setButton(AlertDialog.BUTTON_NEGATIVE, "إغلاق", (d, w) -> d.dismiss());
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            dialog.getWindow().setLayout((int)(activity.getResources().getDisplayMetrics().widthPixels * .94f), -2);
+        }
+    }
+
+    private interface Toggle { void changed(boolean value); }
+
+    private static void addSwitchCard(Activity a, LinearLayout parent, String heading, String detail,
+                                      boolean checked, Toggle callback) {
+        LinearLayout card = card(a);
+        LinearLayout row = new LinearLayout(a);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout labels = new LinearLayout(a);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        TextView h = text(a, heading, 14, TEXT, true);
+        TextView d = text(a, detail, 11, MUTED, false);
+        d.setLineSpacing(dp(a, 2), 1f);
+        labels.addView(h);
+        LinearLayout.LayoutParams dp = params(); dp.topMargin = dp(a, 4);
+        labels.addView(d, dp);
+        row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        Switch toggle = new Switch(a);
+        toggle.setChecked(checked);
+        toggle.setTextOn("ON"); toggle.setTextOff("OFF");
+        toggle.setShowText(false);
+        toggle.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                new int[]{GREEN, Color.rgb(135, 150, 170)}));
+        toggle.setTrackTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                new int[]{Color.rgb(34, 125, 112), Color.rgb(65, 78, 98)}));
+        toggle.setOnCheckedChangeListener((button, value) -> callback.changed(value));
+        row.addView(toggle);
+        card.addView(row);
+        parent.addView(card, cardParams(a));
+    }
+
+    private static void addActionCard(Activity a, LinearLayout parent, String heading, String detail,
+                                      String value, Runnable action) {
+        LinearLayout card = card(a);
+        card.setClickable(true);
+        card.setFocusable(true);
+        TextView h = text(a, heading, 14, TEXT, true);
+        TextView d = text(a, detail, 11, MUTED, false);
+        TextView v = text(a, value + "   ›", 12, CYAN, true);
+        card.addView(h);
+        LinearLayout.LayoutParams p = params(); p.topMargin = dp(a, 4);
+        card.addView(d, p);
+        p = params(); p.topMargin = dp(a, 9);
+        card.addView(v, p);
+        card.setOnClickListener(view -> action.run());
+        parent.addView(card, cardParams(a));
+    }
+
+    private static void showPlatformPicker(Activity a, SharedPreferences prefs) {
+        new AlertDialog.Builder(a).setTitle("اختر المنصة")
+                .setItems(PLATFORMS, (d, which) -> showOrderEditor(a, prefs, KEYS[which], PLATFORMS[which])).show();
+    }
+
+    private static void showOrderEditor(Activity a, SharedPreferences prefs, String key, String label) {
+        String prefKey = "order_" + key;
+        ArrayList<String> order = readOrder(prefs.getString(prefKey, ""));
+        LinearLayout panel = new LinearLayout(a);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(a, 18), dp(a, 12), dp(a, 18), dp(a, 8));
+        TextView note = text(a, "اضغط على أي خانة لتغيير المحرك. لا يمكن تكرار المحرك في الخانات الأربع.", 12, MUTED, false);
+        panel.addView(note);
+        final TextView[] slots = new TextView[4];
+        for (int i = 0; i < 4; i++) {
+            final int index = i;
+            TextView slot = text(a, "", 14, TEXT, true);
+            slot.setPadding(dp(a, 14), dp(a, 14), dp(a, 14), dp(a, 14));
+            slot.setBackground(shape(CARD, 14, Color.rgb(51, 77, 106)));
+            LinearLayout.LayoutParams p = params(); p.topMargin = dp(a, 8);
+            panel.addView(slot, p);
+            slots[i] = slot;
+            slot.setOnClickListener(v -> {
+                boolean[] used = new boolean[4];
+                for (int j = 0; j < order.size(); j++) if (j != index) used[indexOf(order.get(j))] = true;
+                String[] choices = new String[4];
+                for (int k = 0; k < 4; k++) choices[k] = NAMES[k] + (used[k] ? " (مستخدم في خانة أخرى)" : "");
+                new AlertDialog.Builder(a).setTitle("المحرك — الخانة " + (index + 1))
+                        .setItems(choices, (dd, selected) -> {
+                            if (used[selected]) return;
+                            String old = order.get(index);
+                            int existing = order.indexOf(IDS[selected]);
+                            order.set(index, IDS[selected]);
+                            if (existing >= 0 && existing != index) order.set(existing, old);
+                            refreshSlots(slots, order);
+                            prefs.edit().putString(prefKey, join(order)).apply();
+                        }).show();
+            });
+        }
+        refreshSlots(slots, order);
+        new AlertDialog.Builder(a).setTitle("ترتيب " + label).setView(panel)
+                .setNegativeButton("رجوع", null)
+                .setNeutralButton("الترتيب الافتراضي", (d, w) -> {
+                    prefs.edit().remove(prefKey).apply();
+                    showOrderEditor(a, prefs, key, label);
+                }).setPositiveButton("حفظ", (d, w) -> prefs.edit().putString(prefKey, join(order)).apply()).show();
+    }
+
+    private static void refreshSlots(TextView[] slots, List<String> order) {
+        for (int i = 0; i < 4; i++) slots[i].setText("المحرك رقم " + (i + 1) + "     " + NAMES[indexOf(order.get(i))] + "     ⇆");
+    }
+
+    private static void showAgentPicker(Activity a, SharedPreferences prefs) {
+        new AlertDialog.Builder(a).setTitle("اختر User-Agent")
+                .setSingleChoiceItems(AGENTS, Math.max(0, Arrays.asList(AGENTS).indexOf(prefs.getString("agent_name", AGENTS[0]))),
+                        (dialog, which) -> {
+                            prefs.edit().putString("agent_name", AGENTS[which]).putString("agent_id", new String[]{"android_default","chrome_android","chrome_windows","chrome_macos","safari_iphone","custom"}[which]).apply();
+                            dialog.dismiss();
+                        }).setNegativeButton("إغلاق", null).show();
+    }
+
+    private static ArrayList<String> readOrder(String raw) {
+        ArrayList<String> out = new ArrayList<>();
+        if (raw != null && !raw.trim().isEmpty()) for (String id : raw.split(",")) if (Arrays.asList(IDS).contains(id) && !out.contains(id)) out.add(id);
+        for (String id : IDS) if (!out.contains(id)) out.add(id);
+        return out;
+    }
+
+    private static String join(List<String> values) { return values.get(0)+","+values.get(1)+","+values.get(2)+","+values.get(3); }
+    private static int indexOf(String id) { int i = Arrays.asList(IDS).indexOf(id); return i < 0 ? 0 : i; }
+    private static LinearLayout card(Activity a) {
+        LinearLayout v = new LinearLayout(a); v.setOrientation(LinearLayout.VERTICAL);
+        v.setPadding(dp(a, 14), dp(a, 13), dp(a, 14), dp(a, 13));
+        v.setBackground(shape(CARD, 17, Color.rgb(38, 58, 84)));
+        return v;
+    }
+    private static GradientDrawable shape(int color, int radius, int stroke) {
+        GradientDrawable g = new GradientDrawable(); g.setColor(color); g.setCornerRadius(radius * 2f); g.setStroke(1, stroke); return g;
+    }
+    private static TextView text(Activity a, String value, int size, int color, boolean bold) {
+        TextView v = new TextView(a); v.setText(value); v.setTextSize(size); v.setTextColor(color);
+        if (bold) v.setTypeface(Typeface.DEFAULT, Typeface.BOLD); return v;
+    }
+    private static LinearLayout.LayoutParams params() { return new LinearLayout.LayoutParams(-1, -2); }
+    private static LinearLayout.LayoutParams cardParams(Activity a) { LinearLayout.LayoutParams p=params(); p.topMargin=dp(a,10); return p; }
+    private static int dp(Activity a, int n) { return (int)(n*a.getResources().getDisplayMetrics().density+.5f); }
+}
