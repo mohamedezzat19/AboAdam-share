@@ -527,6 +527,7 @@ final class SocialMediaDownloadFlow {
             List<YtDlpPackageEngine.PlaylistEntry> entries, boolean limited) {
         if (activity == null || activity.isFinishing() || entries == null || entries.isEmpty()) return;
         String[] labels = new String[entries.size()];
+        boolean[] checked = new boolean[entries.size()];
         for (int i = 0; i < entries.size(); i++) {
             YtDlpPackageEngine.PlaylistEntry entry = entries.get(i);
             String duration = entry.duration > 0
@@ -535,24 +536,39 @@ final class SocialMediaDownloadFlow {
             labels[i] = (i + 1) + ". " + entry.title + duration;
         }
         String heading = (title == null || title.trim().isEmpty() ? "قائمة تشغيل" : title)
-                + "\nاختر فيديو لعرض جوداته وتشغيله أو تنزيله"
+                + "\nحدد فيديو واحدًا أو أكثر لإضافتهم إلى مدير التنزيلات."
+                + "\nسيتم اختيار أفضل جودة متاحة تلقائيًا لكل فيديو."
                 + (limited ? "\nتم عرض أول 50 عنصرًا فقط لتجنب استهلاك الذاكرة." : "");
-        final int[] selected = {-1};
         AlertDialog picker = new AlertDialog.Builder(activity)
                 .setTitle("قائمة التشغيل")
-                .setMessage(heading + "\nاختر فيديو واحدًا لعرض المعاينة والجودات. التنزيل المتتابع للقائمة سيُضاف بعد اكتمال مدير الطابور.")
-                .setSingleChoiceItems(labels, -1, (dialog, which) -> selected[0] = which)
-                .setPositiveButton("عرض الجودات", null)
+                .setMessage(heading)
+                .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> checked[which] = isChecked)
+                .setPositiveButton("تنزيل المحدد", null)
+                .setNeutralButton("معاينة فيديو", null)
                 .setNegativeButton("إغلاق", null)
                 .create();
         picker.setOnShowListener(ignored -> {
-            android.widget.Button open = picker.getButton(AlertDialog.BUTTON_POSITIVE);
-            open.setTextColor(Color.WHITE);
+            android.widget.Button download = picker.getButton(AlertDialog.BUTTON_POSITIVE);
+            android.widget.Button preview = picker.getButton(AlertDialog.BUTTON_NEUTRAL);
+            download.setTextColor(Color.WHITE);
+            preview.setTextColor(Color.WHITE);
             picker.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Color.WHITE);
-            open.setOnClickListener(v -> {
-                int index = selected[0];
-                if (index < 0 || index >= entries.size()) {
-                    Toast.makeText(activity, "اختر فيديو من القائمة أولاً", Toast.LENGTH_SHORT).show();
+            download.setOnClickListener(v -> {
+                ArrayList<Integer> selected = new ArrayList<>();
+                for (int i = 0; i < checked.length; i++) if (checked[i]) selected.add(i);
+                if (selected.isEmpty()) {
+                    Toast.makeText(activity, "حدد فيديو واحدًا على الأقل", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                picker.dismiss();
+                Toast.makeText(activity, "تمت إضافة " + selected.size() + " فيديو إلى تجهيز قائمة التنزيل", Toast.LENGTH_SHORT).show();
+                enqueuePlaylistEntries(activity, entries, selected, 0, 0, 0);
+            });
+            preview.setOnClickListener(v -> {
+                int index = -1;
+                for (int i = 0; i < checked.length; i++) if (checked[i]) { index = i; break; }
+                if (index < 0) {
+                    Toast.makeText(activity, "حدد فيديو واحدًا للمعاينة أولاً", Toast.LENGTH_SHORT).show();
                     return;
                 }
                 picker.dismiss();
@@ -560,6 +576,97 @@ final class SocialMediaDownloadFlow {
             });
         });
         picker.show();
+    }
+
+    private static void enqueuePlaylistEntries(Activity activity,
+            List<YtDlpPackageEngine.PlaylistEntry> entries, List<Integer> selected,
+            int cursor, int queued, int failed) {
+        if (activity == null || activity.isFinishing()) return;
+        if (cursor >= selected.size()) {
+            final int added = queued;
+            final int skipped = failed;
+            MAIN.post(() -> {
+                if (!activity.isFinishing()) Toast.makeText(activity,
+                        "اكتمل تجهيز القائمة: أُضيف " + added + " وفشل " + skipped,
+                        Toast.LENGTH_LONG).show();
+            });
+            return;
+        }
+        int entryIndex = selected.get(cursor);
+        if (entryIndex < 0 || entryIndex >= entries.size()) {
+            enqueuePlaylistEntries(activity, entries, selected, cursor + 1, queued, failed + 1);
+            return;
+        }
+        YtDlpPackageEngine.PlaylistEntry entry = entries.get(entryIndex);
+        DownloadDiagnostics.recordExtraction(activity, entry.url,
+                "بدء تجهيز عنصر قائمة التشغيل " + (cursor + 1) + "/" + selected.size());
+        WORKER.execute(() -> YtDlpPackageEngine.extract(activity, entry.url,
+                new YtDlpPackageEngine.Callback() {
+            @Override public void onProgress(String stage) {
+                DownloadDiagnostics.recordExtraction(activity, entry.url, "yt-dlp playlist: " + stage);
+            }
+            @Override public void onSuccess(ExtractionResult result) {
+                ExtractionResult.Format best = choosePlaylistFormat(result);
+                MAIN.post(() -> {
+                    if (activity.isFinishing()) return;
+                    if (best == null) {
+                        DownloadDiagnostics.recordExtraction(activity, entry.url,
+                                "لم يتم العثور على صيغة فيديو أو صوت قابلة للتنزيل.");
+                        enqueuePlaylistEntries(activity, entries, selected, cursor + 1, queued, failed + 1);
+                        return;
+                    }
+                    String title = result.title == null || result.title.trim().isEmpty()
+                            ? entry.title : result.title;
+                    String referer = entry.url;
+                    String lower = best.url.toLowerCase(Locale.ROOT);
+                    if (lower.contains(".m3u8") || lower.contains(".mpd")) {
+                        BrowserFileDownloader.startAdaptiveVideo(activity, best.url, referer, title, best.headers);
+                    } else if (best.audioOnly) {
+                        BrowserFileDownloader.startMp3(activity, best.url, referer, title, best.headers);
+                    } else if (!best.audioUrl.isEmpty()) {
+                        BrowserFileDownloader.startMux(activity, best.url, best.audioUrl, referer,
+                                title, result.thumbnailUrl, best.headers);
+                    } else {
+                        BrowserFileDownloader.start(activity, best.url, "video", best.mimeType,
+                                referer, title, result.thumbnailUrl, best.headers);
+                    }
+                    DownloadDiagnostics.recordExtraction(activity, entry.url,
+                            "تم إرسال العنصر إلى طابور التنزيل باستخدام الصيغة: " + best.label);
+                    enqueuePlaylistEntries(activity, entries, selected, cursor + 1, queued + 1, failed);
+                });
+            }
+            @Override public void onPlaylist(String nestedTitle,
+                    List<YtDlpPackageEngine.PlaylistEntry> nested, boolean nestedLimited) {
+                MAIN.post(() -> enqueuePlaylistEntries(activity, entries, selected,
+                        cursor + 1, queued, failed + 1));
+            }
+            @Override public void onFailure(String reason) {
+                DownloadDiagnostics.recordExtraction(activity, entry.url, "فشل تجهيز عنصر القائمة: " + reason);
+                MAIN.post(() -> enqueuePlaylistEntries(activity, entries, selected,
+                        cursor + 1, queued, failed + 1));
+            }
+        }));
+    }
+
+    private static ExtractionResult.Format choosePlaylistFormat(ExtractionResult result) {
+        if (result == null || result.formats == null || result.formats.isEmpty()) return null;
+        ExtractionResult.Format bestVideo = null;
+        ExtractionResult.Format bestAudio = null;
+        for (ExtractionResult.Format format : result.formats) {
+            if (format == null || format.url.isEmpty()) continue;
+            if (format.audioOnly) {
+                if (bestAudio == null || format.bitrate > bestAudio.bitrate) bestAudio = format;
+                continue;
+            }
+            if (bestVideo == null
+                    || format.height > bestVideo.height
+                    || (format.height == bestVideo.height && !format.videoOnly && bestVideo.videoOnly)
+                    || (format.height == bestVideo.height && format.videoOnly == bestVideo.videoOnly
+                        && format.bitrate > bestVideo.bitrate)) {
+                bestVideo = format;
+            }
+        }
+        return bestVideo != null ? bestVideo : bestAudio;
     }
 
     private static void runNextOrderedEngine(OrderedExtraction state) {
