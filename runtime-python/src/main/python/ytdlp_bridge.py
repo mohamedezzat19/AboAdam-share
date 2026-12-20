@@ -91,14 +91,35 @@ def extract(url, cookie_file=''):
         height = int(item.get("height") or 0)
         bitrate = int(item.get("tbr") or item.get("abr") or 0)
         ext = item.get("ext") or ""
+        format_id = str(item.get("format_id") or "")
+        vcodec_name = str(item.get("vcodec") or "")
+        acodec_name = str(item.get("acodec") or "")
+        codec = acodec_name if audio_only else vcodec_name
+        if codec and codec != "none":
+            # Keep the codec identifier concise while retaining the source's actual value.
+            codec = codec.split(".")[0].split("-")[0].upper()
+        size_value = item.get("filesize") or item.get("filesize_approx")
+        size_label = ""
+        if size_value:
+            size_mb = float(size_value) / (1024.0 * 1024.0)
+            size_label = ("~" if not item.get("filesize") else "") + ("%.1f MB" % size_mb)
+        details = [ext.upper() if ext else ""]
+        if codec:
+            details.append(codec)
+        if size_label:
+            details.append(size_label)
+        if format_id:
+            details.append("ID " + format_id)
+        suffix = " • " + " • ".join(part for part in details if part)
         if audio_only:
             label = (str(bitrate) + " kbps • صوت") if bitrate else "صوت"
+            label += suffix
         elif height:
-            label = str(height) + "p • " + ext.upper()
+            label = str(height) + "p" + suffix
         else:
-            label = (item.get("format_note") or item.get("format_id") or "جودة المصدر")
+            label = (item.get("format_note") or format_id or "جودة المصدر") + suffix
         formats.append({
-            "format_id": str(item.get("format_id") or ""),
+            "format_id": format_id,
             "label": label,
             "url": media_url,
             "audio_url": audio_url,
