@@ -50,6 +50,14 @@ jobs:
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
+      - name: Download and verify pinned YouTube QuickJS engine
+        run: |
+          mkdir -p app/libs
+          curl --fail --location --silent --show-error \
+            https://github.com/HLahwani/yt-dlp-android/releases/download/v1.0.0/yt-dlp-android-1.0.0.aar \
+            --output app/libs/yt-dlp-android-1.0.0.aar
+          echo "ba473ade94c8b8df06b7f9b722317fe420bc6df7217a7ed6724b1bacf98fa565  app/libs/yt-dlp-android-1.0.0.aar" | sha256sum --check -
+
       - name: Set up Python for Chaquopy
         uses: actions/setup-python@v5
         with:
