@@ -847,6 +847,8 @@ final class SocialMediaDownloadFlow {
                         } else if (!media.isEmpty()) {
                             StringBuilder technical = new StringBuilder();
                             if (!format.formatNote.isEmpty()) technical.append(format.formatNote);
+                            if (!format.videoCodec.isEmpty() && !"none".equals(format.videoCodec)) technical.append(" • فيديو: ").append(format.videoCodec);
+                            if (!format.audioCodec.isEmpty() && !"none".equals(format.audioCodec)) technical.append(" • صوت: ").append(format.audioCodec);
                             if (format.fps > 0) technical.append(" • ").append(format.fps).append(" FPS");
                             if (!format.dynamicRange.isEmpty()) technical.append(" • ").append(format.dynamicRange);
                             if (format.audioChannels > 0) technical.append(" • ").append(format.audioChannels).append(" قنوات صوت");

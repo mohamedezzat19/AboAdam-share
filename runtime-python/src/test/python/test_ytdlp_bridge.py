@@ -217,6 +217,17 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
     def test_audio_format_metadata_keeps_channel_count(self):
         self.assertEqual(bridge._format_metadata({"audio_channels": 6})["audio_channels"], 6)
 
+    def test_format_metadata_preserves_video_and_audio_codecs(self):
+        details = bridge._format_metadata({"vcodec": "av01.0.08M.08",
+                                           "acodec": "mp4a.40.2"})
+        self.assertEqual(details["video_codec"], "av01.0.08M.08")
+        self.assertEqual(details["audio_codec"], "mp4a.40.2")
+
+    def test_format_metadata_bounds_codec_names(self):
+        details = bridge._format_metadata({"vcodec": "v" * 120, "acodec": "a" * 120})
+        self.assertEqual(len(details["video_codec"]), 80)
+        self.assertEqual(len(details["audio_codec"]), 80)
+
 
 if __name__ == "__main__":
     unittest.main()

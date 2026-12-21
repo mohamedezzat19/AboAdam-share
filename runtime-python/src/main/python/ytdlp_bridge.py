@@ -146,6 +146,8 @@ def _format_metadata(item):
     """Expose concise, bounded technical details for the format chooser."""
     return {
         "format_note": _safe_text(item.get("format_note"))[:100],
+        "video_codec": _safe_text(item.get("vcodec"))[:80],
+        "audio_codec": _safe_text(item.get("acodec"))[:80],
         "fps": max(0.0, _safe_seconds(item.get("fps"), 0.0)),
         "dynamic_range": _safe_text(item.get("dynamic_range"))[:40],
         "audio_channels": max(0, _safe_int(item.get("audio_channels"), 0)),
@@ -312,6 +314,8 @@ def extract(url, cookie_file=''):
             "tbr": bitrate,
             "audio_only": audio_only,
             "video_only": video_only,
+            "video_codec": vcodec_name[:80],
+            "audio_codec": acodec_name[:80],
             "headers": headers,
             **_format_metadata(item),
         })
