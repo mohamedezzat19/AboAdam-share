@@ -69,6 +69,8 @@ def _clean_headers(raw_headers):
         raw_value = str(value) if value is not None else ""
         # Reject controls before text cleanup so a newline/NUL is not silently
         # converted into an apparently safe header value.
+        if len(raw_key) > 128 or len(raw_value) > 4096:
+            continue
         if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw_key + raw_value):
             continue
         key = _safe_text(raw_key)
