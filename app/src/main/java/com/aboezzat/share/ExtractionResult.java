@@ -13,15 +13,41 @@ final class ExtractionResult {
     final String thumbnailUrl;
     final long durationSeconds;
     final List<Format> formats;
+    final List<Subtitle> subtitles;
 
     ExtractionResult(String sourceUrl, String title, String thumbnailUrl,
                      long durationSeconds, List<Format> formats) {
+        this(sourceUrl, title, thumbnailUrl, durationSeconds, formats, Collections.emptyList());
+    }
+
+    ExtractionResult(String sourceUrl, String title, String thumbnailUrl,
+                     long durationSeconds, List<Format> formats, List<Subtitle> subtitles) {
         this.sourceUrl = sourceUrl == null ? "" : sourceUrl;
         this.title = title == null || title.trim().isEmpty() ? "وسائط بدون عنوان" : title.trim();
         this.thumbnailUrl = thumbnailUrl == null ? "" : thumbnailUrl;
         this.durationSeconds = Math.max(0L, durationSeconds);
         this.formats = Collections.unmodifiableList(new ArrayList<>(
                 formats == null ? Collections.emptyList() : formats));
+        this.subtitles = Collections.unmodifiableList(new ArrayList<>(
+                subtitles == null ? Collections.emptyList() : subtitles));
+    }
+
+    static final class Subtitle {
+        final String language;
+        final String name;
+        final String extension;
+        final String url;
+        final boolean automatic;
+
+        Subtitle(String language, String name, String extension, String url, boolean automatic) {
+            this.language = safe(language);
+            this.name = safe(name);
+            this.extension = safe(extension);
+            this.url = safe(url);
+            this.automatic = automatic;
+        }
+
+        private static String safe(String value) { return value == null ? "" : value; }
     }
 
     static final class Format {
