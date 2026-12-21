@@ -136,8 +136,8 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
         self.assertFalse(bridge._valid_http_url("https://user:pass@example.com/video"))
 
     def test_rejects_urls_with_whitespace_or_control_bytes(self):
-        for value in ("https://example.com/a b", "https://example.com/a\\nnext",
-                      "https://example.com/\\x00"):
+        for value in ("https://example.com/a b", "https://example.com/a\nnext",
+                      "https://example.com/\x00"):
             self.assertFalse(bridge._valid_http_url(value))
 
     def test_rejects_malformed_and_out_of_range_ports(self):
@@ -148,10 +148,10 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
         self.assertTrue(bridge._valid_http_url("https://example.com:8443/video"))
 
     def test_safe_text_removes_control_characters(self):
-        self.assertEqual(bridge._safe_text("title\\x00\\x7fname"), "titlename")
+        self.assertEqual(bridge._safe_text("title\x00\x7fname"), "titlename")
 
     def test_safe_text_flattens_multiline_metadata(self):
-        self.assertEqual(bridge._safe_text("one\\ntwo\\rthree"), "one two three")
+        self.assertEqual(bridge._safe_text("one\ntwo\rthree"), "one two three")
 
     def test_headers_reject_invalid_names(self):
         self.assertEqual(bridge._clean_headers({"Bad Header": "x", "Good-Header": "y"}),
@@ -162,7 +162,7 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
         self.assertEqual(result, {})
 
     def test_headers_reject_control_values(self):
-        result = bridge._clean_headers({"X-Test": "ok\\x00bad", "X-Other": "safe"})
+        result = bridge._clean_headers({"X-Test": "ok\x00bad", "X-Other": "safe"})
         self.assertEqual(result, {"X-Other": "safe"})
 
     def test_header_matching_is_case_insensitive_for_credentials(self):
@@ -181,9 +181,9 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
 
     def test_chapter_titles_are_bounded_and_control_safe(self):
         chapter = bridge._chapters({"chapters": [
-            {"start_time": 0, "end_time": 1, "title": "A\\n" + ("x" * 300)}
+            {"start_time": 0, "end_time": 1, "title": "A\n" + ("x" * 300)}
         ]})[0]
-        self.assertNotIn("\\n", chapter["title"])
+        self.assertNotIn("\n", chapter["title"])
         self.assertLessEqual(len(chapter["title"]), 160)
 
     def test_chapters_reject_non_dictionary_entries(self):
