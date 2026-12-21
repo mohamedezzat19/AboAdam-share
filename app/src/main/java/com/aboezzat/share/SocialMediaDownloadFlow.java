@@ -1614,12 +1614,22 @@ final class SocialMediaDownloadFlow {
 
         // Select only a video URL for the video preview; audio-only streams must never reach VideoView.
         Option previewOption = null;
+        int bestPreviewScore = Integer.MIN_VALUE;
         for (Option candidate : options) {
             if (candidate == null || candidate.video == null || candidate.video.trim().isEmpty()) continue;
             String candidateUrl = candidate.video.toLowerCase(Locale.ROOT);
             if (candidateUrl.matches(".*\\.(mp3|m4a|aac|opus|ogg)(\\?.*)?$")) continue;
-            previewOption = candidate;
-            if (candidate.audio != null && !candidate.audio.trim().isEmpty()) break;
+            int score = 0;
+            // Prefer self-contained, commonly supported streams for the inline player.
+            if (candidate.audio != null && !candidate.audio.trim().isEmpty()) score += 100;
+            if (candidateUrl.contains(".mp4")) score += 50;
+            if (candidateUrl.contains(".m3u8")) score += 35;
+            if (candidateUrl.contains(".webm")) score -= 15;
+            if (candidateUrl.contains(".mpd")) score -= 25;
+            if (score > bestPreviewScore) {
+                bestPreviewScore = score;
+                previewOption = candidate;
+            }
         }
         final Option selectedPreviewOption = previewOption;
         if (previewListener != null) {
