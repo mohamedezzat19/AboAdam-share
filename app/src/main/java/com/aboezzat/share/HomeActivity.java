@@ -652,13 +652,70 @@ public final class HomeActivity extends Activity {
                     .setPositiveButton("حسنًا", null).show();
             return;
         }
-        java.util.ArrayList<String> labels = new java.util.ArrayList<>();
-        for (SocialMediaDownloadFlow.FormatChoice choice : choices) labels.add(choice.details);
-        new AlertDialog.Builder(this).setTitle("جودات الفيديو والإعدادات")
-                .setItems(labels.toArray(new String[0]), (dialog, which) ->
-                        SocialMediaDownloadFlow.downloadOption(this, sourceUrl, choices.get(which).index))
-                .setNegativeButton("إغلاق", null).show();
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(16), dp(14), dp(16), dp(10));
+        content.setBackground(round(SURFACE, 18, Color.rgb(56, 62, 79)));
+        TextView heading = text("اختر جودة الفيديو", 17, TEXT, true);
+        content.addView(heading, params(-1, -2, 0, 0, 0, 5));
+        TextView hint = text("الأعلى جودة أولًا • اسحب أفقيًا لرؤية باقي المصادر", 11, MUTED, false);
+        content.addView(hint, params(-1, -2, 0, 0, 0, 10));
+        android.widget.HorizontalScrollView horizontal = new android.widget.HorizontalScrollView(this);
+        horizontal.setHorizontalScrollBarEnabled(false);
+        LinearLayout tiles = new LinearLayout(this);
+        tiles.setOrientation(LinearLayout.HORIZONTAL);
+        tiles.setGravity(Gravity.CENTER_VERTICAL);
+        for (int i = 0; i < choices.size(); i++) {
+            SocialMediaDownloadFlow.FormatChoice choice = choices.get(i);
+            String details = choice.details == null ? "" : choice.details;
+            String quality = details.split(" • ")[0];
+            String size = "الحجم غير محدد";
+            java.util.regex.Matcher sizeMatch = java.util.regex.Pattern
+                    .compile("الحجم:\\s*[^•]+").matcher(details);
+            if (sizeMatch.find()) size = sizeMatch.group().trim();
+            LinearLayout tile = new LinearLayout(this);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setGravity(Gravity.CENTER);
+            tile.setPadding(dp(7), dp(9), dp(7), dp(9));
+            tile.setBackground(round(SURFACE_2, 13, Color.rgb(68, 78, 101)));
+            TextView qualityText = text(quality, 14, TEXT, true);
+            qualityText.setGravity(Gravity.CENTER);
+            qualityText.setMaxLines(2);
+            tile.addView(qualityText, params(-1, -2, 0, 0, 0, 5));
+            TextView sizeText = text(size, 10, MUTED, false);
+            sizeText.setGravity(Gravity.CENTER);
+            sizeText.setMaxLines(2);
+            tile.addView(sizeText, params(-1, -2, 0, 0, 0, 3));
+            TextView sourceText = text(details.contains("MP4") ? "MP4" : "مصدر فيديو", 10, MUTED, false);
+            sourceText.setGravity(Gravity.CENTER);
+            tile.addView(sourceText, params(-1, -2, 0, 0, 0, 0));
+            LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(dp(104), dp(82));
+            tileParams.leftMargin = dp(4);
+            tileParams.rightMargin = dp(4);
+            tiles.addView(tile, tileParams);
+            tile.setOnClickListener(v -> {
+                SocialMediaDownloadFlow.downloadOption(this, sourceUrl, choice.index);
+                if (qualityOptionsDialog != null) qualityOptionsDialog.dismiss();
+            });
+        }
+        horizontal.addView(tiles, new android.widget.HorizontalScrollView.LayoutParams(-2, -2));
+        content.addView(horizontal, params(-1, dp(92), 0, 0, 0, 8));
+        TextView close = text("إغلاق", 13, TEXT, true);
+        close.setGravity(Gravity.CENTER);
+        close.setBackground(round(SURFACE_2, 12, Color.rgb(65, 72, 91)));
+        content.addView(close, params(-1, dp(42), 0, 0, 0, 0));
+        qualityOptionsDialog = new AlertDialog.Builder(this).setView(content).create();
+        close.setOnClickListener(v -> qualityOptionsDialog.dismiss());
+        qualityOptionsDialog.show();
+        if (qualityOptionsDialog.getWindow() != null) {
+            qualityOptionsDialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            qualityOptionsDialog.getWindow().setLayout(Math.min(dp(380),
+                    getResources().getDisplayMetrics().widthPixels - dp(28)),
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+        }
     }
+
+    private AlertDialog qualityOptionsDialog;
 
     private android.widget.PopupWindow downloaderDrawer;
 
