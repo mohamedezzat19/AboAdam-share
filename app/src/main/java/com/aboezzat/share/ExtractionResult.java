@@ -108,6 +108,13 @@ final class ExtractionResult {
 
         Format(String formatId, String label, String url, String audioUrl, String extension,
                String mimeType, long fileSize, int height, int bitrate,
+               boolean audioOnly, boolean videoOnly, Map<String, String> headers) {
+            this(formatId, label, url, audioUrl, extension, mimeType, fileSize, height, bitrate,
+                    audioOnly, videoOnly, headers, "", 0, "", 0, "", "", 0, 0);
+        }
+
+        Format(String formatId, String label, String url, String audioUrl, String extension,
+               String mimeType, long fileSize, int height, int bitrate,
                boolean audioOnly, boolean videoOnly, Map<String, String> headers,
                String formatNote, int fps, String dynamicRange, int audioChannels,
                String language, String protocol, int audioBitrate, int audioSampleRate) {
