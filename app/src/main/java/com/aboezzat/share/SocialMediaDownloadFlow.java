@@ -50,6 +50,8 @@ final class SocialMediaDownloadFlow {
             new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<String, Map<String, Map<String, String>>> PENDING_AUDIO_HEADERS =
             new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, List<ExtractionResult.Subtitle>> PENDING_SUBTITLES =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     private static final class Option {
         final String label, video, audio, title;
@@ -150,6 +152,7 @@ final class SocialMediaDownloadFlow {
         PENDING_OPTIONS.remove(pageUrl);
         PENDING_CAPTURED_AUDIO.remove(pageUrl);
         PENDING_AUDIO_HEADERS.remove(pageUrl);
+        PENDING_SUBTITLES.remove(pageUrl);
         // Every supported platform now uses the same configurable extraction pipeline.
         // The saved global order is the fallback; a platform-specific order overrides it.
         startUniversalBrowserCapture(activity, pageUrl, previewListener);
@@ -809,6 +812,7 @@ final class SocialMediaDownloadFlow {
                     DownloadDiagnostics.recordExtraction(activity, state.pageUrl, "yt-dlp: " + stage);
                 }
                 @Override public void onSuccess(ExtractionResult result) {
+                    PENDING_SUBTITLES.put(state.pageUrl, result.subtitles);
                     ArrayList<Option> options = new ArrayList<>();
                     for (ExtractionResult.Format format : result.formats) {
                         if (format == null) continue;
@@ -1774,6 +1778,37 @@ final class SocialMediaDownloadFlow {
         LinearLayout.LayoutParams selectedDetailsParams = new LinearLayout.LayoutParams(-1, -2);
         selectedDetailsParams.topMargin = dp(activity, 8);
         root.addView(selectedDetails, selectedDetailsParams);
+        List<ExtractionResult.Subtitle> subtitleTracks = PENDING_SUBTITLES.get(referer);
+        if (subtitleTracks != null && !subtitleTracks.isEmpty()) {
+            TextView subtitles = new TextView(activity);
+            subtitles.setText("تنزيل الترجمة المتاحة");
+            subtitles.setTextColor(Color.WHITE);
+            subtitles.setTextSize(13);
+            subtitles.setGravity(Gravity.CENTER);
+            subtitles.setPadding(dp(activity, 12), dp(activity, 12), dp(activity, 12), dp(activity, 12));
+            subtitles.setBackground(pillBackground(Color.rgb(47, 91, 83), dp(activity, 12)));
+            LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(-1, -2);
+            subtitleParams.topMargin = dp(activity, 9);
+            root.addView(subtitles, subtitleParams);
+            subtitles.setOnClickListener(v -> {
+                String[] labels = new String[subtitleTracks.size()];
+                for (int i = 0; i < subtitleTracks.size(); i++) {
+                    ExtractionResult.Subtitle track = subtitleTracks.get(i);
+                    labels[i] = track.language + " • " + track.extension.toUpperCase(Locale.ROOT)
+                            + (track.automatic ? " • تلقائية" : " • مرفقة");
+                }
+                new AlertDialog.Builder(activity).setTitle("اختر ملف الترجمة")
+                        .setItems(labels, (dialog, which) -> {
+                            if (which < 0 || which >= subtitleTracks.size()) return;
+                            ExtractionResult.Subtitle track = subtitleTracks.get(which);
+                            String base = options.isEmpty() ? "ترجمة" : options.get(0).title;
+                            String name = (base == null || base.trim().isEmpty() ? "ترجمة" : base)
+                                    + "_" + track.language;
+                            BrowserFileDownloader.start(activity, track.url, "video",
+                                    "text/" + track.extension, referer, name, null, null);
+                        }).setNegativeButton("إلغاء", null).show();
+            });
+        }
         downloadSelected.setOnClickListener(v -> {
             Option option = selectedVideoOption[0];
             if (option == null) return;
