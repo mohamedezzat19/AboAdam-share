@@ -116,6 +116,7 @@ public final class HomeActivity extends Activity {
     private TextView linkPreviewDuration;
     private LinearLayout extractedPreviewCard;
     private TextView extractedPreviewTitle;
+    private TextView extractedPreviewSource;
     private VideoView extractedPreviewVideo;
     private TextView previewPlayButton;
     private LinearLayout qualityOptionsPanel;
@@ -421,10 +422,21 @@ public final class HomeActivity extends Activity {
         linkPreviewImage.setBackgroundColor(Color.BLACK);
         linkPreviewImage.setContentDescription("صورة مصغرة ثابتة للفيديو");
         previewStage.addView(linkPreviewImage, new FrameLayout.LayoutParams(-1, -1));
-        previewPlayButton = text("▶", 1, Color.WHITE, true);
-        previewPlayButton.setVisibility(View.GONE);
-        previewStage.addView(previewPlayButton, new FrameLayout.LayoutParams(1, 1));
-        linkPreviewCard.addView(previewStage, params(-1, dp(220), 0, 0, 0, 0));
+
+        linkPreviewTitle = text("", 15, Color.WHITE, true);
+        linkPreviewTitle.setMaxLines(3);
+        linkPreviewTitle.setShadowLayer(dp(3), 0, dp(1), Color.BLACK);
+        linkPreviewTitle.setPadding(dp(12), dp(10), dp(12), dp(10));
+        linkPreviewTitle.setBackground(new android.graphics.drawable.ColorDrawable(0x66000000));
+        FrameLayout.LayoutParams titleOverlay = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.LEFT);
+        previewStage.addView(linkPreviewTitle, titleOverlay);
+
+        linkPreviewDuration = text("", 12, Color.WHITE, true);
+        linkPreviewDuration.setPadding(dp(8), dp(5), dp(8), dp(5));
+        linkPreviewDuration.setBackground(round(0x99000000, 8, Color.TRANSPARENT));
+        FrameLayout.LayoutParams durationOverlay = new FrameLayout.LayoutParams(-2, -2, Gravity.RIGHT | Gravity.BOTTOM);
+        durationOverlay.setMargins(0, 0, dp(10), dp(10));
+        previewStage.addView(linkPreviewDuration, durationOverlay);
 
         LinearLayout mediaActions = new LinearLayout(this);
         mediaActions.setOrientation(LinearLayout.HORIZONTAL);
@@ -442,7 +454,9 @@ public final class HomeActivity extends Activity {
         audioLp.leftMargin = dp(8);
         mediaActions.addView(audioAction, audioLp);
         audioAction.setOnClickListener(v -> showAudioChoices(previewRequestedUrl));
-        linkPreviewCard.addView(mediaActions);
+        FrameLayout.LayoutParams mediaActionsOverlay = new FrameLayout.LayoutParams(-2, -2, Gravity.LEFT | Gravity.BOTTOM);
+        mediaActionsOverlay.setMargins(dp(10), 0, 0, dp(10));
+        previewStage.addView(mediaActions, mediaActionsOverlay);
         page.addView(linkPreviewCard, params(-1, -2, 0, 0, 0, 12));
         linkPreviewCard.setVisibility(View.GONE);
         previewStage.setOnClickListener(v -> revealPreviewPlayer());
@@ -452,7 +466,15 @@ public final class HomeActivity extends Activity {
         extractedPreviewCard.setPadding(dp(12), dp(10), dp(12), dp(12));
         extractedPreviewCard.setBackground(round(Color.rgb(29, 31, 41), 16, Color.rgb(54, 57, 70)));
         extractedPreviewTitle = text("", 16, TEXT, true);
-        extractedPreviewCard.addView(extractedPreviewTitle, params(-1, -2, 0, 0, 0, 8));
+        extractedPreviewCard.addView(extractedPreviewTitle, params(-1, -2, 0, 0, 0, 5));
+        extractedPreviewSource = text("", 13, Color.rgb(151, 185, 255), false);
+        extractedPreviewSource.setMaxLines(2);
+        extractedPreviewSource.setOnClickListener(v -> {
+            if (previewRequestedUrl == null || previewRequestedUrl.trim().isEmpty()) return;
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(previewRequestedUrl))); }
+            catch (Exception ignored) { toast("تعذّر فتح رابط المصدر."); }
+        });
+        extractedPreviewCard.addView(extractedPreviewSource, params(-1, -2, 0, 0, 0, 10));
         extractedPreviewVideo = new VideoView(this);
         extractedPreviewCard.addView(extractedPreviewVideo, params(-1, dp(205), 0, 0, 0, 0));
         extractedPreviewControls = new MediaController(this);
@@ -477,8 +499,6 @@ public final class HomeActivity extends Activity {
         extractedPreviewCard.setVisibility(View.GONE);
         page.addView(extractedPreviewCard, params(-1, -2, 0, 0, 0, 12));
 
-        linkPreviewTitle = text("", 15, TEXT, true);
-        linkPreviewDuration = text("", 12, MUTED, false);
         qualityOptionsPanel = new LinearLayout(this);
         qualityOptionsPanel.setOrientation(LinearLayout.VERTICAL);
         qualityOptionsPanel.setVisibility(View.GONE);
@@ -520,6 +540,7 @@ public final class HomeActivity extends Activity {
         }
         extractedPreviewTitle.setText(linkPreviewTitle == null || linkPreviewTitle.getText().length() == 0
                 ? "معاينة الفيديو" : linkPreviewTitle.getText());
+        extractedPreviewSource.setText(previewRequestedUrl);
         extractedPreviewCard.setVisibility(View.VISIBLE);
         // Keep the poster/thumbnail fixed above the player. Preparing the player
         // is separate from starting playback; MediaController owns the Play action.
@@ -685,6 +706,21 @@ public final class HomeActivity extends Activity {
             final String foundDuration = duration;
             main.post(() -> {
                 if (isFinishing() || linkPreviewCard == null || !url.equals(previewRequestedUrl)) return;
+                if (!foundTitle.isEmpty()) {
+                    linkPreviewTitle.setText(foundTitle);
+                    linkPreviewTitle.setVisibility(View.VISIBLE);
+                } else {
+                    linkPreviewTitle.setText("");
+                    linkPreviewTitle.setVisibility(View.GONE);
+                }
+                String formattedDuration = formatPreviewDuration(foundDuration);
+                if (!formattedDuration.isEmpty()) {
+                    linkPreviewDuration.setText(formattedDuration);
+                    linkPreviewDuration.setVisibility(View.VISIBLE);
+                } else {
+                    linkPreviewDuration.setText("");
+                    linkPreviewDuration.setVisibility(View.GONE);
+                }
                 if (!foundImage.isEmpty()) loadPreviewImage(foundImage, url);
             });
         });
