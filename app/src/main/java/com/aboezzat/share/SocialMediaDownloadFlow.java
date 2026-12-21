@@ -135,8 +135,18 @@ final class SocialMediaDownloadFlow {
         } catch (Exception ignored) { return false; }
     }
 
+    static final class FormatChoice {
+        final int index;
+        final String details;
+        FormatChoice(int index, String details) {
+            this.index = index;
+            this.details = details == null ? "جودة متاحة" : details;
+        }
+    }
+
     interface PreviewListener {
         void onPreviewReady(String title, String mediaUrl, Map<String, String> headers);
+        void onOptionsReady(List<FormatChoice> choices, boolean audioAvailable);
     }
 
     static void start(Activity activity, String pageUrl) {
@@ -150,6 +160,19 @@ final class SocialMediaDownloadFlow {
             return;
         }
         startAudioExtraction(activity, pageUrl, java.util.Collections.emptyList());
+    }
+
+    static void downloadOption(Activity activity, String referer, int index) {
+        if (activity == null || activity.isFinishing() || referer == null) return;
+        ArrayList<Option> options = PENDING_OPTIONS.get(referer);
+        if (options == null) return;
+        Option selected;
+        synchronized (options) {
+            if (index < 0 || index >= options.size()) return;
+            selected = options.get(index);
+        }
+        downloadVideo(activity, referer, selected,
+                resolveOutputTemplate("", selected, PENDING_METADATA.get(referer)));
     }
 
     static void start(Activity activity, String pageUrl, PreviewListener previewListener) {
@@ -327,8 +350,10 @@ final class SocialMediaDownloadFlow {
             attributes.dimAmount = 0f;
             attributes.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
             window.setAttributes(attributes);
-            window.setLayout(Math.min(dp(activity, 360), activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 36)),
-                    WindowManager.LayoutParams.WRAP_CONTENT);
+            window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                    | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+            window.setLayout(1, 1);
+            window.getDecorView().setAlpha(0f);
         }
         return dialog;
     }
@@ -1574,6 +1599,35 @@ final class SocialMediaDownloadFlow {
             if (candidate.audio != null && !candidate.audio.trim().isEmpty()) break;
         }
         final Option selectedPreviewOption = previewOption;
+        if (previewListener != null) {
+            if (previewOption != null) {
+                try {
+                    previewListener.onPreviewReady(
+                            previewOption.title == null ? "" : previewOption.title,
+                            previewOption.video, previewOption.headers);
+                } catch (Exception ignored) { }
+            }
+            ArrayList<Option> retained = new ArrayList<>(options);
+            PENDING_OPTIONS.put(referer, retained);
+            ArrayList<FormatChoice> choices = new ArrayList<>();
+            boolean audioAvailable = PENDING_CAPTURED_AUDIO.containsKey(referer)
+                    && !PENDING_CAPTURED_AUDIO.get(referer).isEmpty();
+            for (int i = 0; i < retained.size(); i++) {
+                Option option = retained.get(i);
+                String label = option.label == null || option.label.trim().isEmpty()
+                        ? "جودة متاحة" : option.label.trim();
+                String extension = mediaExtension(option.video).toUpperCase(Locale.ROOT);
+                String details = label + " • " + (extension.isEmpty() ? "صيغة المصدر" : extension);
+                if (option.sourceDetails != null && !option.sourceDetails.trim().isEmpty())
+                    details += " • " + option.sourceDetails.trim();
+                else if (!label.matches("(?i).*\\d+(?:\\.\\d+)?\\s*(?:KB|MB|GB).*"))
+                    details += " • الحجم غير محدد";
+                choices.add(new FormatChoice(i, details));
+                if (option.audio != null && !option.audio.trim().isEmpty()) audioAvailable = true;
+            }
+            previewListener.onOptionsReady(choices, true);
+            return;
+        }
         if (previewOption != null) {
             if (previewListener != null) {
                 try {
