@@ -109,6 +109,7 @@ public final class HomeActivity extends Activity {
     private final ExecutorService mediaExecutor = Executors.newFixedThreadPool(2);
     private LinearLayout page;
     private LinearLayout root;
+    private ScrollView pageScroll;
     private LinearLayout bottomNav;
     private boolean downloaderMode;
     private LinearLayout linkPreviewCard;
@@ -261,7 +262,14 @@ public final class HomeActivity extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(18), dp(16), dp(18), dp(18));
         page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        ScrollView pageScroll = new ScrollView(this);
+        pageScroll = new ScrollView(this) {
+            @Override public boolean onInterceptTouchEvent(android.view.MotionEvent event) {
+                return !downloaderMode && super.onInterceptTouchEvent(event);
+            }
+            @Override public boolean onTouchEvent(android.view.MotionEvent event) {
+                return !downloaderMode && super.onTouchEvent(event);
+            }
+        };
         pageScroll.setFillViewport(true);
         pageScroll.setClipToPadding(false);
         pageScroll.setVerticalScrollBarEnabled(false);
@@ -287,7 +295,8 @@ public final class HomeActivity extends Activity {
         if (downloader) buildDownloaderHome();
         else buildShareHome();
         bottomNav.removeAllViews();
-        bottomNav.setVisibility(downloader ? View.GONE : View.VISIBLE);
+        // Keep Share and Download actions visible in both modes.
+        bottomNav.setVisibility(View.VISIBLE);
         bottomNav.setOrientation(LinearLayout.HORIZONTAL);
         bottomNav.setGravity(Gravity.CENTER);
         bottomNav.setPadding(dp(8), dp(7), dp(8), dp(7));
@@ -369,7 +378,8 @@ public final class HomeActivity extends Activity {
     private void buildDownloaderHome() {
         page.setGravity(Gravity.TOP | Gravity.LEFT);
         page.setMinimumHeight(0);
-        page.setPadding(dp(18), dp(14), dp(18), dp(12));
+        page.setPadding(dp(14), dp(4), dp(14), dp(4));
+        if (pageScroll != null) pageScroll.scrollTo(0, 0);
         page.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
 
         LinearLayout brandRow = new LinearLayout(this);
@@ -384,13 +394,14 @@ public final class HomeActivity extends Activity {
         brand.setTextSize(22);
         brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         brandRow.addView(brand);
-        page.addView(brandRow, params(-1, dp(32), 0, 0, 0, 7));
+        page.addView(brandRow, params(-1, dp(28), 0, 0, 0, 2));
 
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
-        inputRow.setPadding(dp(4), 0, dp(4), 0);
-        inputRow.setBackground(round(Color.rgb(24, 26, 33), 24, Color.rgb(35, 38, 47)));
+        inputRow.setPadding(dp(5), 0, dp(5), 0);
+        inputRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        inputRow.setBackground(round(Color.rgb(24, 26, 33), 22, Color.rgb(35, 38, 47)));
 
         // Keep the original right-side navigation drawer entry point in the
         // compact search bar; changing the search design must not remove the drawer.
@@ -419,7 +430,9 @@ public final class HomeActivity extends Activity {
         clear.setGravity(Gravity.CENTER);
         clear.setContentDescription("مسح رابط البحث");
         clear.setMinWidth(dp(28));
-        inputRow.addView(clear, new LinearLayout.LayoutParams(dp(28), dp(30)));
+        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(dp(28), dp(28));
+        clearParams.setMargins(dp(7), 0, dp(7), 0);
+        inputRow.addView(clear, clearParams);
         clear.setOnClickListener(v -> {
             url.setText("");
             previewRequestedUrl = "";
@@ -436,9 +449,11 @@ public final class HomeActivity extends Activity {
         TextView search = text("⌕", 27, MUTED, true);
         search.setGravity(Gravity.CENTER);
         search.setContentDescription("بحث واستخراج");
-        inputRow.addView(search, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(dp(28), dp(28));
+        searchParams.setMargins(dp(7), 0, dp(2), 0);
+        inputRow.addView(search, searchParams);
         search.setOnClickListener(v -> startDownloadFromInput(url));
-        page.addView(inputRow, params(-1, dp(32), 0, 0, 0, 9));
+        page.addView(inputRow, params(-1, dp(29), 0, 0, 0, 5));
 
         linkPreviewCard = new LinearLayout(this);
         linkPreviewCard.setOrientation(LinearLayout.VERTICAL);
@@ -637,13 +652,70 @@ public final class HomeActivity extends Activity {
                     .setPositiveButton("حسنًا", null).show();
             return;
         }
-        java.util.ArrayList<String> labels = new java.util.ArrayList<>();
-        for (SocialMediaDownloadFlow.FormatChoice choice : choices) labels.add(choice.details);
-        new AlertDialog.Builder(this).setTitle("جودات الفيديو والإعدادات")
-                .setItems(labels.toArray(new String[0]), (dialog, which) ->
-                        SocialMediaDownloadFlow.downloadOption(this, sourceUrl, choices.get(which).index))
-                .setNegativeButton("إغلاق", null).show();
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(16), dp(14), dp(16), dp(10));
+        content.setBackground(round(SURFACE, 18, Color.rgb(56, 62, 79)));
+        TextView heading = text("اختر جودة الفيديو", 17, TEXT, true);
+        content.addView(heading, params(-1, -2, 0, 0, 0, 5));
+        TextView hint = text("الأعلى جودة أولًا • اسحب أفقيًا لرؤية باقي المصادر", 11, MUTED, false);
+        content.addView(hint, params(-1, -2, 0, 0, 0, 10));
+        android.widget.HorizontalScrollView horizontal = new android.widget.HorizontalScrollView(this);
+        horizontal.setHorizontalScrollBarEnabled(false);
+        LinearLayout tiles = new LinearLayout(this);
+        tiles.setOrientation(LinearLayout.HORIZONTAL);
+        tiles.setGravity(Gravity.CENTER_VERTICAL);
+        for (int i = 0; i < choices.size(); i++) {
+            SocialMediaDownloadFlow.FormatChoice choice = choices.get(i);
+            String details = choice.details == null ? "" : choice.details;
+            String quality = details.split(" • ")[0];
+            String size = "الحجم غير محدد";
+            java.util.regex.Matcher sizeMatch = java.util.regex.Pattern
+                    .compile("الحجم:\\s*[^•]+").matcher(details);
+            if (sizeMatch.find()) size = sizeMatch.group().trim();
+            LinearLayout tile = new LinearLayout(this);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setGravity(Gravity.CENTER);
+            tile.setPadding(dp(7), dp(9), dp(7), dp(9));
+            tile.setBackground(round(SURFACE_2, 13, Color.rgb(68, 78, 101)));
+            TextView qualityText = text(quality, 14, TEXT, true);
+            qualityText.setGravity(Gravity.CENTER);
+            qualityText.setMaxLines(2);
+            tile.addView(qualityText, params(-1, -2, 0, 0, 0, 5));
+            TextView sizeText = text(size, 10, MUTED, false);
+            sizeText.setGravity(Gravity.CENTER);
+            sizeText.setMaxLines(2);
+            tile.addView(sizeText, params(-1, -2, 0, 0, 0, 3));
+            TextView sourceText = text(details.contains("MP4") ? "MP4" : "مصدر فيديو", 10, MUTED, false);
+            sourceText.setGravity(Gravity.CENTER);
+            tile.addView(sourceText, params(-1, -2, 0, 0, 0, 0));
+            LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(dp(104), dp(82));
+            tileParams.leftMargin = dp(4);
+            tileParams.rightMargin = dp(4);
+            tiles.addView(tile, tileParams);
+            tile.setOnClickListener(v -> {
+                SocialMediaDownloadFlow.downloadOption(this, sourceUrl, choice.index);
+                if (qualityOptionsDialog != null) qualityOptionsDialog.dismiss();
+            });
+        }
+        horizontal.addView(tiles, new android.widget.HorizontalScrollView.LayoutParams(-2, -2));
+        content.addView(horizontal, params(-1, dp(92), 0, 0, 0, 8));
+        TextView close = text("إغلاق", 13, TEXT, true);
+        close.setGravity(Gravity.CENTER);
+        close.setBackground(round(SURFACE_2, 12, Color.rgb(65, 72, 91)));
+        content.addView(close, params(-1, dp(42), 0, 0, 0, 0));
+        qualityOptionsDialog = new AlertDialog.Builder(this).setView(content).create();
+        close.setOnClickListener(v -> qualityOptionsDialog.dismiss());
+        qualityOptionsDialog.show();
+        if (qualityOptionsDialog.getWindow() != null) {
+            qualityOptionsDialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            qualityOptionsDialog.getWindow().setLayout(Math.min(dp(380),
+                    getResources().getDisplayMetrics().widthPixels - dp(28)),
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+        }
     }
+
+    private AlertDialog qualityOptionsDialog;
 
     private android.widget.PopupWindow downloaderDrawer;
 
