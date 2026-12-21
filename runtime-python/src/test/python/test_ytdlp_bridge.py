@@ -319,7 +319,7 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
         self.assertEqual(bridge._clean_headers({"": "value"}), {})
 
     def test_clean_headers_rejects_value_with_null_byte(self):
-        self.assertEqual(bridge._clean_headers({"X-Test": "safe\\x00bad"}), {})
+        self.assertEqual(bridge._clean_headers({"X-Test": "safe\x00bad"}), {})
 
     def test_clean_headers_keeps_first_case_insensitive_duplicate(self):
         self.assertEqual(bridge._clean_headers({"Accept": "first", "ACCEPT": "second"}),

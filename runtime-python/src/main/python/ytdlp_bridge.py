@@ -39,6 +39,9 @@ def _valid_http_url(value):
         if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in candidate):
             return False
         parsed = urlsplit(candidate)
+        authority = parsed.netloc.rsplit("@", 1)[-1]
+        if authority.endswith(":"):
+            return False
         if parsed.username is not None or parsed.password is not None:
             return False
         if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
