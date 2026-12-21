@@ -517,5 +517,57 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
         details = bridge._format_metadata({"vcodec": "v" * 500, "acodec": "a" * 500})
         self.assertEqual(len(details["video_codec"]), 80)
         self.assertEqual(len(details["audio_codec"]), 80)
+
+    def test_media_title_is_bounded_and_has_fallback(self):
+        self.assertEqual(len(bridge._safe_media_title("x" * 500)), 300)
+        self.assertEqual(bridge._safe_media_title(" "), "وسائط بدون عنوان")
+
+    def test_thumbnail_url_is_bounded(self):
+        self.assertEqual(bridge._safe_thumbnail_url("https://cdn.example/" + "x" * 4100), "")
+
+    def test_thumbnail_url_is_trimmed(self):
+        self.assertEqual(bridge._safe_thumbnail_url(" https://cdn.example/a.jpg "), "https://cdn.example/a.jpg")
+
+    def test_description_is_limited(self):
+        self.assertEqual(len(bridge._safe_description("d" * 5000)), 4000)
+
+    def test_uploader_is_limited(self):
+        self.assertEqual(len(bridge._safe_uploader("u" * 300)), 200)
+
+    def test_media_id_is_limited(self):
+        self.assertEqual(len(bridge._safe_media_id("m" * 200)), 128)
+
+    def test_duration_is_capped(self):
+        self.assertEqual(bridge._safe_duration(9999999), bridge.MAX_DURATION_SECONDS)
+
+    def test_height_is_capped(self):
+        self.assertEqual(bridge._safe_height(99999), 16384)
+
+    def test_bitrate_is_capped_and_nonnegative(self):
+        self.assertEqual(bridge._safe_bitrate(99999999), 10000000)
+        self.assertEqual(bridge._safe_bitrate(-4), 0)
+
+    def test_fps_is_finite_and_capped(self):
+        self.assertEqual(bridge._safe_fps("nan"), 0.0)
+        self.assertEqual(bridge._safe_fps(2000), 1000.0)
+
+    def test_audio_channels_are_capped(self):
+        self.assertEqual(bridge._safe_audio_channels(100), 64)
+
+    def test_language_rejects_markup_and_spaces(self):
+        self.assertEqual(bridge._safe_language("en-US"), "en-US")
+        self.assertEqual(bridge._safe_language("<script>"), "")
+
+    def test_protocol_removes_unsafe_characters(self):
+        self.assertEqual(bridge._safe_protocol("https<script>"), "httpsscript")
+
+    def test_dynamic_range_rejects_markup(self):
+        self.assertEqual(bridge._safe_dynamic_range("HDR10+"), "HDR10+")
+        self.assertEqual(bridge._safe_dynamic_range("<script>"), "")
+
+    def test_sample_rate_is_capped(self):
+        self.assertEqual(bridge._safe_sample_rate(9999999), 768000)
+
+
 if __name__ == "__main__":
     unittest.main()

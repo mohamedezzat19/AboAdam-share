@@ -147,10 +147,10 @@ def _playlist_entry(entry):
     thumbnail = entry.get("thumbnail") or ""
     clean_thumbnail = thumbnail.strip() if _valid_http_url(thumbnail) else ""
     return {
-        "title": _safe_text(entry.get("title") or entry.get("id"), "عنصر بدون عنوان")[:300],
+        "title": _safe_media_title(entry.get("title") or entry.get("id"), "عنصر بدون عنوان"),
         "url": entry_url.strip(),
-        "thumbnail": clean_thumbnail[:8192],
-        "duration": _bounded_int(entry.get("duration"), 0, MAX_DURATION_SECONDS),
+        "thumbnail": _safe_thumbnail_url(clean_thumbnail),
+        "duration": _safe_duration(entry.get("duration")),
     }
 
 
@@ -184,19 +184,79 @@ def _subtitle_tracks(info):
                     return tracks
     return tracks
 
+
+def _safe_media_title(value, fallback="وسائط بدون عنوان"):
+    return _safe_text(value, fallback)[:300]
+
+
+def _safe_thumbnail_url(value):
+    candidate = value.strip() if isinstance(value, str) else ""
+    return candidate if len(candidate) <= 4096 and _valid_http_url(candidate) else ""
+
+
+def _safe_description(value):
+    return _safe_text(value)[:4000]
+
+
+def _safe_uploader(value):
+    return _safe_text(value)[:200]
+
+
+def _safe_media_id(value):
+    return _safe_text(value)[:128]
+
+
+def _safe_duration(value):
+    return _bounded_int(value, 0, MAX_DURATION_SECONDS)
+
+
+def _safe_height(value):
+    return _bounded_int(value, 0, 16384)
+
+
+def _safe_bitrate(value):
+    return _bounded_int(value, 0, 10000000)
+
+
+def _safe_fps(value):
+    return min(1000.0, max(0.0, _safe_seconds(value, 0.0)))
+
+
+def _safe_audio_channels(value):
+    return _bounded_int(value, 0, 64)
+
+
+def _safe_language(value):
+    language = _safe_text(value)[:32]
+    return language if re.fullmatch(r"[A-Za-z0-9_-]{1,32}", language) else ""
+
+
+def _safe_protocol(value):
+    return re.sub(r"[^A-Za-z0-9_.+-]", "", _safe_text(value))[:40]
+
+
+def _safe_dynamic_range(value):
+    cleaned = _safe_text(value)[:40]
+    return cleaned if re.fullmatch(r"[A-Za-z0-9_.+ -]{1,40}", cleaned) else ""
+
+
+def _safe_sample_rate(value):
+    return _bounded_int(value, 0, 768000)
+
+
 def _format_metadata(item):
     """Expose concise, bounded technical details for the format chooser."""
     return {
         "format_note": _safe_text(item.get("format_note"))[:100],
         "video_codec": _safe_text(item.get("vcodec"))[:80],
         "audio_codec": _safe_text(item.get("acodec"))[:80],
-        "fps": min(1000.0, max(0.0, _safe_seconds(item.get("fps"), 0.0))),
-        "dynamic_range": _safe_text(item.get("dynamic_range"))[:40],
-        "audio_channels": min(64, max(0, _safe_int(item.get("audio_channels"), 0))),
-        "language": _safe_text(item.get("language"))[:32],
-        "protocol": re.sub(r"[^A-Za-z0-9_.+-]", "", _safe_text(item.get("protocol")))[:40],
-        "abr": min(1000000, max(0, _safe_int(item.get("abr"), 0))),
-        "asr": min(768000, max(0, _safe_int(item.get("asr"), 0))),
+        "fps": _safe_fps(item.get("fps")),
+        "dynamic_range": _safe_dynamic_range(item.get("dynamic_range")),
+        "audio_channels": _safe_audio_channels(item.get("audio_channels")),
+        "language": _safe_language(item.get("language")),
+        "protocol": _safe_protocol(item.get("protocol")),
+        "abr": min(1000000, _safe_bitrate(item.get("abr"))),
+        "asr": _safe_sample_rate(item.get("asr")),
     }
 
 
@@ -314,8 +374,8 @@ def extract(url, cookie_file=''):
             continue
         seen.add(key)
 
-        height = _bounded_int(item.get("height"), 0, 16384)
-        bitrate = _bounded_int(item.get("tbr") or item.get("abr"), 0, 10000000)
+        height = _safe_height(item.get("height"))
+        bitrate = _safe_bitrate(item.get("tbr") or item.get("abr"))
         ext = _safe_format_extension(item.get("ext"))
         vcodec_name = _safe_text(vcodec)[:80]
         acodec_name = _safe_text(acodec)[:80]
@@ -329,9 +389,9 @@ def extract(url, cookie_file=''):
             details.append(codec)
         if size_label:
             details.append(size_label)
-        fps = _safe_seconds(item.get("fps"), 0.0)
-        dynamic_range = _safe_text(item.get("dynamic_range"))[:40]
-        audio_channels = max(0, _safe_int(item.get("audio_channels"), 0))
+        fps = _safe_fps(item.get("fps"))
+        dynamic_range = _safe_dynamic_range(item.get("dynamic_range"))
+        audio_channels = _safe_audio_channels(item.get("audio_channels"))
         if fps > 0 and not audio_only:
             details.append(("%g" % fps) + " fps")
         if dynamic_range and dynamic_range.lower() not in ("sdr", "unknown"):
@@ -374,16 +434,16 @@ def extract(url, cookie_file=''):
         raise ValueError("الموقع لم يُرجع روابط تنزيل مباشرة قابلة للاستخدام.")
 
     result = {
-        "title": _safe_text(info.get("title"), "وسائط بدون عنوان")[:300],
-        "thumbnail": info.get("thumbnail").strip() if isinstance(info.get("thumbnail"), str) and _valid_http_url(info.get("thumbnail")) else "",
-        "duration": _bounded_int(info.get("duration"), 0, MAX_DURATION_SECONDS),
+        "title": _safe_media_title(info.get("title")),
+        "thumbnail": _safe_thumbnail_url(info.get("thumbnail")),
+        "duration": _safe_duration(info.get("duration")),
         "formats": formats,
         "subtitles": _subtitle_tracks(info),
         "chapters": _chapters(info),
-        "uploader": _safe_text(info.get("uploader") or info.get("channel"))[:200],
+        "uploader": _safe_uploader(info.get("uploader") or info.get("channel")),
         "upload_date": _safe_upload_date(info.get("upload_date")),
         "view_count": _bounded_int(info.get("view_count"), 0),
-        "description": _safe_text(info.get("description"))[:4000],
-        "media_id": _safe_text(info.get("id"))[:128],
+        "description": _safe_description(info.get("description")),
+        "media_id": _safe_media_id(info.get("id")),
     }
     return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
