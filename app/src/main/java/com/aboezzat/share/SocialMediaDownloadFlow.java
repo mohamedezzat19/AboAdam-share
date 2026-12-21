@@ -1873,8 +1873,6 @@ final class SocialMediaDownloadFlow {
                 downloadSelected.setEnabled(true);
                 downloadSelected.setAlpha(1f);
             });
-            arrow.setText("اختيار");
-            arrow.setTextColor(accent);
         }
 
         LinearLayout.LayoutParams qualityScrollParams = new LinearLayout.LayoutParams(-1, dp(activity, 92));
