@@ -1879,10 +1879,17 @@ final class SocialMediaDownloadFlow {
                 return;
             }
         }
+        if (!found.isEmpty()) {
+            DownloadDiagnostics.recordExtraction(activity, referer,
+                    "تم العثور بالفعل على مسارات صوت صالحة؛ عرض الاختيارات دون تشغيل محركات إضافية.");
+            finishAudioExtraction(activity, referer, loading, found, capturedHeaders);
+            return;
+        }
         final Map<String, Map<String, String>> audioHeadersForFallback = capturedHeaders;
-        extractAudioWithNewPipe(activity, referer, loading, found, seen,
-                () -> extractAudioWithYoutube(activity, referer, loading, found, seen,
-                        () -> extractAudioWithFastMedia(activity, referer, loading, found, seen, audioHeadersForFallback)));
+        extractAudioWithYtDlp(activity, referer, loading, found, seen, audioHeadersForFallback,
+                () -> extractAudioWithNewPipe(activity, referer, loading, found, seen,
+                        () -> extractAudioWithYoutube(activity, referer, loading, found, seen,
+                                () -> extractAudioWithFastMedia(activity, referer, loading, found, seen, audioHeadersForFallback))));
     }
 
     private static void appendMuxedVideoAudioFallback(List<Option> videoOptions,
@@ -1901,6 +1908,55 @@ final class SocialMediaDownloadFlow {
                     "احتياطي: استخراج الصوت من الفيديو الملتقط"));
             return;
         }
+    }
+
+    private static void extractAudioWithYtDlp(Activity activity, String referer, AlertDialog loading,
+            ArrayList<YoutubeDirectExtractor.QualityOption> found, java.util.Set<String> seen,
+            Map<String, Map<String, String>> capturedHeaders, Runnable next) {
+        if (activity == null || activity.isFinishing() || loading == null || !loading.isShowing()) return;
+        updateExtractionAttempt(loading, 1, isYoutubeUrl(referer) ? 4 : 3,
+                "yt-dlp Audio Extractor");
+        WORKER.execute(() -> YtDlpPackageEngine.extract(activity, referer,
+                new YtDlpPackageEngine.Callback() {
+            @Override public void onProgress(String stage) {
+                DownloadDiagnostics.recordExtraction(activity, referer, "yt-dlp audio: " + stage);
+            }
+            @Override public void onSuccess(ExtractionResult result) {
+                int added = 0;
+                for (ExtractionResult.Format format : result.formats) {
+                    if (format == null) continue;
+                    String audioUrl = format.audioOnly ? format.url : format.audioUrl;
+                    if (audioUrl == null || audioUrl.trim().isEmpty() || !seen.add(audioUrl)) continue;
+                    found.add(new YoutubeDirectExtractor.QualityOption(audioUrl, null,
+                            result.title, "yt-dlp • " + format.label));
+                    if (capturedHeaders != null && format.headers != null && !format.headers.isEmpty())
+                        capturedHeaders.put(audioUrl, new LinkedHashMap<>(format.headers));
+                    added++;
+                }
+                final int addedCount = added;
+                MAIN.post(() -> {
+                    if (activity.isFinishing() || !loading.isShowing()) return;
+                    if (addedCount > 0) {
+                        PENDING_AUDIO_HEADERS.put(referer, capturedHeaders);
+                        DownloadDiagnostics.recordExtraction(activity, referer,
+                                "نجح yt-dlp في تجهيز " + addedCount + " مسار صوت؛ عرضها مباشرة.");
+                        finishAudioExtraction(activity, referer, loading, found, capturedHeaders);
+                    } else {
+                        DownloadDiagnostics.recordExtraction(activity, referer,
+                                "yt-dlp لم يُرجع مسار صوت مستقل؛ تجربة المحرك التالي.");
+                        next.run();
+                    }
+                });
+            }
+            @Override public void onPlaylist(String title,
+                    List<YtDlpPackageEngine.PlaylistEntry> entries, boolean limited) {
+                MAIN.post(next);
+            }
+            @Override public void onFailure(String reason) {
+                DownloadDiagnostics.recordExtraction(activity, referer, "فشل yt-dlp audio: " + reason);
+                MAIN.post(next);
+            }
+        }));
     }
 
     private static void extractAudioWithNewPipe(Activity activity, String referer, AlertDialog loading,
