@@ -853,6 +853,8 @@ final class SocialMediaDownloadFlow {
                             if (!format.dynamicRange.isEmpty()) technical.append(" • ").append(format.dynamicRange);
                             if (format.audioChannels > 0) technical.append(" • ").append(format.audioChannels).append(" قنوات صوت");
                             if (!format.language.isEmpty()) technical.append(" • ").append(format.language);
+                            if (!format.protocol.isEmpty()) technical.append(" • بروتوكول: ").append(format.protocol);
+                            if (format.bitrate > 0) technical.append(" • معدل النقل: ").append(format.bitrate).append(" kbps");
                             if (format.audioBitrate > 0) technical.append(" • ").append(format.audioBitrate).append(" kbps");
                             if (format.audioSampleRate > 0) technical.append(" • ").append(format.audioSampleRate).append(" Hz");
                             options.add(new Option(format.label, media,
