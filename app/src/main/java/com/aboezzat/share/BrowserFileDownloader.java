@@ -194,8 +194,7 @@ final class BrowserFileDownloader {
             reportImmediateFailure(activity, target, "نوع الرابط غير مدعوم للتنزيل المباشر");
             return;
         }
-        String lower = target.toLowerCase(Locale.ROOT);
-        if (lower.contains(".m3u8") || lower.contains(".mpd") || lower.contains(".flv") || lower.contains("pull-")) {
+        if (isAdaptiveOrLive(target)) {
             reportImmediateFailure(activity, target, "مصدر HLS/DASH أو بث مباشر تم تمريره إلى مسار التنزيل العادي بدلاً من مسار الدمج");
             return;
         }
@@ -501,7 +500,12 @@ final class BrowserFileDownloader {
             record.put("status", "queued"); record.put("bytes", 0L); record.put("total", -1L);
             record.put("progress", -1); record.put("created", System.currentTimeMillis());
             record.put("operation", trimChapter ? "adaptive-video-chapter" : "adaptive-video");
-            if (trimChapter) { record.put("chapter_start", chapterStart); record.put("chapter_end", chapterEnd); }
+            if (trimChapter) {
+                record.put("chapter_start", chapterStart);
+                record.put("chapter_end", chapterEnd);
+                record.put("chapter_title", chapterTitle == null ? "" : chapterTitle.trim());
+                record.put("base_title", baseTitle);
+            }
             saveItem(activity, record);
         } catch (Exception ignored) { }
         openDownloadManager(activity, pageReferer);
@@ -892,8 +896,17 @@ final class BrowserFileDownloader {
     }
 
     private static boolean isAdaptiveOrLive(String url) {
-        String lower = url == null ? "" : url.toLowerCase(Locale.ROOT);
-        return lower.contains(".m3u8") || lower.contains(".mpd") || lower.contains(".flv") || lower.contains("pull-");
+        if (url == null || url.trim().isEmpty()) return false;
+        try {
+            Uri parsed = Uri.parse(url);
+            String path = parsed.getPath();
+            String lowerPath = path == null ? "" : path.toLowerCase(Locale.ROOT);
+            String lastSegment = lowerPath.substring(lowerPath.lastIndexOf('/') + 1);
+            return lastSegment.endsWith(".m3u8") || lastSegment.endsWith(".mpd")
+                    || lastSegment.endsWith(".flv") || lastSegment.contains("pull-");
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private static long downloadToTemp(String url, File target, String referer, String userAgent,

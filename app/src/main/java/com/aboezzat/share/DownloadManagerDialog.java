@@ -674,6 +674,13 @@ final class DownloadManagerDialog {
         removeRecord(item.optLong("id", -1));
         if ("adaptive-video".equals(operation)) {
             BrowserFileDownloader.startAdaptiveVideo(activity, url, sourceReferer, title);
+        } else if ("adaptive-video-chapter".equals(operation)) {
+            double chapterStart = item.optDouble("chapter_start", -1d);
+            double chapterEnd = item.optDouble("chapter_end", -1d);
+            String chapterTitle = item.optString("chapter_title", title);
+            String baseTitle = item.optString("base_title", title);
+            BrowserFileDownloader.startAdaptiveVideo(activity, url, sourceReferer, baseTitle,
+                    null, chapterStart, chapterEnd, chapterTitle);
         } else if ("mp3".equals(operation)) {
             BrowserFileDownloader.startMp3(activity, url, sourceReferer, title);
         } else if ("mux".equals(operation)) {
@@ -728,6 +735,10 @@ final class DownloadManagerDialog {
                 + "\nالحجم الكلي: " + (item.optLong("total", -1) > 0 ? formatSize(item.optLong("total")) : "غير معروف")
                 + "\nنسبة التقدم: " + item.optInt("progress", -1) + "%"
                 + "\nالمرحلة: " + item.optString("stage", "—")
+                + ("adaptive-video-chapter".equals(item.optString("operation", ""))
+                    ? "\nالفصل: " + item.optString("chapter_title", "فصل محدد")
+                        + "\nمن: " + item.optDouble("chapter_start", 0d)
+                        + " ثانية إلى: " + item.optDouble("chapter_end", 0d) + " ثانية" : "")
                 + "\nتاريخ الإضافة: " + formatDate(item.optLong("created", item.optLong("id", 0)))
                 + (item.optString("error", "").isEmpty() ? "" : "\nسبب الفشل: " + item.optString("error"));
         TextView detailText = text(details, 13, Color.WHITE, false);
