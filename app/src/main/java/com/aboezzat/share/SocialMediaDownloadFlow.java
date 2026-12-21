@@ -1836,7 +1836,8 @@ final class SocialMediaDownloadFlow {
                         .setMessage(details.toString()).setPositiveButton("إغلاق", null).show();
             });
         }
-        if (mediaMetadata != null && !mediaMetadata.chapters.isEmpty()) {
+        List<ExtractionResult.Chapter> validChapters = validChapters(mediaMetadata);
+        if (!validChapters.isEmpty()) {
             TextView chapterDownload = new TextView(activity);
             chapterDownload.setText("تنزيل فصل محدد من الفيديو");
             chapterDownload.setTextColor(Color.WHITE);
@@ -1848,24 +1849,31 @@ final class SocialMediaDownloadFlow {
             chapterParams.topMargin = dp(activity, 8);
             root.addView(chapterDownload, chapterParams);
             chapterDownload.setOnClickListener(v -> {
-                String[] chapterLabels = new String[mediaMetadata.chapters.size()];
-                for (int i = 0; i < mediaMetadata.chapters.size(); i++) {
-                    ExtractionResult.Chapter chapter = mediaMetadata.chapters.get(i);
-                    chapterLabels[i] = formatChapterTimestamp(chapter.startSeconds) + "  •  " + chapter.title;
+                String[] chapterLabels = new String[validChapters.size()];
+                for (int i = 0; i < validChapters.size(); i++) {
+                    ExtractionResult.Chapter chapter = validChapters.get(i);
+                    String chapterTitle = chapter.title.trim().isEmpty() ? "فصل بدون عنوان" : chapter.title.trim();
+                    chapterLabels[i] = formatChapterTimestamp(chapter.startSeconds) + "  •  " + chapterTitle;
                 }
                 new AlertDialog.Builder(activity).setTitle("اختر الفصل المراد تنزيله")
                         .setItems(chapterLabels, (dialog, which) -> {
-                            if (which < 0 || which >= mediaMetadata.chapters.size()) return;
+                            if (which < 0 || which >= validChapters.size()) return;
                             Option chosen = selectedVideoOption[0];
-                            if (chosen == null || !(chosen.video.toLowerCase(Locale.ROOT).contains(".m3u8")
-                                    || chosen.video.toLowerCase(Locale.ROOT).contains(".mpd"))) {
+                            if (chosen == null || !isAdaptiveManifestUrl(chosen.video)) {
                                 Toast.makeText(activity, "اختر صيغة HLS أو DASH أولاً لتنزيل فصل منفصل", Toast.LENGTH_LONG).show();
                                 return;
                             }
-                            ExtractionResult.Chapter chapter = mediaMetadata.chapters.get(which);
+                            ExtractionResult.Chapter chapter = validChapters.get(which);
+                            double chapterEnd = mediaMetadata.durationSeconds > 0
+                                    ? Math.min(chapter.endSeconds, (double) mediaMetadata.durationSeconds)
+                                    : chapter.endSeconds;
+                            if (chapterEnd - chapter.startSeconds < 0.25d) {
+                                Toast.makeText(activity, "مدة الفصل غير صالحة للتنزيل", Toast.LENGTH_LONG).show();
+                                return;
+                            }
                             BrowserFileDownloader.startAdaptiveVideo(activity, chosen.video, referer,
                                     resolveOutputTemplate(outputName.getText().toString(), chosen, mediaMetadata),
-                                    chosen.headers, chapter.startSeconds, chapter.endSeconds, chapter.title);
+                                    chosen.headers, chapter.startSeconds, chapterEnd, chapter.title);
                             if (chooserHolder[0] != null) chooserHolder[0].dismiss();
                         }).setNegativeButton("إلغاء", null).show();
             });
@@ -2345,6 +2353,31 @@ final class SocialMediaDownloadFlow {
         return "صيغة المصدر";
     }
 
+    private static boolean isAdaptiveManifestUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return false;
+        try {
+            String path = Uri.parse(rawUrl).getPath();
+            if (path == null) return false;
+            String lowerPath = path.toLowerCase(Locale.ROOT);
+            return lowerPath.endsWith(".m3u8") || lowerPath.endsWith(".mpd");
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static List<ExtractionResult.Chapter> validChapters(ExtractionResult metadata) {
+        ArrayList<ExtractionResult.Chapter> valid = new ArrayList<>();
+        if (metadata == null || metadata.chapters == null) return valid;
+        for (ExtractionResult.Chapter chapter : metadata.chapters) {
+            if (chapter == null || !Double.isFinite(chapter.startSeconds)
+                    || !Double.isFinite(chapter.endSeconds) || chapter.startSeconds < 0.0d
+                    || chapter.endSeconds - chapter.startSeconds < 0.25d) continue;
+            if (metadata.durationSeconds > 0 && chapter.startSeconds >= metadata.durationSeconds) continue;
+            valid.add(chapter);
+        }
+        return valid;
+    }
+
     private static String formatChapterTimestamp(double seconds) {
         long millis = Math.max(0L, Math.round(seconds * 1000.0));
         long hours = millis / 3600000L;
@@ -2383,8 +2416,7 @@ final class SocialMediaDownloadFlow {
                 ? option.title : outputTitle.trim();
         if (finalTitle != null && finalTitle.length() > 180)
             finalTitle = finalTitle.substring(0, 180).trim();
-        boolean adaptive = option.video.toLowerCase(Locale.ROOT).contains(".m3u8")
-                || option.video.toLowerCase(Locale.ROOT).contains(".mpd");
+        boolean adaptive = isAdaptiveManifestUrl(option.video);
         if (adaptive) {
             BrowserFileDownloader.startAdaptiveVideo(activity, option.video, referer, finalTitle, option.headers);
         } else if (option.audio != null && !option.audio.trim().isEmpty()) {
