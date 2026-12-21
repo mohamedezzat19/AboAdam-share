@@ -112,6 +112,20 @@ def _subtitle_tracks(info):
                     return tracks
     return tracks
 
+def _format_metadata(item):
+    """Expose concise, bounded technical details for the format chooser."""
+    return {
+        "format_note": _safe_text(item.get("format_note"))[:100],
+        "fps": max(0, _safe_int(item.get("fps"), 0)),
+        "dynamic_range": _safe_text(item.get("dynamic_range"))[:40],
+        "audio_channels": max(0, _safe_int(item.get("audio_channels"), 0)),
+        "language": _safe_text(item.get("language"))[:32],
+        "protocol": _safe_text(item.get("protocol"))[:40],
+        "abr": max(0, _safe_int(item.get("abr"), 0)),
+        "asr": max(0, _safe_int(item.get("asr"), 0)),
+    }
+
+
 def _chapters(info):
     chapters = info.get("chapters")
     if not isinstance(chapters, list):
@@ -258,6 +272,7 @@ def extract(url, cookie_file=''):
             "audio_only": audio_only,
             "video_only": video_only,
             "headers": headers,
+            **_format_metadata(item),
         })
         if len(formats) >= MAX_FORMATS:
             break
