@@ -263,8 +263,13 @@ public final class HomeActivity extends Activity {
         ScrollView pageScroll = new ScrollView(this);
         pageScroll.setFillViewport(true);
         pageScroll.setClipToPadding(false);
+        pageScroll.setVerticalScrollBarEnabled(false);
+        pageScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        pageScroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         pageScroll.addView(page, new ScrollView.LayoutParams(-1, -2));
         root.addView(pageScroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         bottomNav = new LinearLayout(this);
         root.addView(bottomNav, params(-1, 62, 0, 0, 0, 0));
         setContentView(root);
@@ -363,7 +368,7 @@ public final class HomeActivity extends Activity {
     private void buildDownloaderHome() {
         page.setGravity(Gravity.TOP | Gravity.LEFT);
         page.setMinimumHeight(0);
-        page.setPadding(dp(18), dp(22), dp(18), dp(18));
+        page.setPadding(dp(18), dp(14), dp(18), dp(12));
         page.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
 
         LinearLayout brandRow = new LinearLayout(this);
@@ -378,12 +383,12 @@ public final class HomeActivity extends Activity {
         brand.setTextSize(22);
         brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         brandRow.addView(brand);
-        page.addView(brandRow, params(-1, dp(38), 0, 0, 0, 10));
+        page.addView(brandRow, params(-1, dp(32), 0, 0, 0, 7));
 
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
-        inputRow.setPadding(dp(5), 0, dp(5), 0);
+        inputRow.setPadding(dp(4), 0, dp(4), 0);
         inputRow.setBackground(round(Color.rgb(24, 26, 33), 24, Color.rgb(35, 38, 47)));
 
         // Keep the original right-side navigation drawer entry point in the
@@ -393,7 +398,7 @@ public final class HomeActivity extends Activity {
         menu.setContentDescription("فتح القائمة الجانبية");
         menu.setClickable(true);
         menu.setFocusable(true);
-        inputRow.addView(menu, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        inputRow.addView(menu, new LinearLayout.LayoutParams(dp(26), dp(26)));
         menu.setOnClickListener(v -> showDownloaderDrawer());
 
         EditText url = new EditText(this);
@@ -404,10 +409,10 @@ public final class HomeActivity extends Activity {
         url.setHint("ألصق رابط الفيديو هنا");
         url.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        url.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        url.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         url.setBackgroundColor(Color.TRANSPARENT);
         url.setPadding(dp(8), 0, dp(8), 0);
-        inputRow.addView(url, new LinearLayout.LayoutParams(0, dp(28), 1f));
+        inputRow.addView(url, new LinearLayout.LayoutParams(0, dp(24), 1f));
 
         TextView clear = text("×", 22, MUTED, true);
         clear.setGravity(Gravity.CENTER);
@@ -430,20 +435,22 @@ public final class HomeActivity extends Activity {
         TextView search = text("⌕", 27, MUTED, true);
         search.setGravity(Gravity.CENTER);
         search.setContentDescription("بحث واستخراج");
-        inputRow.addView(search, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        inputRow.addView(search, new LinearLayout.LayoutParams(dp(26), dp(26)));
         search.setOnClickListener(v -> startDownloadFromInput(url));
-        page.addView(inputRow, params(-1, dp(38), 0, 0, 0, 12));
+        page.addView(inputRow, params(-1, dp(32), 0, 0, 0, 9));
 
         linkPreviewCard = new LinearLayout(this);
         linkPreviewCard.setOrientation(LinearLayout.VERTICAL);
         linkPreviewCard.setBackground(round(SURFACE, 18, Color.rgb(48, 68, 98)));
         FrameLayout previewStage = new FrameLayout(this);
-        previewStage.setBackgroundColor(Color.BLACK);
+        previewStage.setBackground(round(Color.rgb(18, 20, 26), 14, Color.TRANSPARENT));
         linkPreviewImage = new ImageView(this);
         linkPreviewImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
         linkPreviewImage.setBackgroundColor(Color.BLACK);
         linkPreviewImage.setContentDescription("صورة مصغرة ثابتة للفيديو");
         previewStage.addView(linkPreviewImage, new FrameLayout.LayoutParams(-1, -1));
+        int previewWidth = Math.max(1, getResources().getDisplayMetrics().widthPixels - dp(36));
+        int previewHeight = Math.min(dp(190), Math.max(dp(130), previewWidth * 9 / 16));
 
         linkPreviewTitle = text("", 15, Color.WHITE, true);
         linkPreviewTitle.setMaxLines(3);
@@ -479,7 +486,8 @@ public final class HomeActivity extends Activity {
         FrameLayout.LayoutParams mediaActionsOverlay = new FrameLayout.LayoutParams(-2, -2, Gravity.LEFT | Gravity.BOTTOM);
         mediaActionsOverlay.setMargins(dp(10), 0, 0, dp(10));
         previewStage.addView(mediaActions, mediaActionsOverlay);
-        page.addView(linkPreviewCard, params(-1, -2, 0, 0, 0, 12));
+        linkPreviewCard.addView(previewStage, new LinearLayout.LayoutParams(-1, previewHeight));
+        page.addView(linkPreviewCard, params(-1, -2, 0, 0, 0, 9));
         linkPreviewCard.setVisibility(View.GONE);
         previewStage.setOnClickListener(v -> revealPreviewPlayer());
         linkPreviewImage.setOnClickListener(v -> revealPreviewPlayer());
@@ -502,7 +510,10 @@ public final class HomeActivity extends Activity {
         });
         extractedPreviewCard.addView(extractedPreviewSource, params(-1, -2, 0, 0, 0, 10));
         extractedPreviewVideo = new VideoView(this);
-        extractedPreviewCard.addView(extractedPreviewVideo, params(-1, dp(205), 0, 0, 0, 0));
+        int playerHeight = Math.min(dp(168), Math.max(dp(120),
+                getResources().getDisplayMetrics().heightPixels / 4));
+        extractedPreviewVideo.setBackgroundColor(Color.BLACK);
+        extractedPreviewCard.addView(extractedPreviewVideo, params(-1, playerHeight, 0, 0, 0, 0));
         extractedPreviewControls = new MediaController(this);
         extractedPreviewControls.setAnchorView(extractedPreviewVideo);
         extractedPreviewVideo.setMediaController(extractedPreviewControls);
@@ -1581,6 +1592,8 @@ public final class HomeActivity extends Activity {
         }
         hideKeyboard(editText);
         editText.clearFocus();
+        // Keep the viewport anchored at the top; results are inserted directly
+        // beneath the search field instead of jumping the whole page.
         previewRequestedUrl = value;
         previewMediaUrl = "";
         previewMediaHeaders = java.util.Collections.emptyMap();
@@ -1644,6 +1657,7 @@ public final class HomeActivity extends Activity {
         }
         linkPreviewImage.setContentDescription((title == null || title.trim().isEmpty()
                 ? "معاينة الفيديو" : title.trim()) + "؛ اضغط لفتح المشغّل");
+        linkPreviewCard.setContentDescription("نتيجة الفيديو؛ اضغط على الصورة لعرض المشغّل أسفلها");
     }
 
     private void showDirectDownloadForUrl(String value) {
