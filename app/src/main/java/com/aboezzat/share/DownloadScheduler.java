@@ -39,6 +39,15 @@ final class DownloadScheduler {
 
     static void show(Activity activity) {
         if (activity == null || activity.isFinishing()) return;
+        if (Build.VERSION.SDK_INT >= 33
+                && activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            activity.requestPermissions(
+                    new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 7403);
+            Toast.makeText(activity,
+                    "اسمح بإشعارات AboAdam Share حتى تظهر تنبيهات مواعيد التنزيل.",
+                    Toast.LENGTH_LONG).show();
+        }
         JSONArray items = read(activity);
         String[] labels = new String[items.length() + 1];
         labels[0] = "＋  إضافة موعد تنزيل";
@@ -193,6 +202,9 @@ final class DownloadScheduler {
     static void showDueNotification(Context context, long id, String url) {
         NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager == null) return;
+        if (Build.VERSION.SDK_INT >= 33
+                && context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(new NotificationChannel(CHANNEL, "مواعيد التنزيلات",
                     NotificationManager.IMPORTANCE_DEFAULT));
