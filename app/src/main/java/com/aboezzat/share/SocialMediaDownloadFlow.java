@@ -145,7 +145,7 @@ final class SocialMediaDownloadFlow {
     }
 
     interface PreviewListener {
-        void onPreviewReady(String title, String mediaUrl, Map<String, String> headers);
+        void onPreviewReady(String title, String thumbnailUrl, String mediaUrl, Map<String, String> headers);
         void onOptionsReady(List<FormatChoice> choices, boolean audioAvailable);
     }
 
@@ -1637,6 +1637,8 @@ final class SocialMediaDownloadFlow {
                 try {
                     previewListener.onPreviewReady(
                             previewOption.title == null ? "" : previewOption.title,
+                            PENDING_METADATA.containsKey(referer)
+                                    ? PENDING_METADATA.get(referer).thumbnailUrl : "",
                             previewOption.video, previewOption.headers);
                 } catch (Exception ignored) { }
             }
