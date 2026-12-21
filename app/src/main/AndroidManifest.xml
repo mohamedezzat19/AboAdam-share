@@ -81,6 +81,11 @@
             </intent-filter>
         </activity>
 
+        <receiver
+            android:name=".DownloadScheduleReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
         <service
             android:name=".transfer.TransferForegroundService"
             android:enabled="true"
