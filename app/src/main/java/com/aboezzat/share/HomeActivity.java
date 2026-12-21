@@ -458,17 +458,17 @@ public final class HomeActivity extends Activity {
 
         linkPreviewCard = new LinearLayout(this);
         linkPreviewCard.setOrientation(LinearLayout.VERTICAL);
-        linkPreviewCard.setBackground(round(SURFACE, 18, Color.rgb(48, 68, 98)));
+        linkPreviewCard.setBackground(round(SURFACE, 22, Color.rgb(48, 68, 98)));
         FrameLayout previewStage = new FrameLayout(this);
-        previewStage.setBackground(round(Color.rgb(31, 35, 46), 14, Color.TRANSPARENT));
+        previewStage.setBackground(round(Color.rgb(31, 35, 46), 20, Color.TRANSPARENT));
         previewStage.setClipToOutline(true);
         linkPreviewImage = new ImageView(this);
         linkPreviewImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        linkPreviewImage.setBackground(round(Color.rgb(31, 35, 46), 14, Color.TRANSPARENT));
+        linkPreviewImage.setBackground(round(Color.rgb(31, 35, 46), 20, Color.TRANSPARENT));
         linkPreviewImage.setContentDescription("صورة مصغرة ثابتة للفيديو");
         previewStage.addView(linkPreviewImage, new FrameLayout.LayoutParams(-1, -1));
         linkPreviewPlaceholder = text("", 1, Color.TRANSPARENT, false);
-        linkPreviewPlaceholder.setBackground(round(Color.rgb(31, 35, 46), 14, Color.TRANSPARENT));
+        linkPreviewPlaceholder.setBackground(round(Color.rgb(31, 35, 46), 20, Color.TRANSPARENT));
         previewStage.addView(linkPreviewPlaceholder, new FrameLayout.LayoutParams(-1, -1));
         linkPreviewPlaceholder.setClickable(false);
         int previewWidth = Math.max(1, getResources().getDisplayMetrics().widthPixels - dp(36));
@@ -498,7 +498,7 @@ public final class HomeActivity extends Activity {
         videoAction.setScaleType(ImageView.ScaleType.FIT_CENTER);
         videoAction.setPadding(dp(15), dp(15), dp(15), dp(15));
         videoAction.setContentDescription("جودات الفيديو");
-        videoAction.setBackground(round(SURFACE_2, 16, Color.rgb(40, 46, 65)));
+        videoAction.setBackground(round(SURFACE_2, 18, Color.rgb(40, 46, 65)));
         mediaActions.addView(videoAction, new LinearLayout.LayoutParams(dp(62), dp(62)));
         videoAction.setOnClickListener(v -> showQualityOptions(videoChoices, audioAvailableForPreview, previewRequestedUrl));
         ImageView audioAction = new ImageView(this);
@@ -506,7 +506,7 @@ public final class HomeActivity extends Activity {
         audioAction.setScaleType(ImageView.ScaleType.FIT_CENTER);
         audioAction.setPadding(dp(15), dp(15), dp(15), dp(15));
         audioAction.setContentDescription("جودات الصوت");
-        audioAction.setBackground(round(SURFACE_2, 16, Color.rgb(40, 46, 65)));
+        audioAction.setBackground(round(SURFACE_2, 18, Color.rgb(40, 46, 65)));
         LinearLayout.LayoutParams audioLp = new LinearLayout.LayoutParams(dp(62), dp(62));
         audioLp.leftMargin = dp(8);
         mediaActions.addView(audioAction, audioLp);
