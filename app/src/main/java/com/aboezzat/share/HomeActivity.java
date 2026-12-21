@@ -187,6 +187,7 @@ public final class HomeActivity extends Activity {
         refreshReceiverState();
         handlePairIntent(getIntent());
         handleIncomingFiles(getIntent());
+        handleScheduledDownloadIntent(getIntent());
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -194,6 +195,7 @@ public final class HomeActivity extends Activity {
         setIntent(intent);
         handlePairIntent(intent);
         handleIncomingFiles(intent);
+        handleScheduledDownloadIntent(intent);
     }
 
     @Override protected void onResume() {
@@ -965,12 +967,14 @@ public final class HomeActivity extends Activity {
 
     private void showSettingsMenu() {
         new AlertDialog.Builder(this).setTitle("الإعدادات")
-                .setItems(new String[]{"البحث عن التحديثات", "المحركات", "تقارير الأعطال", "معلومات التطبيق"}, (dialog, which) -> {
+                .setItems(new String[]{"البحث عن التحديثات", "جدولة التنزيلات", "المحركات", "تقارير الأعطال", "معلومات التطبيق"}, (dialog, which) -> {
                     if (which == 0) {
                         new AppUpdater(this).checkForUpdate(true);
                     } else if (which == 1) {
-                        ExtractorSettingsDialog.show(this);
+                        DownloadScheduler.show(this);
                     } else if (which == 2) {
+                        ExtractorSettingsDialog.show(this);
+                    } else if (which == 3) {
                         showAllDiagnosticReports();
                     } else {
                         new AlertDialog.Builder(this)
@@ -2663,6 +2667,19 @@ public final class HomeActivity extends Activity {
             dialog.getWindow().setBackgroundDrawable(round(SURFACE, 20, SURFACE));
             dialog.getWindow().setLayout(-1, -1);
         }
+    }
+
+    private void handleScheduledDownloadIntent(Intent intent) {
+        if (intent == null || !DownloadScheduler.ACTION_SCHEDULED_DOWNLOAD.equals(intent.getAction())) return;
+        String url = intent.getStringExtra(DownloadScheduler.EXTRA_URL);
+        intent.setAction(null);
+        intent.removeExtra(DownloadScheduler.EXTRA_URL);
+        if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) {
+            toast("رابط الموعد غير صالح.");
+            return;
+        }
+        switchHomeMode(true);
+        SocialMediaDownloadFlow.start(this, url);
     }
 
     private void handleIncomingFiles(Intent intent) {
