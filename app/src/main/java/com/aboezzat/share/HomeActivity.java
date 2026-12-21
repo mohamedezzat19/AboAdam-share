@@ -1697,11 +1697,13 @@ public final class HomeActivity extends Activity {
             if (SocialMediaDownloadFlow.isSupportedPage(value)) {
                 loadLinkPreview(value);
                 SocialMediaDownloadFlow.start(this, value, new SocialMediaDownloadFlow.PreviewListener() {
-                    @Override public void onPreviewReady(String title, String mediaUrl,
+                    @Override public void onPreviewReady(String title, String thumbnailUrl, String mediaUrl,
                                                          java.util.Map<String, String> headers) {
                         main.post(() -> {
                             if (!isFinishing() && value.equals(previewRequestedUrl)) {
                                 showExtractedPreview(value, title, mediaUrl, headers);
+                                if (thumbnailUrl != null && !thumbnailUrl.trim().isEmpty())
+                                    loadPreviewImage(thumbnailUrl, value, linkPreviewPlaceholder);
                                 if (linkPreviewCard != null) linkPreviewCard.setVisibility(View.VISIBLE);
                             }
                         });
