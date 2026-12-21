@@ -58,13 +58,19 @@ final class SocialMediaDownloadFlow {
     private static final class Option {
         final String label, video, audio, title;
         final Map<String, String> headers;
+        final String sourceDetails;
         String sourceEngine;
         Option(String label, String video, String audio, String title) {
-            this(label, video, audio, title, null);
+            this(label, video, audio, title, null, "");
         }
         Option(String label, String video, String audio, String title, Map<String, String> headers) {
+            this(label, video, audio, title, headers, "");
+        }
+        Option(String label, String video, String audio, String title,
+               Map<String, String> headers, String sourceDetails) {
             this.label = label; this.video = video; this.audio = audio; this.title = title;
             this.headers = headers == null ? null : new LinkedHashMap<>(headers);
+            this.sourceDetails = sourceDetails == null ? "" : sourceDetails;
         }
     }
 
@@ -839,8 +845,17 @@ final class SocialMediaDownloadFlow {
                                 }
                             }
                         } else if (!media.isEmpty()) {
+                            StringBuilder technical = new StringBuilder();
+                            if (!format.formatNote.isEmpty()) technical.append(format.formatNote);
+                            if (format.fps > 0) technical.append(" • ").append(format.fps).append(" FPS");
+                            if (!format.dynamicRange.isEmpty()) technical.append(" • ").append(format.dynamicRange);
+                            if (format.audioChannels > 0) technical.append(" • ").append(format.audioChannels).append(" قنوات صوت");
+                            if (!format.language.isEmpty()) technical.append(" • ").append(format.language);
+                            if (format.audioBitrate > 0) technical.append(" • ").append(format.audioBitrate).append(" kbps");
+                            if (format.audioSampleRate > 0) technical.append(" • ").append(format.audioSampleRate).append(" Hz");
                             options.add(new Option(format.label, media,
-                                    audio.isEmpty() ? null : audio, result.title, format.headers));
+                                    audio.isEmpty() ? null : audio, result.title, format.headers,
+                                    technical.toString()));
                         }
                     }
                     MAIN.post(() -> {
@@ -1753,7 +1768,8 @@ final class SocialMediaDownloadFlow {
                         "\nالصوت: " + (option.audio != null && !option.audio.trim().isEmpty()
                                 ? "مسار منفصل سيتم دمجه مع الفيديو" : "ضمن المسار أو غير موضح من المصدر") +
                         "\nالعنوان: " + (option.title == null || option.title.trim().isEmpty()
-                                ? "غير متاح" : option.title);
+                                ? "غير متاح" : option.title)
+                        + (option.sourceDetails.isEmpty() ? "" : "\nتفاصيل المصدر: " + option.sourceDetails);
                 selectedDetails.setText(formatDetails);
                 if (selectedVideoView[0] != null) {
                     GradientDrawable oldBg = new GradientDrawable();
