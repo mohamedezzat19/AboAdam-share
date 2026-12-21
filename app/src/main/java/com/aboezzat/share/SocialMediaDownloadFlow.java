@@ -2188,7 +2188,7 @@ final class SocialMediaDownloadFlow {
         audioOutputName.setTextColor(Color.rgb(245, 246, 252));
         audioOutputName.setHintTextColor(Color.rgb(174, 178, 194));
         audioOutputName.setTextSize(13);
-        audioOutputName.setHint("اسم ملف الصوت قبل التنزيل");
+        audioOutputName.setHint("اسم الصوت أو قالب: {title}_{uploader}_{date}_{id}");
         audioOutputName.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
         audioOutputName.setBackground(pillBackground(Color.rgb(43, 43, 57), dp(activity, 12)));
         LinearLayout.LayoutParams audioNameParams = new LinearLayout.LayoutParams(-1, -2);
@@ -2259,7 +2259,8 @@ final class SocialMediaDownloadFlow {
             if (headers == null) headers = isYoutubeUrl(referer)
                     ? youtubeMediaHeaders(referer) : java.util.Collections.emptyMap();
             String requestedName = audioOutputName.getText() == null ? "" : audioOutputName.getText().toString().trim();
-            String finalName = requestedName.isEmpty() ? selected.title : requestedName;
+            String finalName = resolveOutputTemplate(requestedName,
+                    new Option("", "", null, selected.title), PENDING_METADATA.get(referer));
             dialog.dismiss();
             BrowserFileDownloader.startMp3(activity, audioUrl, referer, finalName, headers);
         });
