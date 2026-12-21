@@ -90,7 +90,7 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
             "asr": "48000",
         })
         self.assertEqual(details["format_note"], ("1080p HDR  " + ("x" * 200))[:100])
-        self.assertEqual(details["fps"], 59)
+        self.assertEqual(details["fps"], 59.94)
         self.assertEqual(details["dynamic_range"], "HDR10+")
         self.assertEqual(details["audio_channels"], 2)
         self.assertEqual(details["abr"], 128)
