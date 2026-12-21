@@ -459,9 +459,13 @@ public final class HomeActivity extends Activity {
         extractedPreviewControls.setAnchorView(extractedPreviewVideo);
         extractedPreviewVideo.setMediaController(extractedPreviewControls);
         extractedPreviewVideo.setOnPreparedListener(player -> {
+            // Preparing the inline player must never start playback. The thumbnail
+            // remains visible and the user starts video only with the play control.
             player.setLooping(false);
-            extractedPreviewVideo.start();
-            if (extractedPreviewControls != null) extractedPreviewControls.show(2500);
+            if (extractedPreviewControls != null) extractedPreviewControls.show(0);
+        });
+        extractedPreviewVideo.setOnClickListener(v -> {
+            if (extractedPreviewControls != null) extractedPreviewControls.show(0);
         });
         extractedPreviewVideo.setOnCompletionListener(player -> {
             try { extractedPreviewVideo.pause(); } catch (Exception ignored) { }
@@ -510,11 +514,22 @@ public final class HomeActivity extends Activity {
     private boolean audioAvailableForPreview;
 
     private void revealPreviewPlayer() {
-        if (previewMediaUrl == null || previewMediaUrl.trim().isEmpty()) return;
+        if (previewMediaUrl == null || previewMediaUrl.trim().isEmpty()) {
+            toast("انتظر حتى يكتمل استخراج معاينة الفيديو.");
+            return;
+        }
         extractedPreviewTitle.setText(linkPreviewTitle == null || linkPreviewTitle.getText().length() == 0
                 ? "معاينة الفيديو" : linkPreviewTitle.getText());
         extractedPreviewCard.setVisibility(View.VISIBLE);
-        startPreviewPlayback();
+        // Keep the poster/thumbnail fixed above the player. Preparing the player
+        // is separate from starting playback; MediaController owns the Play action.
+        if (extractedPreviewVideo.getTag() == null
+                || !previewMediaUrl.equals(extractedPreviewVideo.getTag())) {
+            extractedPreviewVideo.setTag(previewMediaUrl);
+            preparePreviewPlayer();
+        } else if (extractedPreviewControls != null) {
+            extractedPreviewControls.show(0);
+        }
     }
 
     private void showAudioChoices(String sourceUrl) {
@@ -528,28 +543,26 @@ public final class HomeActivity extends Activity {
                 }).setNegativeButton("إغلاق", null).show();
     }
 
-    private void startPreviewPlayback() {
+    private void preparePreviewPlayer() {
         if (previewMediaUrl == null || previewMediaUrl.trim().isEmpty()
                 || extractedPreviewVideo == null) return;
         try {
-            previewPlayButton.setVisibility(View.GONE);
             extractedPreviewVideo.setVisibility(View.VISIBLE);
             extractedPreviewVideo.setOnPreparedListener(player -> {
                 player.setLooping(false);
-                extractedPreviewVideo.start();
-                if (extractedPreviewControls != null) extractedPreviewControls.show(2500);
+                // Do not call start() here: playback is always user initiated.
+                if (extractedPreviewControls != null) extractedPreviewControls.show(0);
             });
             extractedPreviewVideo.setOnErrorListener((player, what, extra) -> {
                 extractedPreviewVideo.setVisibility(View.GONE);
-                previewPlayButton.setVisibility(View.VISIBLE);
+                extractedPreviewVideo.setTag(null);
                 toast("تعذّر تشغيل معاينة الفيديو بهذا المسار.");
                 return true;
             });
             extractedPreviewVideo.setVideoURI(Uri.parse(previewMediaUrl), previewMediaHeaders);
         } catch (Exception error) {
             extractedPreviewVideo.setVisibility(View.GONE);
-            linkPreviewImage.setVisibility(View.VISIBLE);
-            previewPlayButton.setVisibility(View.VISIBLE);
+            extractedPreviewVideo.setTag(null);
             toast("تعذّر تجهيز معاينة الفيديو.");
         }
     }
@@ -1526,6 +1539,7 @@ public final class HomeActivity extends Activity {
         previewMediaHeaders = headers == null
                 ? java.util.Collections.emptyMap() : new java.util.LinkedHashMap<>(headers);
         extractedPreviewVideo.setVisibility(View.GONE);
+        extractedPreviewVideo.setTag(null);
         extractedPreviewCard.setVisibility(View.GONE);
         linkPreviewImage.setVisibility(View.VISIBLE);
         if (title != null && !title.trim().isEmpty()) linkPreviewTitle.setText(title.trim());
