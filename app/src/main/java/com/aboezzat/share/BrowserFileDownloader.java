@@ -554,7 +554,8 @@ final class BrowserFileDownloader {
                             + session.getReturnCode() + "): " + details);
                 }
                 // FFmpeg can exit successfully after receiving only a playlist fragment.
-                // Never publish an invalid or trackless MP4 as a completed download.                verifySourceTrack(output, "video/", "ملف HLS/DASH الناتج");
+                // Never publish an invalid or trackless MP4 as a completed download.
+                verifySourceTrack(output, "video/", "ملف HLS/DASH الناتج");
                 long bytes = output.length();
                 updateProgressStage(app, id, bytes, "حفظ الفيديو في مجلد التنزيلات");
                 destination = createDestination(app, fileName, "video/mp4");
