@@ -11,6 +11,7 @@ import android.view.WindowManager;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.VideoView;
@@ -1651,6 +1652,18 @@ final class SocialMediaDownloadFlow {
         LinearLayout currentGridRow = null;
         final Option[] selectedVideoOption = {null};
         final View[] selectedVideoView = {null};
+        EditText outputName = new EditText(activity);
+        outputName.setSingleLine(true);
+        outputName.setTextColor(ink);
+        outputName.setHintTextColor(muted);
+        outputName.setTextSize(13);
+        outputName.setHint("اسم الملف قبل التنزيل");
+        outputName.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
+        outputName.setBackground(pillBackground(Color.rgb(35, 39, 54), dp(activity, 12)));
+        LinearLayout.LayoutParams outputNameParams = new LinearLayout.LayoutParams(-1, -2);
+        outputNameParams.topMargin = dp(activity, 9);
+        root.addView(outputName, outputNameParams);
+
         TextView selectedDetails = new TextView(activity);
         selectedDetails.setText("اختر جودة لعرض تفاصيل الصيغة المتاحة من المصدر.");
         selectedDetails.setTextColor(muted);
@@ -1722,6 +1735,9 @@ final class SocialMediaDownloadFlow {
             currentGridCount++;
             item.setOnClickListener(v -> {
                 selectedVideoOption[0] = option;
+                String defaultName = option.title == null ? "" : option.title.trim();
+                if (outputName.getText().toString().trim().isEmpty()
+                        || selectedVideoView[0] == null) outputName.setText(defaultName);
                 String extension = mediaExtension(option.video);
                 String formatDetails = "الجودة: " +
                         (option.label == null || option.label.trim().isEmpty() ? "غير محددة من المصدر" : option.label) +
@@ -1762,7 +1778,9 @@ final class SocialMediaDownloadFlow {
             Option option = selectedVideoOption[0];
             if (option == null) return;
             if (chooserHolder[0] != null) chooserHolder[0].dismiss();
-            downloadVideo(activity, referer, option);
+            String requestedName = outputName.getText() == null ? "" : outputName.getText().toString().trim();
+            downloadVideo(activity, referer, option,
+                    requestedName.isEmpty() ? option.title : requestedName);
         });
         TextView audio = new TextView(activity);
         audio.setText("♫     تنزيل صوت فقط  •  MP3");
@@ -2091,6 +2109,18 @@ final class SocialMediaDownloadFlow {
                         activity.getResources().getDisplayMetrics().heightPixels / 3)));
         choicesParams.topMargin = dp(activity, 4);
         root.addView(choicesScroll, choicesParams);
+        EditText audioOutputName = new EditText(activity);
+        audioOutputName.setSingleLine(true);
+        audioOutputName.setTextColor(Color.rgb(245, 246, 252));
+        audioOutputName.setHintTextColor(Color.rgb(174, 178, 194));
+        audioOutputName.setTextSize(13);
+        audioOutputName.setHint("اسم ملف الصوت قبل التنزيل");
+        audioOutputName.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
+        audioOutputName.setBackground(pillBackground(Color.rgb(43, 43, 57), dp(activity, 12)));
+        LinearLayout.LayoutParams audioNameParams = new LinearLayout.LayoutParams(-1, -2);
+        audioNameParams.topMargin = dp(activity, 8);
+        root.addView(audioOutputName, audioNameParams);
+
         TextView download = new TextView(activity);
         download.setText("تنزيل الصوت المحدد");
         download.setTextColor(Color.WHITE);
@@ -2154,8 +2184,10 @@ final class SocialMediaDownloadFlow {
             Map<String, String> headers = capturedHeaders == null ? null : capturedHeaders.get(audioUrl);
             if (headers == null) headers = isYoutubeUrl(referer)
                     ? youtubeMediaHeaders(referer) : java.util.Collections.emptyMap();
+            String requestedName = audioOutputName.getText() == null ? "" : audioOutputName.getText().toString().trim();
+            String finalName = requestedName.isEmpty() ? selected.title : requestedName;
             dialog.dismiss();
-            BrowserFileDownloader.startMp3(activity, audioUrl, referer, selected.title, headers);
+            BrowserFileDownloader.startMp3(activity, audioUrl, referer, finalName, headers);
         });
         dialog.show();
         if (dialog.getWindow() != null) {
@@ -2186,17 +2218,25 @@ final class SocialMediaDownloadFlow {
     }
 
     private static void downloadVideo(Activity activity, String referer, Option option) {
+        downloadVideo(activity, referer, option, option == null ? null : option.title);
+    }
+
+    private static void downloadVideo(Activity activity, String referer, Option option, String outputTitle) {
         if (option == null || option.video == null) return;
+        String finalTitle = outputTitle == null || outputTitle.trim().isEmpty()
+                ? option.title : outputTitle.trim();
+        if (finalTitle != null && finalTitle.length() > 180)
+            finalTitle = finalTitle.substring(0, 180).trim();
         boolean adaptive = option.video.toLowerCase(Locale.ROOT).contains(".m3u8")
                 || option.video.toLowerCase(Locale.ROOT).contains(".mpd");
         if (adaptive) {
-            BrowserFileDownloader.startAdaptiveVideo(activity, option.video, referer, option.title, option.headers);
+            BrowserFileDownloader.startAdaptiveVideo(activity, option.video, referer, finalTitle, option.headers);
         } else if (option.audio != null && !option.audio.trim().isEmpty()) {
-            BrowserFileDownloader.startMux(activity, option.video, option.audio, referer, option.title,
+            BrowserFileDownloader.startMux(activity, option.video, option.audio, referer, finalTitle,
                     null, option.headers);
         } else {
             BrowserFileDownloader.start(activity, option.video, "video", "video/mp4",
-                    referer, option.title, null, option.headers);
+                    referer, finalTitle, null, option.headers);
         }
     }
 }
