@@ -1,6 +1,7 @@
 import json
 import math
 import os
+import re
 from urllib.parse import urlsplit
 
 import yt_dlp
@@ -32,7 +33,7 @@ def _valid_http_url(value):
     if not isinstance(value, str):
         return False
     candidate = value.strip()
-    if not candidate or len(candidate) > 8192:
+    if not candidate or len(candidate) > 8192 or "\\" in candidate:
         return False
     try:
         if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in candidate):
@@ -63,7 +64,8 @@ def _clean_headers(raw_headers):
     clean = {}
     if not isinstance(raw_headers, dict):
         return clean
-    blocked = ("cookie", "authorization", "proxy-authorization")
+    blocked = {"cookie", "authorization", "proxy-authorization", "host", "content-length", "transfer-encoding", "connection", "proxy-connection", "keep-alive", "upgrade", "te", "trailer"}
+    seen = set()
     for name, value in raw_headers.items():
         raw_key = str(name) if name is not None else ""
         raw_value = str(value) if value is not None else ""
@@ -75,12 +77,14 @@ def _clean_headers(raw_headers):
             continue
         key = _safe_text(raw_key)
         val = _safe_text(raw_value)
-        if not key or len(key) > 128 or len(val) > 4096 or key.lower() in blocked:
+        lowered = key.lower()
+        if not key or len(key) > 128 or len(val) > 4096 or lowered in blocked:
             continue
-        if not __import__("re").fullmatch(r"[A-Za-z0-9!#$%&'*+.^_|~-]+", key):
+        if not re.fullmatch(r"[A-Za-z0-9!#$%&'*+.^_|~-]+", key):
             continue
-        if any(ord(ch) < 32 or ord(ch) == 127 for ch in val):
+        if lowered in seen or any(ord(ch) < 32 or ord(ch) == 127 for ch in val):
             continue
+        seen.add(lowered)
         clean[key] = val
     return clean
 
@@ -89,7 +93,7 @@ def _format_size(item):
     exact = _safe_int(item.get("filesize"), -1)
     approximate = _safe_int(item.get("filesize_approx"), -1)
     size = exact if exact > 0 else approximate
-    if size <= 0:
+    if size <= 0 or size > 10 * 1024 * 1024 * 1024 * 1024:
         return -1, ""
     label = "%.1f MB" % (float(size) / (1024.0 * 1024.0))
     if exact <= 0:
@@ -148,13 +152,13 @@ def _format_metadata(item):
         "format_note": _safe_text(item.get("format_note"))[:100],
         "video_codec": _safe_text(item.get("vcodec"))[:80],
         "audio_codec": _safe_text(item.get("acodec"))[:80],
-        "fps": max(0.0, _safe_seconds(item.get("fps"), 0.0)),
+        "fps": min(1000.0, max(0.0, _safe_seconds(item.get("fps"), 0.0))),
         "dynamic_range": _safe_text(item.get("dynamic_range"))[:40],
-        "audio_channels": max(0, _safe_int(item.get("audio_channels"), 0)),
+        "audio_channels": min(64, max(0, _safe_int(item.get("audio_channels"), 0))),
         "language": _safe_text(item.get("language"))[:32],
-        "protocol": _safe_text(item.get("protocol"))[:40],
-        "abr": max(0, _safe_int(item.get("abr"), 0)),
-        "asr": max(0, _safe_int(item.get("asr"), 0)),
+        "protocol": re.sub(r"[^A-Za-z0-9_.+-]", "", _safe_text(item.get("protocol")))[:40],
+        "abr": min(1000000, max(0, _safe_int(item.get("abr"), 0))),
+        "asr": min(768000, max(0, _safe_int(item.get("asr"), 0))),
     }
 
 

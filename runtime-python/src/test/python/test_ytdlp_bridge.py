@@ -229,5 +229,65 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
         self.assertEqual(len(details["audio_codec"]), 80)
 
 
+    def test_rejects_backslash_in_url(self):
+        self.assertFalse(bridge._valid_http_url("https://example.com\\@evil.example/video"))
+
+    def test_accepts_uppercase_http_scheme(self):
+        self.assertTrue(bridge._valid_http_url("HTTPS://example.com/video"))
+
+    def test_headers_reject_hop_by_hop_and_routing_headers(self):
+        result = bridge._clean_headers({"Host": "evil.example", "Content-Length": "12",
+            "Transfer-Encoding": "chunked", "Connection": "keep-alive",
+            "Keep-Alive": "timeout=5", "Upgrade": "websocket", "TE": "trailers",
+            "Trailer": "X-Foo", "User-Agent": "AboAdam"})
+        self.assertEqual(result, {"User-Agent": "AboAdam"})
+
+    def test_headers_deduplicate_case_insensitive_names(self):
+        result = bridge._clean_headers({"User-Agent": "first", "user-agent": "second"})
+        self.assertEqual(result, {"User-Agent": "first"})
+
+    def test_headers_keep_safe_media_request_headers(self):
+        result = bridge._clean_headers({"User-Agent": "AboAdam",
+            "Referer": "https://example.com/", "Accept": "*/*", "Accept-Language": "en-US"})
+        self.assertEqual(len(result), 4)
+
+    def test_format_metadata_caps_implausible_fps(self):
+        self.assertEqual(bridge._format_metadata({"fps": 999999})["fps"], 1000.0)
+
+    def test_format_metadata_caps_audio_channels(self):
+        self.assertEqual(bridge._format_metadata({"audio_channels": 999})["audio_channels"], 64)
+
+    def test_format_metadata_caps_audio_bitrate(self):
+        self.assertEqual(bridge._format_metadata({"abr": 99999999})["abr"], 1000000)
+
+    def test_format_metadata_caps_sample_rate(self):
+        self.assertEqual(bridge._format_metadata({"asr": 9999999})["asr"], 768000)
+
+    def test_format_metadata_sanitizes_protocol_label(self):
+        self.assertEqual(bridge._format_metadata({"protocol": "https\\n<script>"})["protocol"], "httpsscript")
+
+    def test_format_size_rejects_implausible_size(self):
+        self.assertEqual(bridge._format_size({"filesize": 20 * 1024 ** 4})[0], -1)
+
+    def test_chapter_empty_title_uses_fallback(self):
+        chapter = bridge._chapters({"chapters": [{"start_time": 0, "end_time": 1, "title": "  "}]})[0]
+        self.assertEqual(chapter["title"], "فصل بدون عنوان")
+
+    def test_subtitle_language_is_bounded(self):
+        language = "x" * 100
+        tracks = bridge._subtitle_tracks({"subtitles": {language: [
+            {"url": "https://cdn.example/sub.vtt", "ext": "vtt"}]}})
+        self.assertEqual(len(tracks[0]["language"]), 32)
+
+    def test_chapter_zero_length_is_ignored(self):
+        self.assertEqual(bridge._chapters({"chapters": [
+            {"start_time": 5, "end_time": 5, "title": "Empty"}]}), [])
+
+    def test_format_metadata_caps_negative_values_at_zero(self):
+        details = bridge._format_metadata({"fps": -30, "abr": -1, "asr": -1})
+        self.assertEqual(details["fps"], 0.0)
+        self.assertEqual(details["abr"], 0)
+        self.assertEqual(details["asr"], 0)
+
 if __name__ == "__main__":
     unittest.main()
