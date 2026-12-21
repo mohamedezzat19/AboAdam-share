@@ -373,10 +373,10 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
         self.assertEqual(raw.strip(), "https://cdn.example/video.mp4")
 
     def test_date_format_validation_rejects_non_digits(self):
-        self.assertIsNone(__import__("re").fullmatch(r"\d{8}", "2026-12-21"))
+        self.assertEqual(bridge._safe_upload_date("2026-12-21"), "")
 
     def test_date_format_validation_accepts_eight_digits(self):
-        self.assertIsNotNone(__import__("re").fullmatch(r"\d{8}", "20261221"))
+        self.assertEqual(bridge._safe_upload_date("20261221"), "20261221")
 
     def test_metadata_text_caps_are_documented(self):
         self.assertLessEqual(len(bridge._safe_text("x" * 1000)[:200]), 200)
