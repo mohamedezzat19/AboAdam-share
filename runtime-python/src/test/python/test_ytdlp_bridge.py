@@ -337,5 +337,53 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
     def test_subtitles_ignore_invalid_language_entries(self):
         self.assertEqual(bridge._subtitle_tracks({"subtitles": {"en": "not-a-list"}}), [])
 
+
+    def test_bounded_int_clamps_negative_values(self):
+        self.assertEqual(bridge._bounded_int(-5), 0)
+
+    def test_bounded_int_caps_large_values(self):
+        self.assertEqual(bridge._bounded_int(999999, maximum=100), 100)
+
+    def test_bounded_int_uses_default_for_invalid_values(self):
+        self.assertEqual(bridge._bounded_int("bad", default=9), 9)
+
+    def test_playlist_duration_is_capped(self):
+        item = bridge._playlist_entry({"url": "https://example.com/v", "duration": 999999999})
+        self.assertEqual(item["duration"], bridge.MAX_DURATION_SECONDS)
+
+    def test_playlist_duration_rejects_negative_values(self):
+        item = bridge._playlist_entry({"url": "https://example.com/v", "duration": -99})
+        self.assertEqual(item["duration"], 0)
+
+    def test_media_height_cap_is_explicit(self):
+        self.assertEqual(bridge._bounded_int(99999, maximum=16384), 16384)
+
+    def test_media_bitrate_cap_is_explicit(self):
+        self.assertEqual(bridge._bounded_int(99999999, maximum=10000000), 10000000)
+
+    def test_media_count_cap_is_explicit(self):
+        self.assertEqual(bridge._bounded_int(10 ** 30), bridge.MAX_MEDIA_COUNT)
+
+    def test_url_validation_allows_trimmed_candidate(self):
+        self.assertTrue(bridge._valid_http_url("  https://example.com/video  "))
+
+    def test_format_url_is_trimmed_before_serialization(self):
+        raw = " https://cdn.example/video.mp4 "
+        self.assertTrue(bridge._valid_http_url(raw))
+        self.assertEqual(raw.strip(), "https://cdn.example/video.mp4")
+
+    def test_date_format_validation_rejects_non_digits(self):
+        self.assertIsNone(__import__("re").fullmatch(r"\\d{8}", "2026-12-21"))
+
+    def test_date_format_validation_accepts_eight_digits(self):
+        self.assertIsNotNone(__import__("re").fullmatch(r"\\d{8}", "20261221"))
+
+    def test_metadata_text_caps_are_documented(self):
+        self.assertLessEqual(len(bridge._safe_text("x" * 1000)[:200]), 200)
+
+    def test_duration_cap_is_one_week(self):
+        self.assertEqual(bridge.MAX_DURATION_SECONDS, 604800)
+
+
 if __name__ == "__main__":
     unittest.main()

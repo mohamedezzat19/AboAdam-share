@@ -9,6 +9,9 @@ import yt_dlp
 MAX_FORMATS = 80
 MAX_PLAYLIST_ENTRIES = 50
 DEFAULT_TIMEOUT_SECONDS = 20
+MAX_DURATION_SECONDS = 7 * 24 * 60 * 60
+MAX_MEDIA_COUNT = 10 ** 15
+
 
 
 def _safe_int(value, default=0):
@@ -17,6 +20,12 @@ def _safe_int(value, default=0):
         return int(float(value))
     except (TypeError, ValueError, OverflowError):
         return default
+
+
+def _bounded_int(value, default=0, maximum=MAX_MEDIA_COUNT):
+    """Clamp untrusted numeric metadata to a practical non-negative range."""
+    parsed = _safe_int(value, default)
+    return min(maximum, max(0, parsed))
 
 
 def _safe_seconds(value, default=0.0):
@@ -116,7 +125,7 @@ def _playlist_entry(entry):
         "title": _safe_text(entry.get("title") or entry.get("id"), "عنصر بدون عنوان"),
         "url": entry_url.strip(),
         "thumbnail": thumbnail if _valid_http_url(thumbnail) else "",
-        "duration": max(0, _safe_int(entry.get("duration"), 0)),
+        "duration": _bounded_int(entry.get("duration"), 0, MAX_DURATION_SECONDS),
     }
 
 
@@ -257,6 +266,7 @@ def extract(url, cookie_file=''):
         media_url = item.get("url")
         if not _valid_http_url(media_url):
             continue
+        media_url = media_url.strip()
         vcodec = item.get("vcodec")
         acodec = item.get("acodec")
         video_only = vcodec not in (None, "none") and acodec in (None, "none")
@@ -273,8 +283,8 @@ def extract(url, cookie_file=''):
             continue
         seen.add(key)
 
-        height = max(0, _safe_int(item.get("height"), 0))
-        bitrate = max(0, _safe_int(item.get("tbr") or item.get("abr"), 0))
+        height = _bounded_int(item.get("height"), 0, 16384)
+        bitrate = _bounded_int(item.get("tbr") or item.get("abr"), 0, 10000000)
         ext = _safe_text(item.get("ext")).lower()
         vcodec_name = _safe_text(vcodec)
         acodec_name = _safe_text(acodec)
@@ -310,7 +320,7 @@ def extract(url, cookie_file=''):
             label = _safe_text(item.get("format_note") or format_id, "جودة المصدر") + suffix
 
         formats.append({
-            "format_id": format_id,
+            "format_id": format_id[:128],
             "label": label,
             "url": media_url,
             "audio_url": audio_url,
@@ -333,15 +343,15 @@ def extract(url, cookie_file=''):
         raise ValueError("الموقع لم يُرجع روابط تنزيل مباشرة قابلة للاستخدام.")
 
     result = {
-        "title": _safe_text(info.get("title"), "وسائط بدون عنوان"),
-        "thumbnail": info.get("thumbnail") if _valid_http_url(info.get("thumbnail")) else "",
-        "duration": max(0, _safe_int(info.get("duration"), 0)),
+        "title": _safe_text(info.get("title"), "وسائط بدون عنوان")[:300],
+        "thumbnail": info.get("thumbnail").strip() if isinstance(info.get("thumbnail"), str) and _valid_http_url(info.get("thumbnail")) else "",
+        "duration": _bounded_int(info.get("duration"), 0, MAX_DURATION_SECONDS),
         "formats": formats,
         "subtitles": _subtitle_tracks(info),
         "chapters": _chapters(info),
-        "uploader": _safe_text(info.get("uploader") or info.get("channel")),
-        "upload_date": _safe_text(info.get("upload_date")),
-        "view_count": max(0, _safe_int(info.get("view_count"), 0)),
+        "uploader": _safe_text(info.get("uploader") or info.get("channel"))[:200],
+        "upload_date": (lambda date: date if re.fullmatch(r"\\d{8}", date) else "")(_safe_text(info.get("upload_date"))[:8]),
+        "view_count": _bounded_int(info.get("view_count"), 0),
         "description": _safe_text(info.get("description"))[:4000],
         "media_id": _safe_text(info.get("id"))[:128],
     }
