@@ -65,8 +65,14 @@ def _clean_headers(raw_headers):
         return clean
     blocked = ("cookie", "authorization", "proxy-authorization")
     for name, value in raw_headers.items():
-        key = _safe_text(name)
-        val = _safe_text(value)
+        raw_key = str(name) if name is not None else ""
+        raw_value = str(value) if value is not None else ""
+        # Reject controls before text cleanup so a newline/NUL is not silently
+        # converted into an apparently safe header value.
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw_key + raw_value):
+            continue
+        key = _safe_text(raw_key)
+        val = _safe_text(raw_value)
         if not key or len(key) > 128 or len(val) > 4096 or key.lower() in blocked:
             continue
         if not __import__("re").fullmatch(r"[A-Za-z0-9!#$%&'*+.^_|~-]+", key):
