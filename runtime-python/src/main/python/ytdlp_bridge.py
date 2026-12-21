@@ -107,6 +107,11 @@ def _clean_headers(raw_headers):
     return clean
 
 
+def _is_drm(item):
+    """Treat any truthy extractor DRM marker as protected media."""
+    return isinstance(item, dict) and bool(item.get("has_drm"))
+
+
 def _format_size(item):
     exact = _safe_int(item.get("filesize"), -1)
     approximate = _safe_int(item.get("filesize_approx"), -1)
@@ -127,10 +132,11 @@ def _playlist_entry(entry):
     if not _valid_http_url(entry_url):
         return None
     thumbnail = entry.get("thumbnail") or ""
+    clean_thumbnail = thumbnail.strip() if _valid_http_url(thumbnail) else ""
     return {
-        "title": _safe_text(entry.get("title") or entry.get("id"), "عنصر بدون عنوان"),
+        "title": _safe_text(entry.get("title") or entry.get("id"), "عنصر بدون عنوان")[:300],
         "url": entry_url.strip(),
-        "thumbnail": thumbnail.strip() if _valid_http_url(thumbnail) else "",
+        "thumbnail": clean_thumbnail[:8192],
         "duration": _bounded_int(entry.get("duration"), 0, MAX_DURATION_SECONDS),
     }
 
@@ -149,16 +155,17 @@ def _subtitle_tracks(info):
             for item in entries:
                 if not isinstance(item, dict) or not _valid_http_url(item.get("url")):
                     continue
-                ext = _safe_text(item.get("ext")).lower()
+                clean_language = _safe_text(language, "und")[:32] or "und"
+                ext = _safe_text(item.get("ext")).lower()[:10]
                 if ext not in ("vtt", "srt", "ass", "ssa", "ttml", "srv3", "json3"):
                     continue
                 url = item["url"].strip()
-                key = (language, ext, url)
+                key = (clean_language, ext, url)
                 if key in seen:
                     continue
                 seen.add(key)
-                tracks.append({"language": _safe_text(language, "und")[:32],
-                               "name": _safe_text(item.get("name") or language, language)[:100],
+                tracks.append({"language": clean_language,
+                               "name": _safe_text(item.get("name") or clean_language, clean_language)[:100],
                                "ext": ext, "url": url, "automatic": automatic})
                 if len(tracks) >= 40:
                     return tracks
@@ -188,11 +195,16 @@ def _chapters(info):
     for chapter in chapters[:80]:
         if not isinstance(chapter, dict):
             continue
-        start = max(0.0, _safe_seconds(chapter.get("start_time"), 0.0))
-        end = max(start, _safe_seconds(chapter.get("end_time"), start))
+        start = min(float(MAX_DURATION_SECONDS), max(0.0, _safe_seconds(chapter.get("start_time"), 0.0)))
+        end = min(float(MAX_DURATION_SECONDS), max(start, _safe_seconds(chapter.get("end_time"), start)))
         title = _safe_text(chapter.get("title"), "فصل بدون عنوان")[:160]
-        if end > start:
-            result.append({"start": start, "end": end, "title": title})
+        if end - start < 0.25:
+            continue
+        if any(abs(existing["start"] - start) < 0.001
+               and abs(existing["end"] - end) < 0.001 for existing in result):
+            continue
+        result.append({"start": start, "end": end, "title": title})
+    result.sort(key=lambda chapter: (chapter["start"], chapter["end"]))
     return result
 
 
@@ -234,7 +246,7 @@ def extract(url, cookie_file=''):
             if normalized:
                 playlist_entries.append(normalized)
         if playlist_entries:
-            playlist_count = max(0, _safe_int(info.get("playlist_count"), 0))
+            playlist_count = _bounded_int(info.get("playlist_count"), 0)
             return json.dumps({
                 "is_playlist": True,
                 "title": _safe_text(info.get("title"), "قائمة تشغيل"),
@@ -251,7 +263,7 @@ def extract(url, cookie_file=''):
     # Prefer the highest-bitrate valid audio-only stream for video-only formats.
     best_audio = None
     for item in raw_formats:
-        if not isinstance(item, dict) or not _valid_http_url(item.get("url")):
+        if not isinstance(item, dict) or _is_drm(item) or not _valid_http_url(item.get("url")):
             continue
         if item.get("vcodec") == "none" and item.get("acodec") not in (None, "none"):
             if best_audio is None:
@@ -267,7 +279,7 @@ def extract(url, cookie_file=''):
     for item in raw_formats:
         if not isinstance(item, dict):
             continue
-        if item.get("has_drm") is True:
+        if _is_drm(item):
             continue
         media_url = item.get("url")
         if not _valid_http_url(media_url):
@@ -283,7 +295,7 @@ def extract(url, cookie_file=''):
             for name, value in _clean_headers(best_audio.get("http_headers")).items():
                 headers.setdefault(name, value)
 
-        format_id = _safe_text(item.get("format_id"))
+        format_id = _safe_text(item.get("format_id"))[:128]
         key = (format_id, media_url, audio_url)
         if key in seen:
             continue
@@ -291,9 +303,10 @@ def extract(url, cookie_file=''):
 
         height = _bounded_int(item.get("height"), 0, 16384)
         bitrate = _bounded_int(item.get("tbr") or item.get("abr"), 0, 10000000)
-        ext = _safe_text(item.get("ext")).lower()
-        vcodec_name = _safe_text(vcodec)
-        acodec_name = _safe_text(acodec)
+        raw_ext = _safe_text(item.get("ext")).lower()
+        ext = raw_ext if re.fullmatch(r"[a-z0-9]{1,10}", raw_ext) else ""
+        vcodec_name = _safe_text(vcodec)[:80]
+        acodec_name = _safe_text(acodec)[:80]
         codec = acodec_name if audio_only else vcodec_name
         if codec and codec != "none":
             codec = codec.split(".")[0].split("-")[0].upper()
@@ -326,8 +339,8 @@ def extract(url, cookie_file=''):
             label = _safe_text(item.get("format_note") or format_id, "جودة المصدر") + suffix
 
         formats.append({
-            "format_id": format_id[:128],
-            "label": label,
+            "format_id": format_id,
+            "label": label[:320],
             "url": media_url,
             "audio_url": audio_url,
             "ext": ext,

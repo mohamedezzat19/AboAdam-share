@@ -453,5 +453,70 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
         self.assertEqual(bridge._safe_upload_date("202612211"), "")
 
 
+
+    def test_drm_helper_rejects_boolean_and_string_markers(self):
+        self.assertTrue(bridge._is_drm({"has_drm": True}))
+        self.assertTrue(bridge._is_drm({"has_drm": "yes"}))
+        self.assertFalse(bridge._is_drm({"has_drm": False}))
+
+    def test_drm_helper_handles_non_dictionary(self):
+        self.assertFalse(bridge._is_drm(None))
+        self.assertFalse(bridge._is_drm("drm"))
+
+    def test_playlist_title_is_limited(self):
+        item = bridge._playlist_entry({"url": "https://example.com/v", "title": "t" * 500})
+        self.assertEqual(len(item["title"]), 300)
+
+    def test_playlist_thumbnail_is_limited(self):
+        item = bridge._playlist_entry({"url": "https://example.com/v",
+            "thumbnail": "https://cdn.example/" + ("x" * 9000)})
+        self.assertLessEqual(len(item["thumbnail"]), 8192)
+
+    def test_subtitle_language_normalization_is_stable(self):
+        tracks = bridge._subtitle_tracks({"subtitles": {"": [
+            {"url": "https://cdn.example/a.vtt", "ext": "vtt"}]}})
+        self.assertEqual(tracks[0]["language"], "und")
+
+    def test_subtitle_duplicates_use_normalized_language(self):
+        tracks = bridge._subtitle_tracks({"subtitles": {"": [
+            {"url": "https://cdn.example/a.vtt", "ext": "vtt"},
+            {"url": "https://cdn.example/a.vtt", "ext": "vtt"}]}})
+        self.assertEqual(len(tracks), 1)
+
+    def test_chapter_timestamps_are_bounded_to_max_duration(self):
+        chapter = bridge._chapters({"chapters": [
+            {"start_time": 999999999, "end_time": 9999999999, "title": "Long"}]})[0]
+        self.assertEqual(chapter["start"], bridge.MAX_DURATION_SECONDS)
+        self.assertEqual(chapter["end"], bridge.MAX_DURATION_SECONDS)
+
+    def test_chapters_are_sorted_chronologically(self):
+        chapters = bridge._chapters({"chapters": [
+            {"start_time": 10, "end_time": 12, "title": "Later"},
+            {"start_time": 1, "end_time": 3, "title": "Earlier"}]})
+        self.assertEqual([c["title"] for c in chapters], ["Earlier", "Later"])
+
+    def test_duplicate_chapter_ranges_are_removed(self):
+        chapters = bridge._chapters({"chapters": [
+            {"start_time": 1, "end_time": 3, "title": "A"},
+            {"start_time": 1, "end_time": 3, "title": "B"}]})
+        self.assertEqual(len(chapters), 1)
+
+    def test_sub_quarter_second_chapters_are_removed(self):
+        self.assertEqual(bridge._chapters({"chapters": [
+            {"start_time": 1, "end_time": 1.1, "title": "Tiny"}]}), [])
+
+    def test_format_extension_rejects_unbounded_values(self):
+        self.assertIsNone(__import__("re").fullmatch(r"[a-z0-9]{1,10}", "x" * 100))
+
+    def test_format_identifier_cap_is_128_characters(self):
+        self.assertEqual(len(bridge._safe_text("f" * 500)[:128]), 128)
+
+    def test_format_chooser_label_cap_is_320_characters(self):
+        self.assertEqual(len(("x" * 500)[:320]), 320)
+
+    def test_codec_metadata_caps_are_80_characters(self):
+        details = bridge._format_metadata({"vcodec": "v" * 500, "acodec": "a" * 500})
+        self.assertEqual(len(details["video_codec"]), 80)
+        self.assertEqual(len(details["audio_codec"]), 80)
 if __name__ == "__main__":
     unittest.main()

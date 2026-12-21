@@ -72,7 +72,11 @@ final class DownloadManagerDialog {
     private String category;
     private String query = "";
     private final Map<Long, long[]> samples = new HashMap<>();
-    private final Map<String, Bitmap> thumbnails = new HashMap<>();
+    private final Map<String, Bitmap> thumbnails = new java.util.LinkedHashMap<String, Bitmap>(32, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Bitmap> eldest) {
+            return size() > 24;
+        }
+    };
     private final java.util.Set<String> loadingThumbnails = new java.util.HashSet<>();
     private final Runnable refreshTask = new Runnable() {
         @Override public void run() {
@@ -693,6 +697,10 @@ final class DownloadManagerDialog {
     }
 
     private void remove(JSONObject item, boolean deletePhysicalFile) {
+        String status = item.optString("status", "");
+        if ("queued".equals(status) || "downloading".equals(status)) {
+            BrowserFileDownloader.cancel(activity, item.optLong("id", -1L));
+        }
         if (deletePhysicalFile) BrowserFileDownloader.deleteFile(activity, item);
         else BrowserFileDownloader.discardPartial(activity, item);
         removeRecord(item.optLong("id", -1));
@@ -752,6 +760,7 @@ final class DownloadManagerDialog {
     }
 
     private void loadThumbnail(String url, ImageView target) {
+        if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return;
         Bitmap cached = thumbnails.get(url);
         if (cached != null) {
             target.setImageBitmap(cached);
