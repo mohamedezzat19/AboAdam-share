@@ -1,6 +1,7 @@
 package com.aboezzat.share;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -14,6 +15,7 @@ import android.widget.FrameLayout;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.SeekBar;
 import android.widget.VideoView;
 import android.widget.MediaController;
 import android.widget.TextView;
@@ -1599,6 +1601,8 @@ final class SocialMediaDownloadFlow {
             LinearLayout.LayoutParams videoFrameParams = new LinearLayout.LayoutParams(-1, dp(activity, 148));
             videoFrameParams.topMargin = dp(activity, 7);
             previewCard.addView(videoFrame, videoFrameParams);
+            videoFrame.setFocusable(true);
+            videoFrame.setContentDescription("فتح مشغل الفيديو الكامل");
             VideoView videoPreview = new VideoView(activity);
             videoFrame.addView(videoPreview, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
             // Android MediaController creates a separate floating window which can
@@ -1661,10 +1665,12 @@ final class SocialMediaDownloadFlow {
                     ? "وسائط المصدر" : previewOption.title);
             previewName.setTextColor(ink);
             previewName.setTextSize(12);
+            previewName.setOnClickListener(v -> showFullscreenPreviewPlayer(activity, previewOption, referer, mediaMetadataFor(referer)));
             previewName.setMaxLines(2);
             LinearLayout.LayoutParams previewNameParams = new LinearLayout.LayoutParams(-1, -2);
             previewNameParams.topMargin = dp(activity, 7);
             previewCard.addView(previewName, previewNameParams);
+            videoFrame.setOnClickListener(v -> showFullscreenPreviewPlayer(activity, previewOption, referer, mediaMetadataFor(referer)));
             if (previewOption.audio != null && !previewOption.audio.trim().isEmpty()) {
                 TextView silentHint = new TextView(activity);
                 silentHint.setText("قد تعمل المعاينة بدون صوت لأن الصوت يُنزّل كمسار منفصل.");
@@ -1958,11 +1964,224 @@ final class SocialMediaDownloadFlow {
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawableResource(android.R.color.transparent);
-            window.setLayout(Math.min(dp(activity, 360),
-                    activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 28)),
-                    Math.min((int) (activity.getResources().getDisplayMetrics().heightPixels * 0.72f),
-                            dp(activity, 620)));
+            // The reference chooser is a full-height customization screen, not a small modal.
+            // Keep system status/navigation bars visible while allowing the content to use the full app area.
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT);
         }
+    }
+
+
+    private static ExtractionResult mediaMetadataFor(String referer) {
+        return referer == null ? null : PENDING_METADATA.get(referer);
+    }
+
+    /**
+     * Full-screen playback surface modeled on the supplied YTDLnis player reference.
+     * Uses the selected source stream and its request headers; all controls operate on
+     * the actual VideoView rather than being decorative.
+     */
+    private static void showFullscreenPreviewPlayer(Activity activity, Option option,
+            String referer, ExtractionResult metadata) {
+        if (activity == null || activity.isFinishing() || option == null
+                || option.video == null || option.video.trim().isEmpty()) return;
+
+        final Dialog playerDialog = new Dialog(activity);
+        LinearLayout page = new LinearLayout(activity);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(Color.rgb(29, 29, 39));
+        page.setPadding(dp(activity, 10), dp(activity, 12), dp(activity, 10), dp(activity, 10));
+
+        TextView title = new TextView(activity);
+        title.setText(option.title == null || option.title.trim().isEmpty()
+                ? "معاينة الفيديو" : option.title);
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(16);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setMaxLines(2);
+        title.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        page.addView(title, new LinearLayout.LayoutParams(-1, dp(activity, 52)));
+
+        FrameLayout videoStage = new FrameLayout(activity);
+        videoStage.setBackgroundColor(Color.BLACK);
+        LinearLayout.LayoutParams stageParams = new LinearLayout.LayoutParams(-1, 0, 1f);
+        stageParams.topMargin = dp(activity, 8);
+        page.addView(videoStage, stageParams);
+        VideoView video = new VideoView(activity);
+        videoStage.addView(video, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+
+        LinearLayout controls = new LinearLayout(activity);
+        controls.setOrientation(LinearLayout.VERTICAL);
+        controls.setPadding(dp(activity, 8), dp(activity, 8), dp(activity, 8), dp(activity, 8));
+        controls.setBackgroundColor(Color.rgb(18, 18, 23));
+        FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(-1, -2,
+                Gravity.BOTTOM);
+        videoStage.addView(controls, controlsParams);
+
+        SeekBar seek = new SeekBar(activity);
+        seek.setMax(1000);
+        controls.addView(seek, new LinearLayout.LayoutParams(-1, dp(activity, 28)));
+
+        LinearLayout buttons = new LinearLayout(activity);
+        buttons.setGravity(Gravity.CENTER);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        controls.addView(buttons, new LinearLayout.LayoutParams(-1, dp(activity, 58)));
+
+        TextView previous = playerControl(activity, "Ⅰ◀", "السابق");
+        TextView back15 = playerControl(activity, "↶ 15", "رجوع 15 ثانية");
+        TextView playPause = playerControl(activity, "Ⅱ", "إيقاف مؤقت");
+        TextView forward15 = playerControl(activity, "15 ↷", "تقديم 15 ثانية");
+        TextView next = playerControl(activity, "▶Ⅰ", "التالي");
+        TextView settings = playerControl(activity, "⚙", "إعدادات المشغل");
+        TextView[] actions = {previous, back15, playPause, forward15, next, settings};
+        for (TextView action : actions) {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1f);
+            p.leftMargin = dp(activity, 2);
+            p.rightMargin = dp(activity, 2);
+            buttons.addView(action, p);
+        }
+
+        LinearLayout timeline = new LinearLayout(activity);
+        timeline.setGravity(Gravity.CENTER_VERTICAL);
+        timeline.setOrientation(LinearLayout.HORIZONTAL);
+        TextView elapsed = new TextView(activity);
+        elapsed.setTextColor(Color.WHITE);
+        elapsed.setTextSize(12);
+        elapsed.setText("00:00");
+        TextView duration = new TextView(activity);
+        duration.setTextColor(Color.rgb(180, 182, 194));
+        duration.setTextSize(12);
+        duration.setText("00:00");
+        timeline.addView(elapsed, new LinearLayout.LayoutParams(0, -2, 1f));
+        timeline.addView(duration);
+        controls.addView(timeline);
+
+        LinearLayout footer = new LinearLayout(activity);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+        footer.setPadding(dp(activity, 4), dp(activity, 10), dp(activity, 4), dp(activity, 2));
+        TextView videoAction = playerControl(activity, "▣  فيديو", "تنزيل الفيديو");
+        TextView audioAction = playerControl(activity, "♫  صوت", "تنزيل الصوت");
+        footer.addView(videoAction, new LinearLayout.LayoutParams(0, dp(activity, 48), 1f));
+        footer.addView(audioAction, new LinearLayout.LayoutParams(0, dp(activity, 48), 1f));
+        page.addView(footer);
+
+        playerDialog.setContentView(page);
+        playerDialog.setCancelable(true);
+        playerDialog.show();
+        Window window = playerDialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawableResource(android.R.color.transparent);
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT);
+            window.setStatusBarColor(Color.rgb(12, 12, 16));
+            window.setNavigationBarColor(Color.rgb(12, 12, 16));
+        }
+
+        final Runnable[] updater = new Runnable[1];
+        updater[0] = new Runnable() {
+            @Override public void run() {
+                if (!playerDialog.isShowing()) return;
+                try {
+                    int total = video.getDuration();
+                    int current = video.getCurrentPosition();
+                    if (total > 0) {
+                        seek.setProgress((int) ((current * 1000L) / total));
+                        duration.setText(formatPlayerTime(total));
+                        elapsed.setText(formatPlayerTime(current));
+                    }
+                } catch (Exception ignored) { }
+                MAIN.postDelayed(this, 450L);
+            }
+        };
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (fromUser) elapsed.setText(formatPlayerTime(
+                        (int) (video.getDuration() * (progress / 1000f))));
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                int total = video.getDuration();
+                if (total > 0) video.seekTo((int) (total * (bar.getProgress() / 1000f)));
+            }
+        });
+        playPause.setOnClickListener(v -> {
+            if (video.isPlaying()) {
+                video.pause();
+                playPause.setText("▶");
+                playPause.setContentDescription("تشغيل");
+            } else {
+                video.start();
+                playPause.setText("Ⅱ");
+                playPause.setContentDescription("إيقاف مؤقت");
+            }
+        });
+        back15.setOnClickListener(v -> video.seekTo(Math.max(0, video.getCurrentPosition() - 15000)));
+        forward15.setOnClickListener(v -> video.seekTo(Math.min(video.getDuration(),
+                video.getCurrentPosition() + 15000)));
+        previous.setOnClickListener(v -> video.seekTo(0));
+        next.setOnClickListener(v -> video.seekTo(0));
+        settings.setOnClickListener(v -> new AlertDialog.Builder(activity)
+                .setTitle("إعدادات المشغل")
+                .setItems(new String[]{"إعادة تشغيل الفيديو", "إيقاف المعاينة", "معلومات الصيغة"}, (d, which) -> {
+                    if (which == 0) { video.seekTo(0); video.start(); playPause.setText("Ⅱ"); }
+                    else if (which == 1) { video.pause(); playPause.setText("▶"); }
+                    else new AlertDialog.Builder(activity).setTitle("معلومات الصيغة")
+                            .setMessage((option.label == null ? "صيغة المصدر" : option.label)
+                                    + "\n" + mediaExtension(option.video).toUpperCase(Locale.ROOT))
+                            .setPositiveButton("إغلاق", null).show();
+                }).show());
+        videoAction.setOnClickListener(v -> {
+            playerDialog.dismiss();
+            downloadVideo(activity, referer, option,
+                    resolveOutputTemplate(option.title, option, metadata));
+        });
+        audioAction.setOnClickListener(v -> {
+            playerDialog.dismiss();
+            startAudioExtraction(activity, referer, PENDING_OPTIONS.get(referer));
+        });
+        video.setOnPreparedListener(mp -> {
+            mp.setLooping(false);
+            video.start();
+            playPause.setText("Ⅱ");
+            MAIN.removeCallbacks(updater[0]);
+            MAIN.post(updater[0]);
+        });
+        video.setOnCompletionListener(mp -> playPause.setText("↻"));
+        video.setOnErrorListener((mp, what, extra) -> {
+            Toast.makeText(activity, "تعذّر تشغيل المعاينة بهذا المسار.", Toast.LENGTH_LONG).show();
+            return true;
+        });
+        try {
+            if (option.headers != null && !option.headers.isEmpty())
+                video.setVideoURI(Uri.parse(option.video), option.headers);
+            else video.setVideoURI(Uri.parse(option.video));
+        } catch (Exception error) {
+            Toast.makeText(activity, "رابط المعاينة غير صالح.", Toast.LENGTH_LONG).show();
+            playerDialog.dismiss();
+        }
+        playerDialog.setOnDismissListener(d -> {
+            MAIN.removeCallbacks(updater[0]);
+            try { video.stopPlayback(); } catch (Exception ignored) { }
+        });
+    }
+
+    private static TextView playerControl(Activity activity, String label, String description) {
+        TextView control = new TextView(activity);
+        control.setText(label);
+        control.setTextColor(Color.WHITE);
+        control.setTextSize(14);
+        control.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        control.setGravity(Gravity.CENTER);
+        control.setBackground(pillBackground(Color.rgb(43, 43, 57), dp(activity, 13)));
+        control.setContentDescription(description);
+        control.setFocusable(true);
+        return control;
+    }
+
+    private static String formatPlayerTime(int milliseconds) {
+        if (milliseconds < 0) milliseconds = 0;
+        int seconds = milliseconds / 1000;
+        return String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60);
     }
 
     private static String mediaExtension(String rawUrl) {
