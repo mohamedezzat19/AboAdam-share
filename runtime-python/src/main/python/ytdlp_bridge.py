@@ -83,6 +83,35 @@ def _playlist_entry(entry):
     }
 
 
+def _subtitle_tracks(info):
+    """Return bounded downloadable subtitle tracks from extractor metadata."""
+    tracks = []
+    seen = set()
+    for source_key, automatic in (("subtitles", False), ("automatic_captions", True)):
+        languages = info.get(source_key)
+        if not isinstance(languages, dict):
+            continue
+        for language, entries in languages.items():
+            if not isinstance(entries, list):
+                continue
+            for item in entries:
+                if not isinstance(item, dict) or not _valid_http_url(item.get("url")):
+                    continue
+                ext = _safe_text(item.get("ext")).lower()
+                if ext not in ("vtt", "srt", "ass", "ssa", "ttml", "srv3", "json3"):
+                    continue
+                url = item["url"].strip()
+                key = (language, ext, url)
+                if key in seen:
+                    continue
+                seen.add(key)
+                tracks.append({"language": _safe_text(language, "und")[:32],
+                               "name": _safe_text(item.get("name") or language, language)[:100],
+                               "ext": ext, "url": url, "automatic": automatic})
+                if len(tracks) >= 40:
+                    return tracks
+    return tracks
+
 def extract(url, cookie_file=''):
     if not isinstance(url, str) or not _valid_http_url(url):
         raise ValueError("الرابط غير صالح. استخدم رابطًا يبدأ بـ http أو https.")
@@ -225,5 +254,6 @@ def extract(url, cookie_file=''):
         "thumbnail": info.get("thumbnail") if _valid_http_url(info.get("thumbnail")) else "",
         "duration": max(0, _safe_int(info.get("duration"), 0)),
         "formats": formats,
+        "subtitles": _subtitle_tracks(info),
     }
     return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
