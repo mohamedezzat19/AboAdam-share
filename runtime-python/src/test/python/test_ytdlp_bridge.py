@@ -264,7 +264,7 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
         self.assertEqual(bridge._format_metadata({"asr": 9999999})["asr"], 768000)
 
     def test_format_metadata_sanitizes_protocol_label(self):
-        self.assertEqual(bridge._format_metadata({"protocol": "https\\n<script>"})["protocol"], "httpsscript")
+        self.assertEqual(bridge._format_metadata({"protocol": "https\n<script>"})["protocol"], "httpsscript")
 
     def test_format_size_rejects_implausible_size(self):
         self.assertEqual(bridge._format_size({"filesize": 20 * 1024 ** 4})[0], -1)
@@ -288,6 +288,54 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
         self.assertEqual(details["fps"], 0.0)
         self.assertEqual(details["abr"], 0)
         self.assertEqual(details["asr"], 0)
+
+
+    def test_safe_int_handles_nan_and_infinity(self):
+        self.assertEqual(bridge._safe_int("nan", 7), 7)
+        self.assertEqual(bridge._safe_int("inf", 7), 7)
+
+    def test_safe_seconds_handles_invalid_strings(self):
+        self.assertEqual(bridge._safe_seconds("not-a-time", 3.5), 3.5)
+
+    def test_safe_seconds_preserves_zero(self):
+        self.assertEqual(bridge._safe_seconds(0), 0.0)
+
+    def test_url_rejects_empty_host(self):
+        self.assertFalse(bridge._valid_http_url("https:///path"))
+
+    def test_url_rejects_port_zero(self):
+        self.assertFalse(bridge._valid_http_url("https://example.com:0/video"))
+
+    def test_url_rejects_empty_port(self):
+        self.assertFalse(bridge._valid_http_url("https://example.com:/video"))
+
+    def test_url_rejects_ipv6_without_brackets(self):
+        self.assertFalse(bridge._valid_http_url("https://2001:db8::1/video"))
+
+    def test_clean_headers_rejects_non_dictionary(self):
+        self.assertEqual(bridge._clean_headers([("User-Agent", "AboAdam")]), {})
+
+    def test_clean_headers_rejects_empty_names(self):
+        self.assertEqual(bridge._clean_headers({"": "value"}), {})
+
+    def test_clean_headers_rejects_value_with_null_byte(self):
+        self.assertEqual(bridge._clean_headers({"X-Test": "safe\\x00bad"}), {})
+
+    def test_clean_headers_keeps_first_case_insensitive_duplicate(self):
+        self.assertEqual(bridge._clean_headers({"Accept": "first", "ACCEPT": "second"}),
+                         {"Accept": "first"})
+
+    def test_format_size_uses_approximate_when_exact_missing(self):
+        size, label = bridge._format_size({"filesize_approx": 1048576})
+        self.assertEqual(size, 1048576)
+        self.assertTrue(label.startswith("~"))
+
+    def test_playlist_duration_is_non_negative(self):
+        item = bridge._playlist_entry({"url": "https://example.com/v", "duration": -10})
+        self.assertEqual(item["duration"], 0)
+
+    def test_subtitles_ignore_invalid_language_entries(self):
+        self.assertEqual(bridge._subtitle_tracks({"subtitles": {"en": "not-a-list"}}), [])
 
 if __name__ == "__main__":
     unittest.main()
