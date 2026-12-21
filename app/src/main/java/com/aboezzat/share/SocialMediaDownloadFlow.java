@@ -1836,6 +1836,40 @@ final class SocialMediaDownloadFlow {
                         .setMessage(details.toString()).setPositiveButton("إغلاق", null).show();
             });
         }
+        if (mediaMetadata != null && !mediaMetadata.chapters.isEmpty()) {
+            TextView chapterDownload = new TextView(activity);
+            chapterDownload.setText("تنزيل فصل محدد من الفيديو");
+            chapterDownload.setTextColor(Color.WHITE);
+            chapterDownload.setTextSize(13);
+            chapterDownload.setGravity(Gravity.CENTER);
+            chapterDownload.setPadding(dp(activity, 12), dp(activity, 12), dp(activity, 12), dp(activity, 12));
+            chapterDownload.setBackground(pillBackground(Color.rgb(72, 83, 116), dp(activity, 12)));
+            LinearLayout.LayoutParams chapterParams = new LinearLayout.LayoutParams(-1, -2);
+            chapterParams.topMargin = dp(activity, 8);
+            root.addView(chapterDownload, chapterParams);
+            chapterDownload.setOnClickListener(v -> {
+                String[] chapterLabels = new String[mediaMetadata.chapters.size()];
+                for (int i = 0; i < mediaMetadata.chapters.size(); i++) {
+                    ExtractionResult.Chapter chapter = mediaMetadata.chapters.get(i);
+                    chapterLabels[i] = formatChapterTimestamp(chapter.startSeconds) + "  •  " + chapter.title;
+                }
+                new AlertDialog.Builder(activity).setTitle("اختر الفصل المراد تنزيله")
+                        .setItems(chapterLabels, (dialog, which) -> {
+                            if (which < 0 || which >= mediaMetadata.chapters.size()) return;
+                            Option chosen = selectedVideoOption[0];
+                            if (chosen == null || !(chosen.video.toLowerCase(Locale.ROOT).contains(".m3u8")
+                                    || chosen.video.toLowerCase(Locale.ROOT).contains(".mpd"))) {
+                                Toast.makeText(activity, "اختر صيغة HLS أو DASH أولاً لتنزيل فصل منفصل", Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            ExtractionResult.Chapter chapter = mediaMetadata.chapters.get(which);
+                            BrowserFileDownloader.startAdaptiveVideo(activity, chosen.video, referer,
+                                    resolveOutputTemplate(outputName.getText().toString(), chosen, mediaMetadata),
+                                    chosen.headers, chapter.startSeconds, chapter.endSeconds, chapter.title);
+                            if (chooserHolder[0] != null) chooserHolder[0].dismiss();
+                        }).setNegativeButton("إلغاء", null).show();
+            });
+        }
         List<ExtractionResult.Subtitle> subtitleTracks = PENDING_SUBTITLES.get(referer);
         if (subtitleTracks != null && !subtitleTracks.isEmpty()) {
             TextView subtitles = new TextView(activity);

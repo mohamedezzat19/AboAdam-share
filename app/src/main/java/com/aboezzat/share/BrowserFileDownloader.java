@@ -467,6 +467,20 @@ final class BrowserFileDownloader {
 
     static void startAdaptiveVideo(Activity activity, String sourceUrl, String referer, String title,
                                    Map<String, String> capturedHeaders) {
+        startAdaptiveVideo(activity, sourceUrl, referer, title, capturedHeaders, 0d, -1d, title);
+    }
+
+    /** Downloads a selected chapter from an adaptive stream without re-encoding its media. */
+    static void startAdaptiveVideo(Activity activity, String sourceUrl, String referer, String title,
+                                   Map<String, String> capturedHeaders, double chapterStart,
+                                   double chapterEnd, String chapterTitle) {
+        boolean trimChapter = Double.isFinite(chapterStart) && Double.isFinite(chapterEnd)
+                && chapterStart >= 0d && chapterEnd > chapterStart;
+        if (chapterStart < 0d || (chapterEnd >= 0d && chapterEnd <= chapterStart)
+                || !Double.isFinite(chapterStart) || !Double.isFinite(chapterEnd)) {
+            reportImmediateFailure(activity, sourceUrl, "نطاق الفصل المحدد غير صالح");
+            return;
+        }
         if (activity == null || !isHttpUrl(sourceUrl)) {
             reportImmediateFailure(activity, sourceUrl, "رابط الفيديو المتكيف غير صالح");            return;
         }
@@ -474,7 +488,9 @@ final class BrowserFileDownloader {
         cleanTemporaryWork(app);
         final String source = sourceUrl.trim();
         final String pageReferer = referer == null ? "" : referer;
-        final String safeTitle = title == null || title.trim().isEmpty() ? "فيديو" : title.trim();
+        final String baseTitle = title == null || title.trim().isEmpty() ? "فيديو" : title.trim();
+        final String safeTitle = trimChapter && chapterTitle != null && !chapterTitle.trim().isEmpty()
+                ? baseTitle + " - " + chapterTitle.trim() : baseTitle;
         final long id = nextDownloadId();
         final String fileName = safeFileBase(safeTitle) + "_" + id + ".mp4";
         JSONObject record = new JSONObject();
@@ -484,7 +500,9 @@ final class BrowserFileDownloader {
             record.put("source_url", pageReferer.isEmpty() ? source : pageReferer); record.put("referer", pageReferer);
             record.put("status", "queued"); record.put("bytes", 0L); record.put("total", -1L);
             record.put("progress", -1); record.put("created", System.currentTimeMillis());
-            record.put("operation", "adaptive-video"); saveItem(activity, record);
+            record.put("operation", trimChapter ? "adaptive-video-chapter" : "adaptive-video");
+            if (trimChapter) { record.put("chapter_start", chapterStart); record.put("chapter_end", chapterEnd); }
+            saveItem(activity, record);
         } catch (Exception ignored) { }
         openDownloadManager(activity, pageReferer);
         BackgroundWorkService.start(activity, "download:" + id, "جارٍ تنزيل الفيديو ودمج الصوت والصورة");
@@ -519,8 +537,10 @@ final class BrowserFileDownloader {
                 if (language != null && !language.isEmpty()) headers.append("Accept-Language: ").append(language).append("\r\n");
                 String headerArg = headers.length() == 0 ? "" : " -headers " + ffmpegQuote(headers.toString());
                 updateProgressStage(app, id, 0L, "قراءة جودة الفيديو ودمج المسارات");
+                String trimArgs = trimChapter ? " -ss " + String.format(Locale.US, "%.3f", chapterStart)
+                        + " -t " + String.format(Locale.US, "%.3f", chapterEnd - chapterStart) : "";
                 String command = "-y -user_agent " + ffmpegQuote(ua) + headerArg
-                        + " -i " + ffmpegQuote(source)
+                        + " -i " + ffmpegQuote(source) + trimArgs
                         + " -map 0:v:0? -map 0:a:0? -c copy -metadata title=" + ffmpegQuote(safeTitle)
                         + " -movflags +faststart " + ffmpegQuote(output.getAbsolutePath());
                 com.arthenica.ffmpegkit.FFmpegSession session = FFmpegKit.execute(command);
