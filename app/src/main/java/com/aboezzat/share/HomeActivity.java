@@ -383,34 +383,38 @@ public final class HomeActivity extends Activity {
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
-        inputRow.setPadding(dp(8), dp(2), dp(8), dp(2));
-        inputRow.setBackground(round(Color.rgb(24, 26, 33), 32, Color.rgb(35, 38, 47)));
+        inputRow.setPadding(dp(6), 0, dp(6), 0);
+        inputRow.setBackground(round(Color.rgb(24, 26, 33), 28, Color.rgb(35, 38, 47)));
 
-        TextView menu = text("⋮", 25, MUTED, true);
+        // Keep the original right-side navigation drawer entry point in the
+        // compact search bar; changing the search design must not remove the drawer.
+        TextView menu = text("⋮", 23, MUTED, true);
         menu.setGravity(Gravity.CENTER);
-        menu.setContentDescription("القائمة");
-        inputRow.addView(menu, new LinearLayout.LayoutParams(dp(32), dp(38)));
+        menu.setContentDescription("فتح القائمة الجانبية");
+        menu.setClickable(true);
+        menu.setFocusable(true);
+        inputRow.addView(menu, new LinearLayout.LayoutParams(dp(30), dp(30)));
         menu.setOnClickListener(v -> showDownloaderDrawer());
 
         EditText url = new EditText(this);
         url.setSingleLine(true);
         url.setTextColor(TEXT);
         url.setHintTextColor(Color.rgb(126, 129, 139));
-        url.setTextSize(17);
+        url.setTextSize(16);
         url.setHint("ألصق رابط الفيديو هنا");
         url.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        url.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        url.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         url.setBackgroundColor(Color.TRANSPARENT);
         url.setPadding(dp(8), 0, dp(8), 0);
-        inputRow.addView(url, new LinearLayout.LayoutParams(0, dp(36), 1f));
+        inputRow.addView(url, new LinearLayout.LayoutParams(0, dp(30), 1f));
 
-        TextView search = text("⌕", 32, MUTED, true);
+        TextView search = text("⌕", 29, MUTED, true);
         search.setGravity(Gravity.CENTER);
         search.setContentDescription("بحث واستخراج");
-        inputRow.addView(search, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        inputRow.addView(search, new LinearLayout.LayoutParams(dp(32), dp(32)));
         search.setOnClickListener(v -> startDownloadFromInput(url));
-        page.addView(inputRow, params(-1, dp(46), 0, 0, 0, 18));
+        page.addView(inputRow, params(-1, dp(40), 0, 0, 0, 14));
 
         linkPreviewCard = new LinearLayout(this);
         linkPreviewCard.setOrientation(LinearLayout.VERTICAL);
@@ -520,17 +524,19 @@ public final class HomeActivity extends Activity {
         });
         url.setOnEditorActionListener((v, actionId, event) -> {
             boolean enter = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
-                    && (event.getAction() == KeyEvent.ACTION_DOWN
-                    || event.getAction() == KeyEvent.ACTION_UP);
-            if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_GO
-                    || actionId == EditorInfo.IME_ACTION_DONE || enter) {
+                    && event.getAction() == KeyEvent.ACTION_DOWN;
+            boolean imeAction = actionId == EditorInfo.IME_ACTION_SEARCH
+                    || actionId == EditorInfo.IME_ACTION_GO
+                    || actionId == EditorInfo.IME_ACTION_DONE
+                    || actionId == EditorInfo.IME_ACTION_UNSPECIFIED;
+            if (imeAction || enter) {
                 startDownloadFromInput(url);
                 return true;
             }
             return false;
         });
         url.setOnKeyListener((v, keyCode, event) -> {
-            if (keyCode == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_UP) {
+            if (keyCode == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN) {
                 startDownloadFromInput(url);
                 return true;
             }
@@ -1534,41 +1540,58 @@ public final class HomeActivity extends Activity {
     }
 
     private void startDownloadFromInput(EditText editText) {
-        String value = SocialMediaDownloadFlow.findUrl(editText.getText());
+        if (editText == null) return;
+        String raw = editText.getText() == null ? "" : editText.getText().toString().trim();
+        String value = SocialMediaDownloadFlow.findUrl(raw);
         if (value == null) {
-            toast("اكتب رابطًا صحيحًا أولًا");
+            toast("اكتب رابطًا صحيحًا يبدأ بـ https:// أو http://");
+            editText.requestFocus();
             return;
         }
         hideKeyboard(editText);
         editText.clearFocus();
-        if (SocialMediaDownloadFlow.isSupportedPage(value)) {
-            previewRequestedUrl = value;
-            if (linkPreviewCard != null) linkPreviewCard.setVisibility(View.VISIBLE);
-            if (extractedPreviewCard != null) extractedPreviewCard.setVisibility(View.GONE);
-            loadLinkPreview(value);
-            videoChoices = java.util.Collections.emptyList();
-            audioAvailableForPreview = false;
-            qualityOptionsPanel.setVisibility(View.GONE);
-            SocialMediaDownloadFlow.start(this, value, new SocialMediaDownloadFlow.PreviewListener() {
-                @Override public void onPreviewReady(String title, String mediaUrl,
-                                                     java.util.Map<String, String> headers) {
-                    main.post(() -> showExtractedPreview(value, title, mediaUrl, headers));
-                }
-                @Override public void onOptionsReady(
-                        java.util.List<SocialMediaDownloadFlow.FormatChoice> choices,
-                        boolean audioAvailable) {
-                    main.post(() -> {
-                        if (value.equals(previewRequestedUrl)) {
-                            videoChoices = choices == null ? java.util.Collections.emptyList()
-                                    : new java.util.ArrayList<>(choices);
-                            audioAvailableForPreview = audioAvailable;
-                        }
-                    });
-                }
-            });
-        } else {
-            previewRequestedUrl = value;
-            BrowserFileDownloader.start(this, value, "video", "video/mp4", value);
+        previewRequestedUrl = value;
+        previewMediaUrl = "";
+        previewMediaHeaders = java.util.Collections.emptyMap();
+        videoChoices = java.util.Collections.emptyList();
+        audioAvailableForPreview = false;
+        if (qualityOptionsPanel != null) qualityOptionsPanel.setVisibility(View.GONE);
+        if (extractedPreviewCard != null) extractedPreviewCard.setVisibility(View.GONE);
+        if (linkPreviewCard != null) linkPreviewCard.setVisibility(View.VISIBLE);
+
+        try {
+            if (SocialMediaDownloadFlow.isSupportedPage(value)) {
+                loadLinkPreview(value);
+                SocialMediaDownloadFlow.start(this, value, new SocialMediaDownloadFlow.PreviewListener() {
+                    @Override public void onPreviewReady(String title, String mediaUrl,
+                                                         java.util.Map<String, String> headers) {
+                        main.post(() -> {
+                            if (!isFinishing() && value.equals(previewRequestedUrl)) {
+                                showExtractedPreview(value, title, mediaUrl, headers);
+                                if (linkPreviewCard != null) linkPreviewCard.setVisibility(View.VISIBLE);
+                            }
+                        });
+                    }
+                    @Override public void onOptionsReady(
+                            java.util.List<SocialMediaDownloadFlow.FormatChoice> choices,
+                            boolean audioAvailable) {
+                        main.post(() -> {
+                            if (!isFinishing() && value.equals(previewRequestedUrl)) {
+                                videoChoices = choices == null ? java.util.Collections.emptyList()
+                                        : new java.util.ArrayList<>(choices);
+                                audioAvailableForPreview = audioAvailable;
+                                if (videoChoices.isEmpty() && !audioAvailable)
+                                    toast("لم تصل جودات من المصدر حتى الآن. راجع تقرير التشخيص.");
+                            }
+                        });
+                    }
+                });
+            } else {
+                BrowserFileDownloader.start(this, value, "video", "video/mp4", value);
+            }
+        } catch (Exception error) {
+            android.util.Log.e("AboAdamDownloader", "Unable to start link extraction: " + value, error);
+            toast("تعذّر بدء استخراج الرابط. افتح تقرير التشخيص لمعرفة السبب.");
         }
     }
 
