@@ -385,5 +385,73 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
         self.assertEqual(bridge.MAX_DURATION_SECONDS, 604800)
 
 
+    def test_playlist_thumbnail_is_trimmed(self):
+        item = bridge._playlist_entry({
+            "url": "https://example.com/watch",
+            "thumbnail": "  https://cdn.example/thumb.jpg  ",
+        })
+        self.assertEqual(item["thumbnail"], "https://cdn.example/thumb.jpg")
+
+    def test_playlist_title_uses_id_fallback(self):
+        item = bridge._playlist_entry({"url": "https://example.com/v", "id": "abc123"})
+        self.assertEqual(item["title"], "abc123")
+
+    def test_playlist_title_uses_arabic_fallback(self):
+        item = bridge._playlist_entry({"url": "https://example.com/v", "title": " "})
+        self.assertEqual(item["title"], "عنصر بدون عنوان")
+
+    def test_playlist_url_is_trimmed(self):
+        item = bridge._playlist_entry({"url": " https://example.com/v "})
+        self.assertEqual(item["url"], "https://example.com/v")
+
+    def test_playlist_rejects_non_dictionary(self):
+        for value in (None, "https://example.com", 12, []):
+            self.assertIsNone(bridge._playlist_entry(value))
+
+    def test_playlist_duration_caps_extreme_value(self):
+        item = bridge._playlist_entry({"url": "https://example.com/v", "duration": 10 ** 30})
+        self.assertEqual(item["duration"], bridge.MAX_DURATION_SECONDS)
+
+    def test_subtitle_tracks_stop_at_forty(self):
+        entries = [{"url": "https://cdn.example/%d.vtt" % i, "ext": "vtt"} for i in range(60)]
+        tracks = bridge._subtitle_tracks({"subtitles": {"en": entries}})
+        self.assertEqual(len(tracks), 40)
+
+    def test_subtitle_name_is_bounded(self):
+        tracks = bridge._subtitle_tracks({"subtitles": {"en": [
+            {"url": "https://cdn.example/en.vtt", "ext": "vtt", "name": "n" * 300}
+        ]}})
+        self.assertEqual(len(tracks[0]["name"]), 100)
+
+    def test_subtitle_language_falls_back_when_empty(self):
+        tracks = bridge._subtitle_tracks({"subtitles": {"": [
+            {"url": "https://cdn.example/en.vtt", "ext": "vtt"}
+        ]}})
+        self.assertEqual(tracks[0]["language"], "und")
+
+    def test_subtitle_extension_is_lowercased(self):
+        tracks = bridge._subtitle_tracks({"subtitles": {"en": [
+            {"url": "https://cdn.example/en.VTT", "ext": "VTT"}
+        ]}})
+        self.assertEqual(tracks[0]["ext"], "vtt")
+
+    def test_subtitle_invalid_source_container_is_ignored(self):
+        self.assertEqual(bridge._subtitle_tracks({"subtitles": ["bad"]}), [])
+
+    def test_chapters_missing_metadata_return_empty_list(self):
+        self.assertEqual(bridge._chapters({}), [])
+
+    def test_chapters_reject_zero_and_reversed_ranges(self):
+        result = bridge._chapters({"chapters": [
+            {"start_time": 5, "end_time": 5, "title": "zero"},
+            {"start_time": 9, "end_time": 2, "title": "reverse"},
+        ]})
+        self.assertEqual(result, [])
+
+    def test_upload_date_rejects_short_and_long_values(self):
+        self.assertEqual(bridge._safe_upload_date("2026122"), "")
+        self.assertEqual(bridge._safe_upload_date("202612211"), "")
+
+
 if __name__ == "__main__":
     unittest.main()

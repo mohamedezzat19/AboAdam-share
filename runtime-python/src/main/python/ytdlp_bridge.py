@@ -130,7 +130,7 @@ def _playlist_entry(entry):
     return {
         "title": _safe_text(entry.get("title") or entry.get("id"), "عنصر بدون عنوان"),
         "url": entry_url.strip(),
-        "thumbnail": thumbnail if _valid_http_url(thumbnail) else "",
+        "thumbnail": thumbnail.strip() if _valid_http_url(thumbnail) else "",
         "duration": _bounded_int(entry.get("duration"), 0, MAX_DURATION_SECONDS),
     }
 
