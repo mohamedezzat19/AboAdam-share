@@ -376,7 +376,7 @@ public final class HomeActivity extends Activity {
                 "AboAdam ".length(), brandText.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         brand.setText(brandText);
         brand.setTextSize(24);
-        brand.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
+        brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         brandRow.addView(brand);
         page.addView(brandRow, params(-1, dp(54), 0, 0, 0, 24));
 
@@ -555,13 +555,10 @@ public final class HomeActivity extends Activity {
 
     private void showAudioChoices(String sourceUrl) {
         if (sourceUrl == null || sourceUrl.trim().isEmpty()) return;
-        String[] choices = audioAvailableForPreview
-                ? new String[]{"استخراج الصوت MP3", "إلغاء"}
-                : new String[]{"البحث عن جودات الصوت / MP3", "إلغاء"};
-        new AlertDialog.Builder(this).setTitle("جودات الصوت والإعدادات")
-                .setItems(choices, (dialog, which) -> {
-                    if (which == 0) SocialMediaDownloadFlow.startAudioOnly(this, sourceUrl);
-                }).setNegativeButton("إغلاق", null).show();
+        // One tap on the music button starts audio-format discovery. The extractor
+        // presents the real available audio choices when it has them; no fake MP3
+        // choice is shown before the source has been inspected.
+        SocialMediaDownloadFlow.startAudioOnly(this, sourceUrl);
     }
 
     private void preparePreviewPlayer() {
