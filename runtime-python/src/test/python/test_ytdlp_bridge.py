@@ -57,6 +57,27 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
         item = bridge._playlist_entry({"url": "https://example.com/watch", "duration": "bad"})
         self.assertEqual(item["duration"], 0)
 
+    def test_subtitles_only_allow_safe_http_tracks_and_known_formats(self):
+        tracks = bridge._subtitle_tracks({
+            "subtitles": {"en": [
+                {"url": "https://cdn.example/en.vtt", "ext": "vtt"},
+                {"url": "file:///private.srt", "ext": "srt"},
+                {"url": "https://cdn.example/script.exe", "ext": "exe"},
+            ]},
+            "automatic_captions": {"es": [
+                {"url": "https://cdn.example/es.srt", "ext": "srt"},
+            ]},
+        })
+        self.assertEqual(len(tracks), 2)
+        self.assertEqual(tracks[0]["language"], "en")
+        self.assertFalse(tracks[0]["automatic"])
+        self.assertTrue(tracks[1]["automatic"])
+
+    def test_subtitle_tracks_are_deduplicated_and_bounded(self):
+        entry = {"url": "https://cdn.example/sub.vtt", "ext": "vtt"}
+        tracks = bridge._subtitle_tracks({"subtitles": {"en": [entry, entry]}})
+        self.assertEqual(len(tracks), 1)
+
     def test_thumbnail_must_be_http_url(self):
         item = bridge._playlist_entry({
             "url": "https://example.com/watch",
