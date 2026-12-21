@@ -112,6 +112,19 @@ def _is_drm(item):
     return isinstance(item, dict) and bool(item.get("has_drm"))
 
 
+def _safe_format_extension(value):
+    extension = _safe_text(value).lower()
+    return extension if re.fullmatch(r"[a-z0-9]{1,10}", extension) else ""
+
+
+def _safe_format_id(value):
+    return _safe_text(value)[:128]
+
+
+def _safe_format_label(value):
+    return _safe_text(value)[:320]
+
+
 def _format_size(item):
     exact = _safe_int(item.get("filesize"), -1)
     approximate = _safe_int(item.get("filesize_approx"), -1)
@@ -295,7 +308,7 @@ def extract(url, cookie_file=''):
             for name, value in _clean_headers(best_audio.get("http_headers")).items():
                 headers.setdefault(name, value)
 
-        format_id = _safe_text(item.get("format_id"))[:128]
+        format_id = _safe_format_id(item.get("format_id"))
         key = (format_id, media_url, audio_url)
         if key in seen:
             continue
@@ -303,8 +316,7 @@ def extract(url, cookie_file=''):
 
         height = _bounded_int(item.get("height"), 0, 16384)
         bitrate = _bounded_int(item.get("tbr") or item.get("abr"), 0, 10000000)
-        raw_ext = _safe_text(item.get("ext")).lower()
-        ext = raw_ext if re.fullmatch(r"[a-z0-9]{1,10}", raw_ext) else ""
+        ext = _safe_format_extension(item.get("ext"))
         vcodec_name = _safe_text(vcodec)[:80]
         acodec_name = _safe_text(acodec)[:80]
         codec = acodec_name if audio_only else vcodec_name
@@ -340,7 +352,7 @@ def extract(url, cookie_file=''):
 
         formats.append({
             "format_id": format_id,
-            "label": label[:320],
+            "label": _safe_format_label(label),
             "url": media_url,
             "audio_url": audio_url,
             "ext": ext,

@@ -483,11 +483,10 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
             {"url": "https://cdn.example/a.vtt", "ext": "vtt"}]}})
         self.assertEqual(len(tracks), 1)
 
-    def test_chapter_timestamps_are_bounded_to_max_duration(self):
-        chapter = bridge._chapters({"chapters": [
-            {"start_time": 999999999, "end_time": 9999999999, "title": "Long"}]})[0]
-        self.assertEqual(chapter["start"], bridge.MAX_DURATION_SECONDS)
-        self.assertEqual(chapter["end"], bridge.MAX_DURATION_SECONDS)
+    def test_chapters_beyond_max_duration_are_rejected(self):
+        chapters = bridge._chapters({"chapters": [
+            {"start_time": 999999999, "end_time": 9999999999, "title": "Long"}]})
+        self.assertEqual(chapters, [])
 
     def test_chapters_are_sorted_chronologically(self):
         chapters = bridge._chapters({"chapters": [
@@ -506,13 +505,13 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
             {"start_time": 1, "end_time": 1.1, "title": "Tiny"}]}), [])
 
     def test_format_extension_rejects_unbounded_values(self):
-        self.assertIsNone(__import__("re").fullmatch(r"[a-z0-9]{1,10}", "x" * 100))
+        self.assertEqual(bridge._safe_format_extension("x" * 100), "")
 
     def test_format_identifier_cap_is_128_characters(self):
-        self.assertEqual(len(bridge._safe_text("f" * 500)[:128]), 128)
+        self.assertEqual(len(bridge._safe_format_id("f" * 500)), 128)
 
     def test_format_chooser_label_cap_is_320_characters(self):
-        self.assertEqual(len(("x" * 500)[:320]), 320)
+        self.assertEqual(len(bridge._safe_format_label("x" * 500)), 320)
 
     def test_codec_metadata_caps_are_80_characters(self):
         details = bridge._format_metadata({"vcodec": "v" * 500, "acodec": "a" * 500})
