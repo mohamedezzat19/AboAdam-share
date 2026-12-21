@@ -2211,11 +2211,35 @@ final class SocialMediaDownloadFlow {
                     else if (which == 1) { video.pause(); playPause.setText("▶"); }
                     else if (which == 2) {
                         repeatEnabled[0] = !repeatEnabled[0];
+                        video.setOnCompletionListener(mp -> {
+                            if (repeatEnabled[0] && playerDialog.isShowing()) {
+                                video.seekTo(0);
+                                video.start();
+                                playPause.setText("Ⅱ");
+                            } else {
+                                playPause.setText("↻");
+                                playPause.setContentDescription("إعادة تشغيل الفيديو");
+                                seek.setProgress(1000);
+                            }
+                        });
                         Toast.makeText(activity, repeatEnabled[0] ? "تم تفعيل تكرار الفيديو" : "تم إيقاف تكرار الفيديو", Toast.LENGTH_SHORT).show();
-                    } else new AlertDialog.Builder(activity).setTitle("معلومات الصيغة")
-                            .setMessage((option.label == null ? "صيغة المصدر" : option.label)
-                                    + "\n" + mediaExtension(option.video).toUpperCase(Locale.ROOT))
-                            .setPositiveButton("إغلاق", null).show();
+                    } else {
+                        StringBuilder info = new StringBuilder();
+                        info.append("العنوان: ").append(metadata == null ? option.title : metadata.title);
+                        info.append("\nالجودة: ").append(option.label == null || option.label.trim().isEmpty() ? "غير محددة" : option.label);
+                        info.append("\nالصيغة: ").append(mediaExtension(option.video).toUpperCase(Locale.ROOT));
+                        if (metadata != null) {
+                            if (metadata.durationSeconds > 0) info.append("\nالمدة: ").append(formatPlayerTime((int) Math.min(Integer.MAX_VALUE, metadata.durationSeconds * 1000L)));
+                            if (!metadata.uploader.isEmpty()) info.append("\nالناشر: ").append(metadata.uploader);
+                            if (!metadata.uploadDate.isEmpty()) info.append("\nتاريخ النشر: ").append(metadata.uploadDate);
+                            if (metadata.viewCount > 0) info.append("\nالمشاهدات: ").append(metadata.viewCount);
+                            if (!metadata.mediaId.isEmpty()) info.append("\nمعرّف المصدر: ").append(metadata.mediaId);
+                            if (!metadata.chapters.isEmpty()) info.append("\nالفصول: ").append(metadata.chapters.size());
+                            if (!metadata.subtitles.isEmpty()) info.append("\nالترجمات: ").append(metadata.subtitles.size());
+                        }
+                        new AlertDialog.Builder(activity).setTitle("معلومات الفيديو والصيغة")
+                                .setMessage(info.toString()).setPositiveButton("إغلاق", null).show();
+                    }
                 }).show());
         videoAction.setOnClickListener(v -> {
             playerDialog.dismiss();
