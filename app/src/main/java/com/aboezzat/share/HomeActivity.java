@@ -272,6 +272,10 @@ public final class HomeActivity extends Activity {
 
     private void switchHomeMode(boolean downloader) {
         downloaderMode = downloader;
+        page.setMinimumHeight(0);
+        page.setGravity(Gravity.TOP);
+        page.setPadding(dp(18), dp(16), dp(18), dp(18));
+        page.setLayoutDirection(downloader ? View.LAYOUT_DIRECTION_LTR : View.LAYOUT_DIRECTION_RTL);
         page.removeAllViews();
         if (downloader) buildDownloaderHome();
         else buildShareHome();
@@ -529,7 +533,6 @@ public final class HomeActivity extends Activity {
                 || extractedPreviewVideo == null) return;
         try {
             previewPlayButton.setVisibility(View.GONE);
-            linkPreviewImage.setVisibility(View.GONE);
             extractedPreviewVideo.setVisibility(View.VISIBLE);
             extractedPreviewVideo.setOnPreparedListener(player -> {
                 player.setLooping(false);
@@ -538,7 +541,6 @@ public final class HomeActivity extends Activity {
             });
             extractedPreviewVideo.setOnErrorListener((player, what, extra) -> {
                 extractedPreviewVideo.setVisibility(View.GONE);
-                linkPreviewImage.setVisibility(View.VISIBLE);
                 previewPlayButton.setVisibility(View.VISIBLE);
                 toast("تعذّر تشغيل معاينة الفيديو بهذا المسار.");
                 return true;
