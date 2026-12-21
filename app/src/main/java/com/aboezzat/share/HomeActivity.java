@@ -378,7 +378,7 @@ public final class HomeActivity extends Activity {
     private void buildDownloaderHome() {
         page.setGravity(Gravity.TOP | Gravity.LEFT);
         page.setMinimumHeight(0);
-        page.setPadding(dp(14), dp(4), dp(14), dp(4));
+        page.setPadding(dp(14), 0, dp(14), dp(4));
         if (pageScroll != null) pageScroll.scrollTo(0, 0);
         page.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
 
@@ -394,7 +394,7 @@ public final class HomeActivity extends Activity {
         brand.setTextSize(22);
         brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         brandRow.addView(brand);
-        page.addView(brandRow, params(-1, dp(28), 0, 0, 0, 2));
+        page.addView(brandRow, params(-1, dp(26), 0, 0, 0, 1));
 
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -410,7 +410,7 @@ public final class HomeActivity extends Activity {
         menu.setContentDescription("فتح القائمة الجانبية");
         menu.setClickable(true);
         menu.setFocusable(true);
-        inputRow.addView(menu, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        inputRow.addView(menu, new LinearLayout.LayoutParams(dp(24), dp(24)));
         menu.setOnClickListener(v -> showDownloaderDrawer());
 
         EditText url = new EditText(this);
@@ -424,13 +424,13 @@ public final class HomeActivity extends Activity {
         url.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         url.setBackgroundColor(Color.TRANSPARENT);
         url.setPadding(dp(8), 0, dp(8), 0);
-        inputRow.addView(url, new LinearLayout.LayoutParams(0, dp(24), 1f));
+        inputRow.addView(url, new LinearLayout.LayoutParams(0, dp(21), 1f));
 
         TextView clear = text("×", 22, MUTED, true);
         clear.setGravity(Gravity.CENTER);
         clear.setContentDescription("مسح رابط البحث");
         clear.setMinWidth(dp(28));
-        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(dp(28), dp(28));
+        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(dp(25), dp(25));
         clearParams.setMargins(dp(7), 0, dp(7), 0);
         inputRow.addView(clear, clearParams);
         clear.setOnClickListener(v -> {
@@ -453,7 +453,7 @@ public final class HomeActivity extends Activity {
         searchParams.setMargins(dp(7), 0, dp(2), 0);
         inputRow.addView(search, searchParams);
         search.setOnClickListener(v -> startDownloadFromInput(url));
-        page.addView(inputRow, params(-1, dp(29), 0, 0, 0, 5));
+        page.addView(inputRow, params(-1, dp(26), 0, 0, 0, 4));
 
         linkPreviewCard = new LinearLayout(this);
         linkPreviewCard.setOrientation(LinearLayout.VERTICAL);
@@ -462,9 +462,14 @@ public final class HomeActivity extends Activity {
         previewStage.setBackground(round(Color.rgb(18, 20, 26), 14, Color.TRANSPARENT));
         linkPreviewImage = new ImageView(this);
         linkPreviewImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        linkPreviewImage.setBackgroundColor(Color.BLACK);
+        linkPreviewImage.setBackground(round(Color.rgb(31, 35, 46), 14, Color.TRANSPARENT));
         linkPreviewImage.setContentDescription("صورة مصغرة ثابتة للفيديو");
         previewStage.addView(linkPreviewImage, new FrameLayout.LayoutParams(-1, -1));
+        TextView linkPreviewPlaceholder = text("▶", 42, Color.WHITE, true);
+        linkPreviewPlaceholder.setGravity(Gravity.CENTER);
+        linkPreviewPlaceholder.setBackground(round(Color.rgb(31, 35, 46), 14, Color.TRANSPARENT));
+        previewStage.addView(linkPreviewPlaceholder, new FrameLayout.LayoutParams(-1, -1));
+        linkPreviewPlaceholder.setClickable(false);
         int previewWidth = Math.max(1, getResources().getDisplayMetrics().widthPixels - dp(36));
         int previewHeight = Math.min(dp(190), Math.max(dp(130), previewWidth * 9 / 16));
 
@@ -848,7 +853,7 @@ public final class HomeActivity extends Activity {
                     linkPreviewDuration.setText("");
                     linkPreviewDuration.setVisibility(View.GONE);
                 }
-                if (!foundImage.isEmpty()) loadPreviewImage(foundImage, url);
+                if (!foundImage.isEmpty()) loadPreviewImage(foundImage, url, linkPreviewPlaceholder);
             });
         });
     }
@@ -899,7 +904,7 @@ public final class HomeActivity extends Activity {
         return value;
     }
 
-    private void loadPreviewImage(String imageUrl, String pageUrl) {
+    private void loadPreviewImage(String imageUrl, String pageUrl, TextView placeholder) {
         mediaExecutor.execute(() -> {
             Bitmap bitmap = null;
             java.net.HttpURLConnection connection = null;
@@ -944,7 +949,7 @@ public final class HomeActivity extends Activity {
             final Bitmap result = bitmap;
             main.post(() -> {
                 if (result != null && linkPreviewCard != null && pageUrl.equals(previewRequestedUrl))
-                    linkPreviewImage.setImageBitmap(result);
+                    { linkPreviewImage.setImageBitmap(result); if (placeholder != null) placeholder.setVisibility(View.GONE); }
             });
         });
     }
