@@ -72,7 +72,11 @@ final class DownloadManagerDialog {
     private String category;
     private String query = "";
     private final Map<Long, long[]> samples = new HashMap<>();
-    private final Map<String, Bitmap> thumbnails = new HashMap<>();
+    private final Map<String, Bitmap> thumbnails = new java.util.LinkedHashMap<String, Bitmap>(32, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Bitmap> eldest) {
+            return size() > 24;
+        }
+    };
     private final java.util.Set<String> loadingThumbnails = new java.util.HashSet<>();
     private final Runnable refreshTask = new Runnable() {
         @Override public void run() {
@@ -89,6 +93,17 @@ final class DownloadManagerDialog {
             return;
         }
         new DownloadManagerDialog(activity, initialCategory, referer).open();
+    }
+
+    static void showQueued(Activity activity) {
+        if (activity == null || activity.isFinishing()) return;
+        if (activeDialog != null && activeDialog.dialog != null && activeDialog.dialog.isShowing()) {
+            activeDialog.dialog.dismiss();
+        }
+        DownloadManagerDialog queued = new DownloadManagerDialog(activity, "all", "");
+        queued.statusFilter = "queued";
+        queued.buildStatusFilters();
+        queued.open();
     }
 
     static boolean isShowing() {
@@ -209,7 +224,11 @@ final class DownloadManagerDialog {
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawableResource(android.R.color.transparent);
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            int screenWidth = activity.getResources().getDisplayMetrics().widthPixels;
+            int screenHeight = activity.getResources().getDisplayMetrics().heightPixels;
+            int dialogWidth = Math.min(dp(520), screenWidth - dp(28));
+            int dialogHeight = Math.min((int) (screenHeight * 0.80f), dp(680));
+            window.setLayout(dialogWidth, dialogHeight);
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams lp = window.getAttributes();
             lp.dimAmount = 0.68f;
@@ -359,14 +378,24 @@ final class DownloadManagerDialog {
             else if ("month".equals(dateFilter) && created < now - 30L * 24L * 60L * 60L * 1000L) continue;
             String title = item.optString("title", item.optString("file", "ملف بدون اسم"));
             String file = item.optString("file", "");
-            if (!query.isEmpty() && !(title + " " + file + " " + type).toLowerCase(Locale.ROOT).contains(query)) continue;
+            String searchable = title + " " + file + " " + type + " "
+                    + item.optString("error", "") + " " + item.optString("stage", "");
+            if (!query.isEmpty() && !searchable.toLowerCase(Locale.ROOT).contains(query)) continue;
             shown++;
             addCard(item, type);
         }
-        summary.setText(shown + " تنزيل ظاهر من " + all.size() + " إجمالي");
+        summary.setText(shown + ("queued".equals(statusFilter)
+                ? " عنصر في قائمة الانتظار من " : " تنزيل ظاهر من ") + all.size() + " إجمالي");
         if (shown == 0) {
-            TextView empty = text(all.isEmpty() ? "لا توجد تنزيلات حتى الآن\nابدأ تنزيل ملف من المتصفح وسيظهر هنا." :
-                    "لا توجد نتائج مطابقة للبحث أو القسم المحدد.", 14, MUTED, false);
+            String emptyMessage;
+            if ("queued".equals(statusFilter)) {
+                emptyMessage = "قائمة الانتظار فارغة حاليًا. التنزيلات الجديدة ستظهر هنا قبل بدء التنفيذ.";
+            } else if (all.isEmpty()) {
+                emptyMessage = "لا توجد تنزيلات حتى الآن\nابدأ تنزيل ملف وسيظهر هنا.";
+            } else {
+                emptyMessage = "لا توجد نتائج مطابقة للبحث أو القسم المحدد.";
+            }
+            TextView empty = text(emptyMessage, 14, MUTED, false);
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(dp(16), dp(42), dp(16), dp(42));
             rows.addView(empty, params(-1, -2));
@@ -653,6 +682,13 @@ final class DownloadManagerDialog {
         removeRecord(item.optLong("id", -1));
         if ("adaptive-video".equals(operation)) {
             BrowserFileDownloader.startAdaptiveVideo(activity, url, sourceReferer, title);
+        } else if ("adaptive-video-chapter".equals(operation)) {
+            double chapterStart = item.optDouble("chapter_start", -1d);
+            double chapterEnd = item.optDouble("chapter_end", -1d);
+            String chapterTitle = item.optString("chapter_title", title);
+            String baseTitle = item.optString("base_title", title);
+            BrowserFileDownloader.startAdaptiveVideo(activity, url, sourceReferer, baseTitle,
+                    null, chapterStart, chapterEnd, chapterTitle);
         } else if ("mp3".equals(operation)) {
             BrowserFileDownloader.startMp3(activity, url, sourceReferer, title);
         } else if ("mux".equals(operation)) {
@@ -665,6 +701,10 @@ final class DownloadManagerDialog {
     }
 
     private void remove(JSONObject item, boolean deletePhysicalFile) {
+        String status = item.optString("status", "");
+        if ("queued".equals(status) || "downloading".equals(status)) {
+            BrowserFileDownloader.cancel(activity, item.optLong("id", -1L));
+        }
         if (deletePhysicalFile) BrowserFileDownloader.deleteFile(activity, item);
         else BrowserFileDownloader.discardPartial(activity, item);
         removeRecord(item.optLong("id", -1));
@@ -707,6 +747,10 @@ final class DownloadManagerDialog {
                 + "\nالحجم الكلي: " + (item.optLong("total", -1) > 0 ? formatSize(item.optLong("total")) : "غير معروف")
                 + "\nنسبة التقدم: " + item.optInt("progress", -1) + "%"
                 + "\nالمرحلة: " + item.optString("stage", "—")
+                + ("adaptive-video-chapter".equals(item.optString("operation", ""))
+                    ? "\nالفصل: " + item.optString("chapter_title", "فصل محدد")
+                        + "\nمن: " + item.optDouble("chapter_start", 0d)
+                        + " ثانية إلى: " + item.optDouble("chapter_end", 0d) + " ثانية" : "")
                 + "\nتاريخ الإضافة: " + formatDate(item.optLong("created", item.optLong("id", 0)))
                 + (item.optString("error", "").isEmpty() ? "" : "\nسبب الفشل: " + item.optString("error"));
         TextView detailText = text(details, 13, Color.WHITE, false);
@@ -720,6 +764,7 @@ final class DownloadManagerDialog {
     }
 
     private void loadThumbnail(String url, ImageView target) {
+        if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return;
         Bitmap cached = thumbnails.get(url);
         if (cached != null) {
             target.setImageBitmap(cached);

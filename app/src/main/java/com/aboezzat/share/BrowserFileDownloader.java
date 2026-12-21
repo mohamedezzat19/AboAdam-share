@@ -194,8 +194,7 @@ final class BrowserFileDownloader {
             reportImmediateFailure(activity, target, "نوع الرابط غير مدعوم للتنزيل المباشر");
             return;
         }
-        String lower = target.toLowerCase(Locale.ROOT);
-        if (lower.contains(".m3u8") || lower.contains(".mpd") || lower.contains(".flv") || lower.contains("pull-")) {
+        if (isAdaptiveOrLive(target)) {
             reportImmediateFailure(activity, target, "مصدر HLS/DASH أو بث مباشر تم تمريره إلى مسار التنزيل العادي بدلاً من مسار الدمج");
             return;
         }
@@ -467,6 +466,20 @@ final class BrowserFileDownloader {
 
     static void startAdaptiveVideo(Activity activity, String sourceUrl, String referer, String title,
                                    Map<String, String> capturedHeaders) {
+        startAdaptiveVideo(activity, sourceUrl, referer, title, capturedHeaders, 0d, -1d, title);
+    }
+
+    /** Downloads a selected chapter from an adaptive stream without re-encoding its media. */
+    static void startAdaptiveVideo(Activity activity, String sourceUrl, String referer, String title,
+                                   Map<String, String> capturedHeaders, double chapterStart,
+                                   double chapterEnd, String chapterTitle) {
+        boolean trimChapter = Double.isFinite(chapterStart) && Double.isFinite(chapterEnd)
+                && chapterStart >= 0d && chapterEnd > chapterStart;
+        if (chapterStart < 0d || (chapterEnd >= 0d && chapterEnd <= chapterStart)
+                || !Double.isFinite(chapterStart) || !Double.isFinite(chapterEnd)) {
+            reportImmediateFailure(activity, sourceUrl, "نطاق الفصل المحدد غير صالح");
+            return;
+        }
         if (activity == null || !isHttpUrl(sourceUrl)) {
             reportImmediateFailure(activity, sourceUrl, "رابط الفيديو المتكيف غير صالح");            return;
         }
@@ -474,7 +487,9 @@ final class BrowserFileDownloader {
         cleanTemporaryWork(app);
         final String source = sourceUrl.trim();
         final String pageReferer = referer == null ? "" : referer;
-        final String safeTitle = title == null || title.trim().isEmpty() ? "فيديو" : title.trim();
+        final String baseTitle = title == null || title.trim().isEmpty() ? "فيديو" : title.trim();
+        final String safeTitle = trimChapter && chapterTitle != null && !chapterTitle.trim().isEmpty()
+                ? baseTitle + " - " + chapterTitle.trim() : baseTitle;
         final long id = nextDownloadId();
         final String fileName = safeFileBase(safeTitle) + "_" + id + ".mp4";
         JSONObject record = new JSONObject();
@@ -484,7 +499,14 @@ final class BrowserFileDownloader {
             record.put("source_url", pageReferer.isEmpty() ? source : pageReferer); record.put("referer", pageReferer);
             record.put("status", "queued"); record.put("bytes", 0L); record.put("total", -1L);
             record.put("progress", -1); record.put("created", System.currentTimeMillis());
-            record.put("operation", "adaptive-video"); saveItem(activity, record);
+            record.put("operation", trimChapter ? "adaptive-video-chapter" : "adaptive-video");
+            if (trimChapter) {
+                record.put("chapter_start", chapterStart);
+                record.put("chapter_end", chapterEnd);
+                record.put("chapter_title", chapterTitle == null ? "" : chapterTitle.trim());
+                record.put("base_title", baseTitle);
+            }
+            saveItem(activity, record);
         } catch (Exception ignored) { }
         openDownloadManager(activity, pageReferer);
         BackgroundWorkService.start(activity, "download:" + id, "جارٍ تنزيل الفيديو ودمج الصوت والصورة");
@@ -519,10 +541,12 @@ final class BrowserFileDownloader {
                 if (language != null && !language.isEmpty()) headers.append("Accept-Language: ").append(language).append("\r\n");
                 String headerArg = headers.length() == 0 ? "" : " -headers " + ffmpegQuote(headers.toString());
                 updateProgressStage(app, id, 0L, "قراءة جودة الفيديو ودمج المسارات");
+                String trimArgs = trimChapter ? " -ss " + String.format(Locale.US, "%.3f", chapterStart)
+                        + " -t " + String.format(Locale.US, "%.3f", chapterEnd - chapterStart) : "";
                 String command = "-y -user_agent " + ffmpegQuote(ua) + headerArg
-                        + " -i " + ffmpegQuote(source)
-                        + " -map 0:v:0? -map 0:a:0? -c copy -movflags +faststart "
-                        + ffmpegQuote(output.getAbsolutePath());
+                        + " -i " + ffmpegQuote(source) + trimArgs
+                        + " -map 0:v:0? -map 0:a:0? -c copy -metadata title=" + ffmpegQuote(safeTitle)
+                        + " -movflags +faststart " + ffmpegQuote(output.getAbsolutePath());
                 com.arthenica.ffmpegkit.FFmpegSession session = FFmpegKit.execute(command);
                 if (!ReturnCode.isSuccess(session.getReturnCode()) || !output.isFile() || output.length() <= 0) {
                     String details = session.getFailStackTrace();
@@ -534,7 +558,8 @@ final class BrowserFileDownloader {
                             + session.getReturnCode() + "): " + details);
                 }
                 // FFmpeg can exit successfully after receiving only a playlist fragment.
-                // Never publish an invalid or trackless MP4 as a completed download.                verifySourceTrack(output, "video/", "ملف HLS/DASH الناتج");
+                // Never publish an invalid or trackless MP4 as a completed download.
+                verifySourceTrack(output, "video/", "ملف HLS/DASH الناتج");
                 long bytes = output.length();
                 updateProgressStage(app, id, bytes, "حفظ الفيديو في مجلد التنزيلات");
                 destination = createDestination(app, fileName, "video/mp4");
@@ -647,8 +672,8 @@ final class BrowserFileDownloader {
                 updateProgressStage(app, id, bytes, "تحويل الصوت إلى MP3");
                 String command = "-y -user_agent " + ffmpegQuote(userAgent) + inputHeaders
                         + " -i " + inputArgument
-                        + " -map 0:a:0 -vn -c:a libmp3lame -q:a 2 "
-                        + ffmpegQuote(output.getAbsolutePath());
+                        + " -map 0:a:0 -vn -c:a libmp3lame -q:a 2 -metadata title=" + ffmpegQuote(safeTitle)
+                        + " " + ffmpegQuote(output.getAbsolutePath());
                 com.arthenica.ffmpegkit.FFmpegSession session = FFmpegKit.execute(command);
                 if (!ReturnCode.isSuccess(session.getReturnCode()) || !output.isFile() || output.length() <= 0) {
                     String details = session.getFailStackTrace();
@@ -871,8 +896,17 @@ final class BrowserFileDownloader {
     }
 
     private static boolean isAdaptiveOrLive(String url) {
-        String lower = url == null ? "" : url.toLowerCase(Locale.ROOT);
-        return lower.contains(".m3u8") || lower.contains(".mpd") || lower.contains(".flv") || lower.contains("pull-");
+        if (url == null || url.trim().isEmpty()) return false;
+        try {
+            Uri parsed = Uri.parse(url);
+            String path = parsed.getPath();
+            String lowerPath = path == null ? "" : path.toLowerCase(Locale.ROOT);
+            String lastSegment = lowerPath.substring(lowerPath.lastIndexOf('/') + 1);
+            return lastSegment.endsWith(".m3u8") || lastSegment.endsWith(".mpd")
+                    || lastSegment.endsWith(".flv") || lastSegment.contains("pull-");
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private static long downloadToTemp(String url, File target, String referer, String userAgent,

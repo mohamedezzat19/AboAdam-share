@@ -1,6 +1,7 @@
 package com.aboezzat.share;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -11,8 +12,10 @@ import android.view.WindowManager;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.SeekBar;
 import android.widget.VideoView;
 import android.widget.MediaController;
 import android.widget.TextView;
@@ -49,17 +52,27 @@ final class SocialMediaDownloadFlow {
             new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<String, Map<String, Map<String, String>>> PENDING_AUDIO_HEADERS =
             new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, List<ExtractionResult.Subtitle>> PENDING_SUBTITLES =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, ExtractionResult> PENDING_METADATA =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     private static final class Option {
         final String label, video, audio, title;
         final Map<String, String> headers;
+        final String sourceDetails;
         String sourceEngine;
         Option(String label, String video, String audio, String title) {
-            this(label, video, audio, title, null);
+            this(label, video, audio, title, null, "");
         }
         Option(String label, String video, String audio, String title, Map<String, String> headers) {
+            this(label, video, audio, title, headers, "");
+        }
+        Option(String label, String video, String audio, String title,
+               Map<String, String> headers, String sourceDetails) {
             this.label = label; this.video = video; this.audio = audio; this.title = title;
             this.headers = headers == null ? null : new LinkedHashMap<>(headers);
+            this.sourceDetails = sourceDetails == null ? "" : sourceDetails;
         }
     }
 
@@ -122,12 +135,44 @@ final class SocialMediaDownloadFlow {
         } catch (Exception ignored) { return false; }
     }
 
+    static final class FormatChoice {
+        final int index;
+        final String details;
+        FormatChoice(int index, String details) {
+            this.index = index;
+            this.details = details == null ? "جودة متاحة" : details;
+        }
+    }
+
     interface PreviewListener {
         void onPreviewReady(String title, String mediaUrl, Map<String, String> headers);
+        void onOptionsReady(List<FormatChoice> choices, boolean audioAvailable);
     }
 
     static void start(Activity activity, String pageUrl) {
         start(activity, pageUrl, null);
+    }
+
+    static void startAudioOnly(Activity activity, String pageUrl) {
+        if (activity == null || activity.isFinishing() || !isSupportedPage(pageUrl)) {
+            if (activity != null)
+                Toast.makeText(activity, "رابط المنصة غير مدعوم", Toast.LENGTH_LONG).show();
+            return;
+        }
+        startAudioExtraction(activity, pageUrl, java.util.Collections.emptyList());
+    }
+
+    static void downloadOption(Activity activity, String referer, int index) {
+        if (activity == null || activity.isFinishing() || referer == null) return;
+        ArrayList<Option> options = PENDING_OPTIONS.get(referer);
+        if (options == null) return;
+        Option selected;
+        synchronized (options) {
+            if (index < 0 || index >= options.size()) return;
+            selected = options.get(index);
+        }
+        downloadVideo(activity, referer, selected,
+                resolveOutputTemplate("", selected, PENDING_METADATA.get(referer)));
     }
 
     static void start(Activity activity, String pageUrl, PreviewListener previewListener) {
@@ -140,6 +185,8 @@ final class SocialMediaDownloadFlow {
         PENDING_OPTIONS.remove(pageUrl);
         PENDING_CAPTURED_AUDIO.remove(pageUrl);
         PENDING_AUDIO_HEADERS.remove(pageUrl);
+        PENDING_SUBTITLES.remove(pageUrl);
+        PENDING_METADATA.remove(pageUrl);
         // Every supported platform now uses the same configurable extraction pipeline.
         // The saved global order is the fallback; a platform-specific order overrides it.
         startUniversalBrowserCapture(activity, pageUrl, previewListener);
@@ -303,8 +350,10 @@ final class SocialMediaDownloadFlow {
             attributes.dimAmount = 0f;
             attributes.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
             window.setAttributes(attributes);
-            window.setLayout(Math.min(dp(activity, 360), activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 36)),
-                    WindowManager.LayoutParams.WRAP_CONTENT);
+            window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                    | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+            window.setLayout(1, 1);
+            window.getDecorView().setAlpha(0f);
         }
         return dialog;
     }
@@ -604,9 +653,24 @@ final class SocialMediaDownloadFlow {
     private static void completeParallelEngine(OrderedExtraction child) {
         OrderedExtraction parent = child.parallelParent;
         if (parent == null || child.remainingEngines == null) return;
-        if (child.successfulEngine != null && !child.successfulEngine.trim().isEmpty())
-            parent.successfulEngines.add(child.successfulEngine);
-        if (child.remainingEngines.decrementAndGet() == 0) {
+        boolean succeeded = child.successfulEngine != null && !child.successfulEngine.trim().isEmpty();
+        if (succeeded) parent.successfulEngines.add(child.successfulEngine);
+
+        // The first engine that returns usable formats is enough to show the chooser.
+        // Do not keep the user waiting for a slower parallel WebView/native fallback.
+        if (succeeded && parent.loading != null && parent.loading.isShowing()) {
+            String names;
+            synchronized (parent.successfulEngines) {
+                names = android.text.TextUtils.join("، ", parent.successfulEngines);
+            }
+            finishPendingOptions(parent.activity, parent.pageUrl, parent.loading,
+                    "وسائط", names, parent.previewListener);
+            child.remainingEngines.decrementAndGet();
+            return;
+        }
+
+        if (child.remainingEngines.decrementAndGet() == 0
+                && parent.loading != null && parent.loading.isShowing()) {
             String names;
             synchronized (parent.successfulEngines) {
                 names = parent.successfulEngines.isEmpty() ? null
@@ -784,6 +848,8 @@ final class SocialMediaDownloadFlow {
                     DownloadDiagnostics.recordExtraction(activity, state.pageUrl, "yt-dlp: " + stage);
                 }
                 @Override public void onSuccess(ExtractionResult result) {
+                    PENDING_SUBTITLES.put(state.pageUrl, result.subtitles);
+                    PENDING_METADATA.put(state.pageUrl, result);
                     ArrayList<Option> options = new ArrayList<>();
                     for (ExtractionResult.Format format : result.formats) {
                         if (format == null) continue;
@@ -806,8 +872,21 @@ final class SocialMediaDownloadFlow {
                                 }
                             }
                         } else if (!media.isEmpty()) {
+                            StringBuilder technical = new StringBuilder();
+                            if (!format.formatNote.isEmpty()) technical.append(format.formatNote);
+                            if (!format.videoCodec.isEmpty() && !"none".equals(format.videoCodec)) technical.append(" • فيديو: ").append(format.videoCodec);
+                            if (!format.audioCodec.isEmpty() && !"none".equals(format.audioCodec)) technical.append(" • صوت: ").append(format.audioCodec);
+                            if (format.fps > 0) technical.append(" • ").append(format.fps).append(" FPS");
+                            if (!format.dynamicRange.isEmpty()) technical.append(" • ").append(format.dynamicRange);
+                            if (format.audioChannels > 0) technical.append(" • ").append(format.audioChannels).append(" قنوات صوت");
+                            if (!format.language.isEmpty()) technical.append(" • ").append(format.language);
+                            if (!format.protocol.isEmpty()) technical.append(" • بروتوكول: ").append(format.protocol);
+                            if (format.bitrate > 0) technical.append(" • معدل النقل: ").append(format.bitrate).append(" kbps");
+                            if (format.audioBitrate > 0) technical.append(" • ").append(format.audioBitrate).append(" kbps");
+                            if (format.audioSampleRate > 0) technical.append(" • ").append(format.audioSampleRate).append(" Hz");
                             options.add(new Option(format.label, media,
-                                    audio.isEmpty() ? null : audio, result.title, format.headers));
+                                    audio.isEmpty() ? null : audio, result.title, format.headers,
+                                    technical.toString()));
                         }
                     }
                     MAIN.post(() -> {
@@ -817,11 +896,19 @@ final class SocialMediaDownloadFlow {
                             DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
                                     "نجح yt-dlp وأعاد " + options.size() + " صيغة قابلة للاختيار.");
                             addPendingOptions(state.pageUrl, options, engineDisplayName(state.order.get(state.index - 1), state.index));
+                            DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                                    "تم اعتماد نتائج yt-dlp فور نجاحه لتقليل زمن الانتظار؛ لن تُشغّل محركات احتياطية بلا حاجة.");
+                            if (state.parallelParent != null) {
+                                completeParallelEngine(state);
+                            } else {
+                                finishPendingOptions(activity, state.pageUrl, state.loading,
+                                        "وسائط", state.successfulEngine, state.previewListener);
+                            }
                         } else {
                             DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
                                     "yt-dlp لم يُرجع صيغًا قابلة للاستخدام؛ الانتقال للمحركات الاحتياطية.");
+                            runNextOrderedEngine(state);
                         }
-                        runNextOrderedEngine(state);
                     });
                 }
                 @Override public void onPlaylist(String title,
@@ -1387,7 +1474,7 @@ final class SocialMediaDownloadFlow {
         DownloadDiagnostics.recordExtraction(activity, pageUrl, reason);
         new AlertDialog.Builder(activity).setTitle("تعذر استخراج الفيديو")
                 .setMessage((reason == null ? "لم يتم العثور على رابط وسائط مباشر." : reason)
-                        + "\\nتم حفظ تقرير تشخيص يتضمن الرابط والجهاز والشبكة ومرحلة الفشل.")
+                        + "\nتم حفظ تقرير تشخيص يتضمن الرابط والجهاز والشبكة ومرحلة الفشل.")
                 .setPositiveButton("إعادة المحاولة", (d, w) -> start(activity, pageUrl))
                 .setNeutralButton("نسخ / مشاركة التقرير", (d, w) -> DownloadDiagnostics.showLatest(activity))
                 .setNegativeButton("إغلاق", null).show();
@@ -1406,15 +1493,15 @@ final class SocialMediaDownloadFlow {
             showFailure(activity, referer, "لم تُرجع المنصة أي جودة قابلة للتنزيل");
             return;
         }
-        final int ink = Color.rgb(19, 29, 45);
-        final int muted = Color.rgb(112, 127, 147);
-        final int accent = Color.rgb(18, 139, 170);
+        final int ink = Color.rgb(245, 246, 252);
+        final int muted = Color.rgb(174, 178, 194);
+        final int accent = Color.rgb(184, 157, 255);
 
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(activity, 20), dp(activity, 18), dp(activity, 20), dp(activity, 16));
+        root.setPadding(dp(activity, 14), dp(activity, 12), dp(activity, 14), dp(activity, 12));
         GradientDrawable background = new GradientDrawable();
-        background.setColor(Color.WHITE);
+        background.setColor(Color.rgb(29, 29, 39));
         background.setCornerRadius(dp(activity, 22));
         root.setBackground(background);
 
@@ -1426,22 +1513,10 @@ final class SocialMediaDownloadFlow {
         brand.setLetterSpacing(0.08f);
         root.addView(brand, centeredParams());
 
-        if (successfulEngine != null && !successfulEngine.trim().isEmpty()) {
-            TextView winner = new TextView(activity);
-            winner.setText("المستخرج الناجح: " + successfulEngine);
-            winner.setTextColor(Color.rgb(17, 126, 151));
-            winner.setTextSize(13);
-            winner.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-            winner.setGravity(Gravity.RIGHT);
-            LinearLayout.LayoutParams winnerParams = centeredParams();
-            winnerParams.topMargin = dp(activity, 8);
-            root.addView(winner, winnerParams);
-        }
-
         TextView heading = new TextView(activity);
-        heading.setText("اختر جودة الفيديو");
+        heading.setText("اختيار التنسيق والجودة");
         heading.setTextColor(ink);
-        heading.setTextSize(20);
+        heading.setTextSize(18);
         heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         heading.setGravity(Gravity.RIGHT);
         LinearLayout.LayoutParams headingParams = centeredParams();
@@ -1449,7 +1524,7 @@ final class SocialMediaDownloadFlow {
         root.addView(heading, headingParams);
 
         TextView hint = new TextView(activity);
-        hint.setText("شاهد معاينة الفيديو أولاً، ثم اختر الجودة أو نزّل الصوت فقط");
+        hint.setText("راجع بيانات الوسائط، ثم اختر صيغة الفيديو أو الصوت والجودة المناسبة");
         hint.setTextColor(muted);
         hint.setTextSize(12);
         hint.setGravity(Gravity.RIGHT);
@@ -1460,12 +1535,13 @@ final class SocialMediaDownloadFlow {
         LinearLayout tabs = new LinearLayout(activity);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         tabs.setPadding(dp(activity, 3), dp(activity, 3), dp(activity, 3), dp(activity, 3));
-        tabs.setBackgroundColor(Color.rgb(238, 242, 247));
-        LinearLayout.LayoutParams tabsParams = new LinearLayout.LayoutParams(-1, dp(activity, 46));
+        tabs.setBackgroundColor(Color.rgb(43, 43, 57));
+        LinearLayout.LayoutParams tabsParams = new LinearLayout.LayoutParams(-1, dp(activity, 44));
         tabsParams.topMargin = dp(activity, 12);
         root.addView(tabs, tabsParams);
         TextView videoTab = new TextView(activity);
         videoTab.setText("فيديو");
+        videoTab.setContentDescription("عرض صيغ وجودات الفيديو");
         videoTab.setGravity(Gravity.CENTER);
         videoTab.setTextColor(Color.WHITE);
         videoTab.setTextSize(13);
@@ -1473,6 +1549,7 @@ final class SocialMediaDownloadFlow {
         videoTab.setBackground(pillBackground(Color.rgb(18, 139, 170), dp(activity, 12)));
         TextView audioTab = new TextView(activity);
         audioTab.setText("صوت MP3");
+        audioTab.setContentDescription("عرض خيارات تنزيل الصوت");
         audioTab.setGravity(Gravity.CENTER);
         audioTab.setTextColor(ink);
         audioTab.setTextSize(13);
@@ -1486,7 +1563,8 @@ final class SocialMediaDownloadFlow {
         audioPanel.setOrientation(LinearLayout.VERTICAL);
         audioPanel.setVisibility(View.GONE);
         TextView audioInfo = new TextView(activity);
-        audioInfo.setText("استخراج مسارات الصوت المتاحة من الرابط، ثم اختيار الجودة قبل بدء التنزيل.");
+        audioInfo.setText("اختر تنزيل الصوت فقط. سيُستخرج أفضل مسار صوت متاح من المصدر.");
+        audioInfo.setMaxLines(3);
         audioInfo.setTextColor(muted);
         audioInfo.setTextSize(12);
         audioInfo.setGravity(Gravity.RIGHT);
@@ -1520,6 +1598,36 @@ final class SocialMediaDownloadFlow {
             previewOption = candidate;
             if (candidate.audio != null && !candidate.audio.trim().isEmpty()) break;
         }
+        final Option selectedPreviewOption = previewOption;
+        if (previewListener != null) {
+            if (previewOption != null) {
+                try {
+                    previewListener.onPreviewReady(
+                            previewOption.title == null ? "" : previewOption.title,
+                            previewOption.video, previewOption.headers);
+                } catch (Exception ignored) { }
+            }
+            ArrayList<Option> retained = new ArrayList<>(options);
+            PENDING_OPTIONS.put(referer, retained);
+            ArrayList<FormatChoice> choices = new ArrayList<>();
+            boolean audioAvailable = PENDING_CAPTURED_AUDIO.containsKey(referer)
+                    && !PENDING_CAPTURED_AUDIO.get(referer).isEmpty();
+            for (int i = 0; i < retained.size(); i++) {
+                Option option = retained.get(i);
+                String label = option.label == null || option.label.trim().isEmpty()
+                        ? inferCapturedQuality(option.video, i, retained.size()) : option.label.trim();
+                String extension = mediaExtension(option.video).toUpperCase(Locale.ROOT);
+                String details = label + " • " + (extension.isEmpty() ? "صيغة المصدر" : extension);
+                if (option.sourceDetails != null && !option.sourceDetails.trim().isEmpty())
+                    details += " • " + option.sourceDetails.trim();
+                else if (!label.matches("(?i).*\\d+(?:\\.\\d+)?\\s*(?:KB|MB|GB).*"))
+                    details += " • الحجم غير محدد";
+                choices.add(new FormatChoice(i, details));
+                if (option.audio != null && !option.audio.trim().isEmpty()) audioAvailable = true;
+            }
+            previewListener.onOptionsReady(choices, audioAvailable);
+            return;
+        }
         if (previewOption != null) {
             if (previewListener != null) {
                 try {
@@ -1530,9 +1638,9 @@ final class SocialMediaDownloadFlow {
             }
             LinearLayout previewCard = new LinearLayout(activity);
             previewCard.setOrientation(LinearLayout.VERTICAL);
-            previewCard.setPadding(dp(activity, 9), dp(activity, 9), dp(activity, 9), dp(activity, 9));
+            previewCard.setPadding(dp(activity, 10), dp(activity, 10), dp(activity, 10), dp(activity, 10));
             GradientDrawable previewBg = new GradientDrawable();
-            previewBg.setColor(Color.rgb(239, 243, 248));
+            previewBg.setColor(Color.rgb(39, 39, 52));
             previewBg.setCornerRadius(dp(activity, 16));
             previewCard.setBackground(previewBg);
             LinearLayout.LayoutParams previewCardParams = new LinearLayout.LayoutParams(-1, -2);
@@ -1540,7 +1648,8 @@ final class SocialMediaDownloadFlow {
             root.addView(previewCard, previewCardParams);
 
             TextView previewTitle = new TextView(activity);
-            previewTitle.setText("معاينة الفيديو");
+            previewTitle.setText("معاينة الوسائط");
+            previewTitle.setContentDescription("اضغط على المعاينة لفتح المشغل الكامل");
             previewTitle.setTextColor(ink);
             previewTitle.setTextSize(13);
             previewTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -1548,9 +1657,11 @@ final class SocialMediaDownloadFlow {
 
             FrameLayout videoFrame = new FrameLayout(activity);
             videoFrame.setBackgroundColor(Color.BLACK);
-            LinearLayout.LayoutParams videoFrameParams = new LinearLayout.LayoutParams(-1, dp(activity, 190));
+            LinearLayout.LayoutParams videoFrameParams = new LinearLayout.LayoutParams(-1, dp(activity, 156));
             videoFrameParams.topMargin = dp(activity, 7);
             previewCard.addView(videoFrame, videoFrameParams);
+            videoFrame.setFocusable(true);
+            videoFrame.setContentDescription("فتح مشغل الفيديو الكامل");
             VideoView videoPreview = new VideoView(activity);
             videoFrame.addView(videoPreview, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
             // Android MediaController creates a separate floating window which can
@@ -1613,10 +1724,12 @@ final class SocialMediaDownloadFlow {
                     ? "وسائط المصدر" : previewOption.title);
             previewName.setTextColor(ink);
             previewName.setTextSize(12);
+            previewName.setOnClickListener(v -> showFullscreenPreviewPlayer(activity, selectedPreviewOption, referer, mediaMetadataFor(referer)));
             previewName.setMaxLines(2);
             LinearLayout.LayoutParams previewNameParams = new LinearLayout.LayoutParams(-1, -2);
             previewNameParams.topMargin = dp(activity, 7);
             previewCard.addView(previewName, previewNameParams);
+            videoFrame.setOnClickListener(v -> showFullscreenPreviewPlayer(activity, selectedPreviewOption, referer, mediaMetadataFor(referer)));
             if (previewOption.audio != null && !previewOption.audio.trim().isEmpty()) {
                 TextView silentHint = new TextView(activity);
                 silentHint.setText("قد تعمل المعاينة بدون صوت لأن الصوت يُنزّل كمسار منفصل.");
@@ -1626,43 +1739,55 @@ final class SocialMediaDownloadFlow {
             }
         }
 
-        // Keep each extractor's formats together, as in the reference downloader UI.
-        options.sort((left, right) -> {
-            String a = left.sourceEngine == null ? "مصادر أخرى" : left.sourceEngine;
-            String b = right.sourceEngine == null ? "مصادر أخرى" : right.sourceEngine;
-            return a.compareToIgnoreCase(b);
-        });
+        // Keep internal extractor names and retry details out of the user-facing chooser.
         final AlertDialog[] chooserHolder = new AlertDialog[1];
-        String lastEngineGroup = null;
         LinearLayout currentGridRow = null;
+        final Option[] selectedVideoOption = {null};
+        final View[] selectedVideoView = {null};
+        EditText outputName = new EditText(activity);
+        outputName.setSingleLine(true);
+        outputName.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        outputName.setTextColor(ink);
+        outputName.setHintTextColor(muted);
+        outputName.setTextSize(13);
+        outputName.setHint("اسم الملف: {title}_{uploader}_{date}_{id}_{resolution}");
+        outputName.setContentDescription("اسم الملف الناتج أو قالب التسمية");
+        outputName.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
+        outputName.setBackground(pillBackground(Color.rgb(35, 39, 54), dp(activity, 12)));
+        LinearLayout.LayoutParams outputNameParams = new LinearLayout.LayoutParams(-1, -2);
+        outputNameParams.topMargin = dp(activity, 9);
+        root.addView(outputName, outputNameParams);
+
+        TextView selectedDetails = new TextView(activity);
+        selectedDetails.setText("لم يتم اختيار صيغة بعد. اضغط على إحدى الجودات لعرض التفاصيل.");
+        selectedDetails.setTextColor(muted);
+        selectedDetails.setTextSize(12);
+        selectedDetails.setGravity(Gravity.RIGHT);
+        selectedDetails.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
+        selectedDetails.setBackground(pillBackground(Color.rgb(35, 39, 54), dp(activity, 12)));
+        TextView downloadSelected = new TextView(activity);
+        downloadSelected.setText("تنزيل الفيديو بالجودة المحددة");
+        downloadSelected.setContentDescription("بدء تنزيل الفيديو بعد اختيار الجودة");
+        downloadSelected.setTextColor(Color.WHITE);
+        downloadSelected.setTextSize(14);
+        downloadSelected.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        downloadSelected.setGravity(Gravity.CENTER);
+        downloadSelected.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
+        downloadSelected.setBackground(pillBackground(Color.rgb(91, 72, 151), dp(activity, 14)));
+        downloadSelected.setAlpha(0.45f);
+        downloadSelected.setEnabled(false);
         int currentGridCount = 0;
         for (int i = 0; i < options.size(); i++) {
-            Option groupedOption = options.get(i);
-            String groupName = groupedOption.sourceEngine == null
-                    ? "مصادر أخرى" : groupedOption.sourceEngine;
-            if (!groupName.equals(lastEngineGroup)) {
-                TextView groupTitle = new TextView(activity);
-                groupTitle.setText(groupName);
-                groupTitle.setTextColor(ink);
-                groupTitle.setTextSize(13);
-                groupTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-                groupTitle.setGravity(Gravity.RIGHT);
-                LinearLayout.LayoutParams groupParams = centeredParams();
-                groupParams.topMargin = dp(activity, 14);
-                videoResults.addView(groupTitle, groupParams);
-                lastEngineGroup = groupName;
-                currentGridRow = null;
-                currentGridCount = 0;
-            }
             final Option option = options.get(i);
             LinearLayout item = new LinearLayout(activity);
             item.setOrientation(LinearLayout.HORIZONTAL);
             item.setGravity(Gravity.CENTER_VERTICAL);
-            item.setPadding(dp(activity, 14), dp(activity, 12), dp(activity, 14), dp(activity, 12));
+            item.setPadding(dp(activity, 12), dp(activity, 9), dp(activity, 12), dp(activity, 9));
+            item.setMinimumHeight(dp(activity, 58));
             GradientDrawable itemBg = new GradientDrawable();
-            itemBg.setColor(i == 0 ? Color.rgb(232, 247, 250) : Color.rgb(246, 248, 251));
+            itemBg.setColor(Color.rgb(43, 43, 57));
             itemBg.setCornerRadius(dp(activity, 14));
-            itemBg.setStroke(dp(activity, 1), i == 0 ? Color.rgb(155, 218, 229) : Color.rgb(229, 234, 240));
+            itemBg.setStroke(dp(activity, 1), Color.rgb(67, 67, 86));
             item.setBackground(itemBg);
 
             LinearLayout labels = new LinearLayout(activity);
@@ -1671,63 +1796,213 @@ final class SocialMediaDownloadFlow {
             quality.setText(option.label == null || option.label.trim().isEmpty()
                     ? "جودة متاحة" : option.label);
             quality.setTextColor(ink);
-            quality.setTextSize(15);
+            quality.setTextSize(14);
+            quality.setMaxLines(1);
             quality.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             labels.addView(quality);
             TextView desc = new TextView(activity);
-            desc.setText(i == 0 ? "الاختيار المقترح" : "تنزيل فيديو بهذه الجودة");
+            desc.setText(i == 0 ? "الصيغة المقترحة من المصدر" : "اضغط لاختيار هذه الجودة");
+            desc.setMaxLines(1);
             desc.setTextColor(muted);
-            desc.setTextSize(11);
+            desc.setTextSize(10);
             LinearLayout.LayoutParams descParams = centeredParams();
             descParams.topMargin = dp(activity, 3);
             labels.addView(desc, descParams);
             item.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
 
             TextView arrow = new TextView(activity);
-            arrow.setText("تنزيل  ›");
+            arrow.setText("اختيار  ›");
+            arrow.setContentDescription("اختيار هذه الجودة");
             arrow.setTextColor(accent);
             arrow.setTextSize(12);
             arrow.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             item.addView(arrow);
 
-            if (currentGridRow == null || currentGridCount >= 2) {
+            if (currentGridRow == null || currentGridCount >= 1) {
                 currentGridRow = new LinearLayout(activity);
                 currentGridRow.setOrientation(LinearLayout.HORIZONTAL);
                 LinearLayout.LayoutParams gridRowParams = new LinearLayout.LayoutParams(-1, -2);
-                gridRowParams.topMargin = dp(activity, 8);
+                gridRowParams.topMargin = dp(activity, 5);
                 videoResults.addView(currentGridRow, gridRowParams);
                 currentGridCount = 0;
             }
-            LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(0, -2, 1f);
-            itemParams.leftMargin = dp(activity, 4);
-            itemParams.rightMargin = dp(activity, 4);
+            LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(-1, -2);
+            itemParams.leftMargin = dp(activity, 2);
+            itemParams.rightMargin = dp(activity, 2);
             item.setOrientation(LinearLayout.VERTICAL);
             currentGridRow.addView(item, itemParams);
             currentGridCount++;
-            item.setOnClickListener(v -> Toast.makeText(activity,
-                    "تم تحديد " + (option.label == null ? "المصدر" : option.label) + " — اضغط زر تنزيل بشكل مستقل",
-                    Toast.LENGTH_SHORT).show());
-            arrow.setText("تنزيل");
-            arrow.setOnClickListener(v -> {
-                if (chooserHolder[0] != null) chooserHolder[0].dismiss();
-                downloadVideo(activity, referer, option);
+            item.setOnClickListener(v -> {
+                selectedVideoOption[0] = option;
+                String defaultName = option.title == null ? "" : option.title.trim();
+                if (outputName.getText().toString().trim().isEmpty()
+                        || selectedVideoView[0] == null) outputName.setText(defaultName);
+                String extension = mediaExtension(option.video);
+                String formatDetails = "الجودة: " +
+                        (option.label == null || option.label.trim().isEmpty() ? "غير محددة من المصدر" : option.label) +
+                        "\nالامتداد: " + (extension.isEmpty() ? "غير موضح من المصدر" : extension.toUpperCase(Locale.ROOT)) +
+                        "\nالصوت: " + (option.audio != null && !option.audio.trim().isEmpty()
+                                ? "مسار منفصل سيتم دمجه مع الفيديو" : "ضمن المسار أو غير موضح من المصدر") +
+                        "\nالعنوان: " + (option.title == null || option.title.trim().isEmpty()
+                                ? "غير متاح" : option.title)
+                        + (option.sourceDetails.isEmpty() ? "" : "\nتفاصيل المصدر: " + option.sourceDetails);
+                selectedDetails.setText(formatDetails);
+                selectedDetails.setContentDescription("تفاصيل الصيغة المختارة: " + formatDetails);
+                if (selectedVideoView[0] != null) {
+                    GradientDrawable oldBg = new GradientDrawable();
+                    oldBg.setColor(Color.rgb(43, 43, 57));
+                    oldBg.setCornerRadius(dp(activity, 14));
+                    oldBg.setStroke(dp(activity, 1), Color.rgb(67, 67, 86));
+                    selectedVideoView[0].setBackground(oldBg);
+                }
+                GradientDrawable selectedBg = new GradientDrawable();
+                selectedBg.setColor(Color.rgb(58, 49, 82));
+                selectedBg.setCornerRadius(dp(activity, 14));
+                selectedBg.setStroke(dp(activity, 2), accent);
+                item.setBackground(selectedBg);
+                selectedVideoView[0] = item;
+                downloadSelected.setEnabled(true);
+                downloadSelected.setAlpha(1f);
             });
+            arrow.setText("اختيار");
+            arrow.setTextColor(accent);
         }
 
         root.addView(videoResults, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams selectedDownloadParams = new LinearLayout.LayoutParams(-1, -2);
+        selectedDownloadParams.topMargin = dp(activity, 8);
+        root.addView(downloadSelected, selectedDownloadParams);
+        LinearLayout.LayoutParams selectedDetailsParams = new LinearLayout.LayoutParams(-1, -2);
+        selectedDetailsParams.topMargin = dp(activity, 8);
+        root.addView(selectedDetails, selectedDetailsParams);
+        ExtractionResult mediaMetadata = PENDING_METADATA.get(referer);
+        if (mediaMetadata != null && (!mediaMetadata.chapters.isEmpty()
+                || !mediaMetadata.uploader.isEmpty() || !mediaMetadata.description.isEmpty())) {
+            TextView metadataButton = new TextView(activity);
+            metadataButton.setText("بيانات المصدر والفصول  •  " + mediaMetadata.chapters.size());
+            metadataButton.setTextColor(Color.WHITE);
+            metadataButton.setTextSize(13);
+            metadataButton.setGravity(Gravity.CENTER);
+            metadataButton.setPadding(dp(activity, 12), dp(activity, 12), dp(activity, 12), dp(activity, 12));
+            metadataButton.setBackground(pillBackground(Color.rgb(58, 67, 92), dp(activity, 12)));
+            LinearLayout.LayoutParams metadataParams = new LinearLayout.LayoutParams(-1, -2);
+            metadataParams.topMargin = dp(activity, 9);
+            root.addView(metadataButton, metadataParams);
+            metadataButton.setOnClickListener(v -> {
+                StringBuilder details = new StringBuilder();
+                if (!mediaMetadata.uploader.isEmpty()) details.append("القناة / الناشر: ").append(mediaMetadata.uploader).append("\n");
+                if (!mediaMetadata.uploadDate.isEmpty()) details.append("تاريخ النشر: ").append(mediaMetadata.uploadDate).append("\n");
+                if (mediaMetadata.viewCount > 0) details.append("المشاهدات: ").append(mediaMetadata.viewCount).append("\n");
+                if (!mediaMetadata.mediaId.isEmpty()) details.append("معرّف المصدر: ").append(mediaMetadata.mediaId).append("\n");
+                if (!mediaMetadata.description.isEmpty()) {
+                    details.append("\nالوصف:\n").append(mediaMetadata.description, 0,
+                            Math.min(mediaMetadata.description.length(), 900)).append("\n");
+                }
+                if (!mediaMetadata.chapters.isEmpty()) {
+                    details.append("\nالفصول المتاحة (معلومات من المصدر):\n");
+                    for (ExtractionResult.Chapter chapter : mediaMetadata.chapters) {
+                        details.append(formatChapterTimestamp(chapter.startSeconds))
+                                .append("  ").append(chapter.title).append("\n");
+                    }
+                }
+                new AlertDialog.Builder(activity).setTitle("بيانات الوسائط")
+                        .setMessage(details.toString()).setPositiveButton("إغلاق", null).show();
+            });
+        }
+        List<ExtractionResult.Chapter> validChapters = validChapters(mediaMetadata);
+        if (!validChapters.isEmpty()) {
+            TextView chapterDownload = new TextView(activity);
+            chapterDownload.setText("تنزيل فصل محدد من الفيديو");
+            chapterDownload.setTextColor(Color.WHITE);
+            chapterDownload.setTextSize(13);
+            chapterDownload.setGravity(Gravity.CENTER);
+            chapterDownload.setPadding(dp(activity, 12), dp(activity, 12), dp(activity, 12), dp(activity, 12));
+            chapterDownload.setBackground(pillBackground(Color.rgb(72, 83, 116), dp(activity, 12)));
+            LinearLayout.LayoutParams chapterParams = new LinearLayout.LayoutParams(-1, -2);
+            chapterParams.topMargin = dp(activity, 8);
+            root.addView(chapterDownload, chapterParams);
+            chapterDownload.setOnClickListener(v -> {
+                String[] chapterLabels = new String[validChapters.size()];
+                for (int i = 0; i < validChapters.size(); i++) {
+                    ExtractionResult.Chapter chapter = validChapters.get(i);
+                    String chapterTitle = chapter.title.trim().isEmpty() ? "فصل بدون عنوان" : chapter.title.trim();
+                    chapterLabels[i] = formatChapterTimestamp(chapter.startSeconds) + "  •  " + chapterTitle;
+                }
+                new AlertDialog.Builder(activity).setTitle("اختر الفصل المراد تنزيله")
+                        .setItems(chapterLabels, (dialog, which) -> {
+                            if (which < 0 || which >= validChapters.size()) return;
+                            Option chosen = selectedVideoOption[0];
+                            if (chosen == null || !isAdaptiveManifestUrl(chosen.video)) {
+                                Toast.makeText(activity, "اختر صيغة HLS أو DASH أولاً لتنزيل فصل منفصل", Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            ExtractionResult.Chapter chapter = validChapters.get(which);
+                            double chapterEnd = mediaMetadata.durationSeconds > 0
+                                    ? Math.min(chapter.endSeconds, (double) mediaMetadata.durationSeconds)
+                                    : chapter.endSeconds;
+                            if (chapterEnd - chapter.startSeconds < 0.25d) {
+                                Toast.makeText(activity, "مدة الفصل غير صالحة للتنزيل", Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            BrowserFileDownloader.startAdaptiveVideo(activity, chosen.video, referer,
+                                    resolveOutputTemplate(outputName.getText().toString(), chosen, mediaMetadata),
+                                    chosen.headers, chapter.startSeconds, chapterEnd, chapter.title);
+                            if (chooserHolder[0] != null) chooserHolder[0].dismiss();
+                        }).setNegativeButton("إلغاء", null).show();
+            });
+        }
+        List<ExtractionResult.Subtitle> subtitleTracks = PENDING_SUBTITLES.get(referer);
+        if (subtitleTracks != null && !subtitleTracks.isEmpty()) {
+            TextView subtitles = new TextView(activity);
+            subtitles.setText("تنزيل الترجمة المتاحة");
+            subtitles.setTextColor(Color.WHITE);
+            subtitles.setTextSize(13);
+            subtitles.setGravity(Gravity.CENTER);
+            subtitles.setPadding(dp(activity, 12), dp(activity, 12), dp(activity, 12), dp(activity, 12));
+            subtitles.setBackground(pillBackground(Color.rgb(47, 91, 83), dp(activity, 12)));
+            LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(-1, -2);
+            subtitleParams.topMargin = dp(activity, 9);
+            root.addView(subtitles, subtitleParams);
+            subtitles.setOnClickListener(v -> {
+                String[] labels = new String[subtitleTracks.size()];
+                for (int i = 0; i < subtitleTracks.size(); i++) {
+                    ExtractionResult.Subtitle track = subtitleTracks.get(i);
+                    labels[i] = track.language + " • " + track.extension.toUpperCase(Locale.ROOT)
+                            + (track.automatic ? " • تلقائية" : " • مرفقة");
+                }
+                new AlertDialog.Builder(activity).setTitle("اختر ملف الترجمة")
+                        .setItems(labels, (dialog, which) -> {
+                            if (which < 0 || which >= subtitleTracks.size()) return;
+                            ExtractionResult.Subtitle track = subtitleTracks.get(which);
+                            String base = options.isEmpty() ? "ترجمة" : options.get(0).title;
+                            String name = (base == null || base.trim().isEmpty() ? "ترجمة" : base)
+                                    + "_" + track.language;
+                            BrowserFileDownloader.start(activity, track.url, "video",
+                                    "text/" + track.extension, referer, name, null, null);
+                        }).setNegativeButton("إلغاء", null).show();
+            });
+        }
+        downloadSelected.setOnClickListener(v -> {
+            Option option = selectedVideoOption[0];
+            if (option == null) return;
+            if (chooserHolder[0] != null) chooserHolder[0].dismiss();
+            String requestedName = outputName.getText() == null ? "" : outputName.getText().toString().trim();
+            downloadVideo(activity, referer, option,
+                    resolveOutputTemplate(requestedName, option, mediaMetadata));
+        });
         TextView audio = new TextView(activity);
         audio.setText("♫     تنزيل صوت فقط  •  MP3");
         audio.setTextColor(Color.WHITE);
-        audio.setTextSize(14);
+        audio.setTextSize(13);
         audio.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         audio.setGravity(Gravity.CENTER);
-        audio.setPadding(dp(activity, 12), dp(activity, 14), dp(activity, 12), dp(activity, 14));
+        audio.setPadding(dp(activity, 10), dp(activity, 10), dp(activity, 10), dp(activity, 10));
         GradientDrawable audioBg = new GradientDrawable();
         audioBg.setColor(Color.rgb(29, 111, 130));
         audioBg.setCornerRadius(dp(activity, 14));
         audio.setBackground(audioBg);
         LinearLayout.LayoutParams audioParams = new LinearLayout.LayoutParams(-1, -2);
-        audioParams.topMargin = dp(activity, 13);
+        audioParams.topMargin = dp(activity, 8);
         audioPanel.addView(audio, audioParams);
         root.addView(audioPanel, new LinearLayout.LayoutParams(-1, -2));
         audio.setOnClickListener(v -> {
@@ -1736,25 +2011,318 @@ final class SocialMediaDownloadFlow {
         });
 
         TextView manage = new TextView(activity);
-        manage.setText("إدارة التنزيلات");
+        manage.setText("فتح إدارة التنزيلات");
+        manage.setContentDescription("عرض التنزيلات الحالية والسابقة");
         manage.setTextColor(muted);
         manage.setTextSize(12);
         manage.setGravity(Gravity.CENTER);
-        manage.setPadding(dp(activity, 8), dp(activity, 13), dp(activity, 8), dp(activity, 5));
+        manage.setPadding(dp(activity, 8), dp(activity, 8), dp(activity, 8), dp(activity, 3));
         root.addView(manage, centeredParams());
         manage.setOnClickListener(v -> DownloadManagerDialog.show(activity, "all", referer));
 
-        AlertDialog dialog = new AlertDialog.Builder(activity).setView(root).create();
+        // Keep every quality and action reachable on short phone screens.
+        android.widget.ScrollView chooserScroll = new android.widget.ScrollView(activity);
+        chooserScroll.setFillViewport(true);
+        chooserScroll.setClipToPadding(false);
+        chooserScroll.addView(root, new ViewGroup.LayoutParams(-1, -2));
+        AlertDialog dialog = new AlertDialog.Builder(activity).setView(chooserScroll).create();
         chooserHolder[0] = dialog;
         dialog.setCanceledOnTouchOutside(true);
         dialog.show();
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawableResource(android.R.color.transparent);
-            window.setLayout(Math.min(dp(activity, 390),
-                    activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 28)),
-                    WindowManager.LayoutParams.WRAP_CONTENT);
+            // The reference chooser is a full-height customization screen, not a small modal.
+            // Keep system status/navigation bars visible while allowing the content to use the full app area.
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT);
         }
+    }
+
+
+    private static ExtractionResult mediaMetadataFor(String referer) {
+        return referer == null ? null : PENDING_METADATA.get(referer);
+    }
+
+    /**
+     * Full-screen playback surface modeled on the supplied YTDLnis player reference.
+     * Uses the selected source stream and its request headers; all controls operate on
+     * the actual VideoView rather than being decorative.
+     */
+    private static void showFullscreenPreviewPlayer(Activity activity, Option option,
+            String referer, ExtractionResult metadata) {
+        if (activity == null || activity.isFinishing() || option == null
+                || option.video == null || option.video.trim().isEmpty()) return;
+
+        final Dialog playerDialog = new Dialog(activity);
+        LinearLayout page = new LinearLayout(activity);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(Color.rgb(29, 29, 39));
+        page.setPadding(dp(activity, 10), dp(activity, 12), dp(activity, 10), dp(activity, 10));
+        page.setKeepScreenOn(true);
+
+        TextView title = new TextView(activity);
+        title.setText(option.title == null || option.title.trim().isEmpty()
+                ? "معاينة الفيديو" : option.title);
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(16);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setMaxLines(2);
+        title.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        page.addView(title, new LinearLayout.LayoutParams(-1, dp(activity, 52)));
+
+        FrameLayout videoStage = new FrameLayout(activity);
+        videoStage.setBackgroundColor(Color.BLACK);
+        LinearLayout.LayoutParams stageParams = new LinearLayout.LayoutParams(-1, 0, 1f);
+        stageParams.topMargin = dp(activity, 8);
+        page.addView(videoStage, stageParams);
+        VideoView video = new VideoView(activity);
+        videoStage.addView(video, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        videoStage.setContentDescription("منطقة تشغيل الفيديو");
+
+        LinearLayout controls = new LinearLayout(activity);
+        controls.setOrientation(LinearLayout.VERTICAL);
+        controls.setPadding(dp(activity, 8), dp(activity, 8), dp(activity, 8), dp(activity, 8));
+        controls.setBackgroundColor(Color.rgb(18, 18, 23));
+        controls.setFocusable(true);
+        FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(-1, -2,
+                Gravity.BOTTOM);
+        videoStage.addView(controls, controlsParams);
+
+        SeekBar seek = new SeekBar(activity);
+        seek.setMax(1000);
+        controls.addView(seek, new LinearLayout.LayoutParams(-1, dp(activity, 28)));
+
+        LinearLayout buttons = new LinearLayout(activity);
+        buttons.setGravity(Gravity.CENTER);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        controls.addView(buttons, new LinearLayout.LayoutParams(-1, dp(activity, 58)));
+
+        TextView previous = playerControl(activity, "Ⅰ◀", "السابق");
+        TextView back15 = playerControl(activity, "↶ 15", "رجوع 15 ثانية");
+        TextView playPause = playerControl(activity, "Ⅱ", "إيقاف مؤقت");
+        TextView forward15 = playerControl(activity, "15 ↷", "تقديم 15 ثانية");
+        TextView next = playerControl(activity, "▶Ⅰ", "التالي");
+        TextView settings = playerControl(activity, "⚙", "إعدادات المشغل");
+        TextView[] actions = {previous, back15, playPause, forward15, next, settings};
+        previous.setContentDescription("العودة إلى بداية الفيديو");
+        next.setContentDescription("الانتقال إلى نهاية الفيديو");
+        for (TextView action : actions) {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1f);
+            p.leftMargin = dp(activity, 2);
+            p.rightMargin = dp(activity, 2);
+            buttons.addView(action, p);
+        }
+
+        LinearLayout timeline = new LinearLayout(activity);
+        timeline.setGravity(Gravity.CENTER_VERTICAL);
+        timeline.setOrientation(LinearLayout.HORIZONTAL);
+        TextView elapsed = new TextView(activity);
+        elapsed.setTextColor(Color.WHITE);
+        elapsed.setTextSize(12);
+        elapsed.setText("00:00");
+        TextView duration = new TextView(activity);
+        duration.setTextColor(Color.rgb(180, 182, 194));
+        duration.setTextSize(12);
+        duration.setText("00:00");
+        timeline.addView(elapsed, new LinearLayout.LayoutParams(0, -2, 1f));
+        timeline.addView(duration);
+        controls.addView(timeline);
+
+        LinearLayout footer = new LinearLayout(activity);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+        footer.setPadding(dp(activity, 4), dp(activity, 10), dp(activity, 4), dp(activity, 2));
+        TextView videoAction = playerControl(activity, "▣  فيديو", "تنزيل الفيديو");
+        TextView audioAction = playerControl(activity, "♫  صوت", "تنزيل الصوت");
+        footer.addView(videoAction, new LinearLayout.LayoutParams(0, dp(activity, 48), 1f));
+        footer.addView(audioAction, new LinearLayout.LayoutParams(0, dp(activity, 48), 1f));
+        page.addView(footer);
+
+        playerDialog.setContentView(page);
+        playerDialog.setCancelable(true);
+        playerDialog.setCanceledOnTouchOutside(false);
+        playerDialog.show();
+        Window window = playerDialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawableResource(android.R.color.transparent);
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT);
+            window.setStatusBarColor(Color.rgb(12, 12, 16));
+            window.setNavigationBarColor(Color.rgb(12, 12, 16));
+        }
+
+        final boolean[] repeatEnabled = {false};
+        final Runnable[] updater = new Runnable[1];
+        updater[0] = new Runnable() {
+            @Override public void run() {
+                if (!playerDialog.isShowing()) return;
+                try {
+                    int total = video.getDuration();
+                    int current = video.getCurrentPosition();
+                    if (total > 0) {
+                        seek.setProgress(Math.max(0, Math.min(1000, (int) ((current * 1000L) / total))));
+                        duration.setText(formatPlayerTime(total));
+                        elapsed.setText(formatPlayerTime(current));
+                    }
+                } catch (Exception ignored) { }
+                MAIN.postDelayed(this, 450L);
+            }
+        };
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (fromUser) elapsed.setText(formatPlayerTime(
+                        (int) (video.getDuration() * (progress / 1000f))));
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                int total = video.getDuration();
+                if (total > 0) {
+                    int target = (int) (total * (bar.getProgress() / 1000f));
+                    video.seekTo(Math.max(0, Math.min(total, target)));
+                }
+            }
+        });
+        playPause.setOnClickListener(v -> {
+            if (video.isPlaying()) {
+                video.pause();
+                playPause.setText("▶");
+                playPause.setContentDescription("تشغيل");
+            } else {
+                video.start();
+                playPause.setText("Ⅱ");
+                playPause.setContentDescription("إيقاف مؤقت");
+            }
+        });
+        back15.setOnClickListener(v -> video.seekTo(Math.max(0, video.getCurrentPosition() - 15000)));
+        forward15.setOnClickListener(v -> {
+            int total = video.getDuration();
+            if (total > 0) video.seekTo(Math.min(total, video.getCurrentPosition() + 15000));
+        });
+        previous.setOnClickListener(v -> video.seekTo(0));
+        next.setOnClickListener(v -> {
+            int total = video.getDuration();
+            if (total > 0) video.seekTo(total);
+        });
+        settings.setOnClickListener(v -> new AlertDialog.Builder(activity)
+                .setTitle("إعدادات المشغل")
+                 .setItems(new String[]{"إعادة تشغيل الفيديو", "إيقاف المعاينة",
+                        repeatEnabled[0] ? "إلغاء التكرار" : "تكرار الفيديو", "معلومات الصيغة"}, (d, which) -> {
+                    if (which == 0) { video.seekTo(0); video.start(); playPause.setText("Ⅱ"); }
+                    else if (which == 1) { video.pause(); playPause.setText("▶"); }
+                    else if (which == 2) {
+                        repeatEnabled[0] = !repeatEnabled[0];
+                        video.setOnCompletionListener(mp -> {
+                            if (repeatEnabled[0] && playerDialog.isShowing()) {
+                                video.seekTo(0);
+                                video.start();
+                                playPause.setText("Ⅱ");
+                            } else {
+                                playPause.setText("↻");
+                                playPause.setContentDescription("إعادة تشغيل الفيديو");
+                                seek.setProgress(1000);
+                            }
+                        });
+                        Toast.makeText(activity, repeatEnabled[0] ? "تم تفعيل تكرار الفيديو" : "تم إيقاف تكرار الفيديو", Toast.LENGTH_SHORT).show();
+                    } else {
+                        StringBuilder info = new StringBuilder();
+                        info.append("العنوان: ").append(metadata == null ? option.title : metadata.title);
+                        info.append("\nالجودة: ").append(option.label == null || option.label.trim().isEmpty() ? "غير محددة" : option.label);
+                        info.append("\nالصيغة: ").append(mediaExtension(option.video).toUpperCase(Locale.ROOT));
+                        if (metadata != null) {
+                            if (metadata.durationSeconds > 0) info.append("\nالمدة: ").append(formatPlayerTime((int) Math.min(Integer.MAX_VALUE, metadata.durationSeconds * 1000L)));
+                            if (!metadata.uploader.isEmpty()) info.append("\nالناشر: ").append(metadata.uploader);
+                            if (!metadata.uploadDate.isEmpty()) info.append("\nتاريخ النشر: ").append(metadata.uploadDate);
+                            if (metadata.viewCount > 0) info.append("\nالمشاهدات: ").append(metadata.viewCount);
+                            if (!metadata.mediaId.isEmpty()) info.append("\nمعرّف المصدر: ").append(metadata.mediaId);
+                            if (!metadata.chapters.isEmpty()) info.append("\nالفصول: ").append(metadata.chapters.size());
+                            if (!metadata.subtitles.isEmpty()) info.append("\nالترجمات: ").append(metadata.subtitles.size());
+                        }
+                        new AlertDialog.Builder(activity).setTitle("معلومات الفيديو والصيغة")
+                                .setMessage(info.toString()).setPositiveButton("إغلاق", null).show();
+                    }
+                }).show());
+        videoAction.setOnClickListener(v -> {
+            playerDialog.dismiss();
+            downloadVideo(activity, referer, option,
+                    resolveOutputTemplate(option.title, option, metadata));
+        });
+        audioAction.setOnClickListener(v -> {
+            playerDialog.dismiss();
+            startAudioExtraction(activity, referer, PENDING_OPTIONS.get(referer));
+        });
+        video.setOnPreparedListener(mp -> {
+            mp.setLooping(false);
+            if (!playerDialog.isShowing()) return;
+            video.start();
+            playPause.setText("Ⅱ");
+            MAIN.removeCallbacks(updater[0]);
+            MAIN.post(updater[0]);
+        });
+        video.setOnCompletionListener(mp -> {
+            if (repeatEnabled[0] && playerDialog.isShowing()) {
+                video.seekTo(0);
+                video.start();
+                playPause.setText("Ⅱ");
+            } else {
+                playPause.setText("↻");
+                playPause.setContentDescription("إعادة تشغيل الفيديو");
+                seek.setProgress(1000);
+            }
+        });
+        video.setOnErrorListener((mp, what, extra) -> {
+            MAIN.removeCallbacks(updater[0]);
+            playPause.setText("▶");
+            playPause.setEnabled(false);
+            Toast.makeText(activity, "تعذّر تشغيل المعاينة بهذا المسار.", Toast.LENGTH_LONG).show();
+            return true;
+        });
+        try {
+            if (option.headers != null && !option.headers.isEmpty())
+                video.setVideoURI(Uri.parse(option.video), option.headers);
+            else video.setVideoURI(Uri.parse(option.video));
+        } catch (Exception error) {
+            Toast.makeText(activity, "رابط المعاينة غير صالح.", Toast.LENGTH_LONG).show();
+            playerDialog.dismiss();
+        }
+        playerDialog.setOnDismissListener(d -> {
+            MAIN.removeCallbacks(updater[0]);
+            try { video.stopPlayback(); } catch (Exception ignored) { }
+        });
+    }
+
+    private static TextView playerControl(Activity activity, String label, String description) {
+        TextView control = new TextView(activity);
+        control.setText(label);
+        control.setTextColor(Color.WHITE);
+        control.setTextSize(14);
+        control.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        control.setGravity(Gravity.CENTER);
+        control.setBackground(pillBackground(Color.rgb(43, 43, 57), dp(activity, 13)));
+        control.setContentDescription(description);
+        control.setFocusable(true);
+        return control;
+    }
+
+    private static String formatPlayerTime(int milliseconds) {
+        if (milliseconds < 0) milliseconds = 0;
+        int seconds = milliseconds / 1000;
+        int hours = seconds / 3600;
+        int minutes = (seconds / 60) % 60;
+        int remainder = seconds % 60;
+        return hours > 0 ? String.format(Locale.ROOT, "%02d:%02d:%02d", hours, minutes, remainder)
+                : String.format(Locale.ROOT, "%02d:%02d", minutes, remainder);
+    }
+
+    private static String mediaExtension(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return "";
+        try {
+            String path = Uri.parse(rawUrl).getPath();
+            if (path == null) return "";
+            int dot = path.lastIndexOf('.');
+            if (dot < 0 || dot == path.length() - 1) return "";
+            String extension = path.substring(dot + 1).toLowerCase(Locale.ROOT);
+            return extension.matches("[a-z0-9]{2,6}") ? extension : "";
+        } catch (Exception ignored) { return ""; }
     }
 
     private static Map<String, String> youtubeMediaHeaders(String pageUrl) {
@@ -1812,10 +2380,17 @@ final class SocialMediaDownloadFlow {
                 return;
             }
         }
+        if (!found.isEmpty()) {
+            DownloadDiagnostics.recordExtraction(activity, referer,
+                    "تم العثور بالفعل على مسارات صوت صالحة؛ عرض الاختيارات دون تشغيل محركات إضافية.");
+            finishAudioExtraction(activity, referer, loading, found, capturedHeaders);
+            return;
+        }
         final Map<String, Map<String, String>> audioHeadersForFallback = capturedHeaders;
-        extractAudioWithNewPipe(activity, referer, loading, found, seen,
-                () -> extractAudioWithYoutube(activity, referer, loading, found, seen,
-                        () -> extractAudioWithFastMedia(activity, referer, loading, found, seen, audioHeadersForFallback)));
+        extractAudioWithYtDlp(activity, referer, loading, found, seen, audioHeadersForFallback,
+                () -> extractAudioWithNewPipe(activity, referer, loading, found, seen,
+                        () -> extractAudioWithYoutube(activity, referer, loading, found, seen,
+                                () -> extractAudioWithFastMedia(activity, referer, loading, found, seen, audioHeadersForFallback))));
     }
 
     private static void appendMuxedVideoAudioFallback(List<Option> videoOptions,
@@ -1834,6 +2409,55 @@ final class SocialMediaDownloadFlow {
                     "احتياطي: استخراج الصوت من الفيديو الملتقط"));
             return;
         }
+    }
+
+    private static void extractAudioWithYtDlp(Activity activity, String referer, AlertDialog loading,
+            ArrayList<YoutubeDirectExtractor.QualityOption> found, java.util.Set<String> seen,
+            Map<String, Map<String, String>> capturedHeaders, Runnable next) {
+        if (activity == null || activity.isFinishing() || loading == null || !loading.isShowing()) return;
+        updateExtractionAttempt(loading, 1, isYoutubeUrl(referer) ? 4 : 3,
+                "yt-dlp Audio Extractor");
+        WORKER.execute(() -> YtDlpPackageEngine.extract(activity, referer,
+                new YtDlpPackageEngine.Callback() {
+            @Override public void onProgress(String stage) {
+                DownloadDiagnostics.recordExtraction(activity, referer, "yt-dlp audio: " + stage);
+            }
+            @Override public void onSuccess(ExtractionResult result) {
+                int added = 0;
+                for (ExtractionResult.Format format : result.formats) {
+                    if (format == null) continue;
+                    String audioUrl = format.audioOnly ? format.url : format.audioUrl;
+                    if (audioUrl == null || audioUrl.trim().isEmpty() || !seen.add(audioUrl)) continue;
+                    found.add(new YoutubeDirectExtractor.QualityOption(audioUrl, null,
+                            result.title, "yt-dlp • " + format.label));
+                    if (capturedHeaders != null && format.headers != null && !format.headers.isEmpty())
+                        capturedHeaders.put(audioUrl, new LinkedHashMap<>(format.headers));
+                    added++;
+                }
+                final int addedCount = added;
+                MAIN.post(() -> {
+                    if (activity.isFinishing() || !loading.isShowing()) return;
+                    if (addedCount > 0) {
+                        PENDING_AUDIO_HEADERS.put(referer, capturedHeaders);
+                        DownloadDiagnostics.recordExtraction(activity, referer,
+                                "نجح yt-dlp في تجهيز " + addedCount + " مسار صوت؛ عرضها مباشرة.");
+                        finishAudioExtraction(activity, referer, loading, found, capturedHeaders);
+                    } else {
+                        DownloadDiagnostics.recordExtraction(activity, referer,
+                                "yt-dlp لم يُرجع مسار صوت مستقل؛ تجربة المحرك التالي.");
+                        next.run();
+                    }
+                });
+            }
+            @Override public void onPlaylist(String title,
+                    List<YtDlpPackageEngine.PlaylistEntry> entries, boolean limited) {
+                MAIN.post(next);
+            }
+            @Override public void onFailure(String reason) {
+                DownloadDiagnostics.recordExtraction(activity, referer, "فشل yt-dlp audio: " + reason);
+                MAIN.post(next);
+            }
+        }));
     }
 
     private static void extractAudioWithNewPipe(Activity activity, String referer, AlertDialog loading,
@@ -1943,16 +2567,43 @@ final class SocialMediaDownloadFlow {
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(activity, 18), dp(activity, 16), dp(activity, 18), dp(activity, 14));
-        root.setBackground(pillBackground(Color.WHITE, dp(activity, 20)));
+        root.setBackground(pillBackground(Color.rgb(29, 29, 39), dp(activity, 20)));
         TextView title = new TextView(activity);
         title.setText("اختر جودة الصوت");
-        title.setTextColor(Color.rgb(19, 29, 45));
+        title.setTextColor(Color.rgb(245, 246, 252));
         title.setTextSize(19);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         root.addView(title, centeredParams());
+        TextView audioDetails = new TextView(activity);
+        audioDetails.setText("تظهر جودة المسار ومعدل البت واللغة التي يوفرها المصدر. سيتم حفظ الملف بصيغة MP3.");
+        audioDetails.setTextColor(Color.rgb(174, 178, 194));
+        audioDetails.setTextSize(12);
+        audioDetails.setGravity(Gravity.RIGHT);
+        audioDetails.setPadding(0, dp(activity, 7), 0, dp(activity, 5));
+        root.addView(audioDetails, centeredParams());
+        android.widget.ScrollView choicesScroll = new android.widget.ScrollView(activity);
+        choicesScroll.setFillViewport(false);
+        choicesScroll.setVerticalScrollBarEnabled(true);
         LinearLayout choices = new LinearLayout(activity);
         choices.setOrientation(LinearLayout.VERTICAL);
-        root.addView(choices, centeredParams());
+        choicesScroll.addView(choices, new android.widget.ScrollView.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams choicesParams = new LinearLayout.LayoutParams(-1,
+                Math.min(dp(activity, 270), Math.max(dp(activity, 112),
+                        activity.getResources().getDisplayMetrics().heightPixels / 3)));
+        choicesParams.topMargin = dp(activity, 4);
+        root.addView(choicesScroll, choicesParams);
+        EditText audioOutputName = new EditText(activity);
+        audioOutputName.setSingleLine(true);
+        audioOutputName.setTextColor(Color.rgb(245, 246, 252));
+        audioOutputName.setHintTextColor(Color.rgb(174, 178, 194));
+        audioOutputName.setTextSize(13);
+        audioOutputName.setHint("اسم الصوت أو قالب: {title}_{uploader}_{date}_{id}");
+        audioOutputName.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
+        audioOutputName.setBackground(pillBackground(Color.rgb(43, 43, 57), dp(activity, 12)));
+        LinearLayout.LayoutParams audioNameParams = new LinearLayout.LayoutParams(-1, -2);
+        audioNameParams.topMargin = dp(activity, 8);
+        root.addView(audioOutputName, audioNameParams);
+
         TextView download = new TextView(activity);
         download.setText("تنزيل الصوت المحدد");
         download.setTextColor(Color.WHITE);
@@ -1970,12 +2621,30 @@ final class SocialMediaDownloadFlow {
                 .setNegativeButton("إغلاق", null).create();
         for (int i = 0; i < audioOptions.size(); i++) {
             final int index = i;
-            TextView choice = new TextView(activity);
-            choice.setText("♫   MP3 • " + audioOptions.get(i).quality);
-            choice.setTextColor(Color.rgb(19, 29, 45));
-            choice.setTextSize(14);
-            choice.setPadding(dp(activity, 13), dp(activity, 13), dp(activity, 13), dp(activity, 13));
-            choice.setBackground(pillBackground(Color.rgb(242, 246, 250), dp(activity, 12)));
+            YoutubeDirectExtractor.QualityOption audioOption = audioOptions.get(i);
+            LinearLayout choice = new LinearLayout(activity);
+            choice.setOrientation(LinearLayout.VERTICAL);
+            choice.setGravity(Gravity.CENTER_VERTICAL);
+            choice.setPadding(dp(activity, 13), dp(activity, 11), dp(activity, 13), dp(activity, 11));
+            choice.setBackground(pillBackground(Color.rgb(43, 43, 57), dp(activity, 12)));
+            TextView choiceTitle = new TextView(activity);
+            choiceTitle.setText("♫   " + (audioOption.quality == null || audioOption.quality.trim().isEmpty()
+                    ? "مسار صوت متاح" : audioOption.quality.trim()));
+            choiceTitle.setTextColor(Color.rgb(245, 246, 252));
+            choiceTitle.setTextSize(14);
+            choiceTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            choice.addView(choiceTitle, centeredParams());
+            TextView choiceMeta = new TextView(activity);
+            String audioName = audioOption.title == null ? "" : audioOption.title.trim();
+            String audioFormat = audioFormatFromUrl(audioOption.videoUrl);
+            choiceMeta.setText((audioName.isEmpty() ? "صوت من المصدر" : audioName)
+                    + "  •  " + audioFormat + "  •  " + (i + 1) + "/" + audioOptions.size());
+            choiceMeta.setTextColor(Color.rgb(174, 178, 194));
+            choiceMeta.setTextSize(11);
+            choiceMeta.setMaxLines(2);
+            LinearLayout.LayoutParams choiceMetaParams = centeredParams();
+            choiceMetaParams.topMargin = dp(activity, 3);
+            choice.addView(choiceMeta, choiceMetaParams);
             LinearLayout.LayoutParams choiceParams = new LinearLayout.LayoutParams(-1, -2);
             choiceParams.topMargin = dp(activity, 7);
             choices.addView(choice, choiceParams);
@@ -1984,7 +2653,7 @@ final class SocialMediaDownloadFlow {
                 for (int j = 0; j < choices.getChildCount(); j++) {
                     View child = choices.getChildAt(j);
                     child.setBackground(pillBackground(j == index
-                            ? Color.rgb(222, 244, 248) : Color.rgb(242, 246, 250), dp(activity, 12)));
+                            ? Color.rgb(73, 59, 105) : Color.rgb(43, 43, 57), dp(activity, 12)));
                 }
                 download.setEnabled(true);
                 download.setAlpha(1f);
@@ -1998,8 +2667,11 @@ final class SocialMediaDownloadFlow {
             Map<String, String> headers = capturedHeaders == null ? null : capturedHeaders.get(audioUrl);
             if (headers == null) headers = isYoutubeUrl(referer)
                     ? youtubeMediaHeaders(referer) : java.util.Collections.emptyMap();
+            String requestedName = audioOutputName.getText() == null ? "" : audioOutputName.getText().toString().trim();
+            String finalName = resolveOutputTemplate(requestedName,
+                    new Option("", "", null, selected.title), PENDING_METADATA.get(referer));
             dialog.dismiss();
-            BrowserFileDownloader.startMp3(activity, audioUrl, referer, selected.title, headers);
+            BrowserFileDownloader.startMp3(activity, audioUrl, referer, finalName, headers);
         });
         dialog.show();
         if (dialog.getWindow() != null) {
@@ -2010,18 +2682,97 @@ final class SocialMediaDownloadFlow {
         }
     }
 
+    private static String audioFormatFromUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return "صيغة غير محددة";
+        try {
+            String path = Uri.parse(rawUrl).getLastPathSegment();
+            if (path != null) {
+                int dot = path.lastIndexOf('.');
+                if (dot >= 0 && dot < path.length() - 1) {
+                    String extension = path.substring(dot + 1).replaceAll("[^A-Za-z0-9]", "");
+                    if (!extension.isEmpty() && extension.length() <= 8)
+                        return extension.toUpperCase(Locale.ROOT);
+                }
+            }
+        } catch (Exception ignored) { }
+        String lower = rawUrl.toLowerCase(Locale.ROOT);
+        if (lower.contains("mime=audio%2fwebm") || lower.contains("mime=audio/webm")) return "WEBM";
+        if (lower.contains("mime=audio%2fmp4") || lower.contains("mime=audio/mp4")) return "M4A";
+        return "صيغة المصدر";
+    }
+
+    private static boolean isAdaptiveManifestUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return false;
+        try {
+            String path = Uri.parse(rawUrl).getPath();
+            if (path == null) return false;
+            String lowerPath = path.toLowerCase(Locale.ROOT);
+            return lowerPath.endsWith(".m3u8") || lowerPath.endsWith(".mpd");
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static List<ExtractionResult.Chapter> validChapters(ExtractionResult metadata) {
+        ArrayList<ExtractionResult.Chapter> valid = new ArrayList<>();
+        if (metadata == null || metadata.chapters == null) return valid;
+        for (ExtractionResult.Chapter chapter : metadata.chapters) {
+            if (chapter == null || !Double.isFinite(chapter.startSeconds)
+                    || !Double.isFinite(chapter.endSeconds) || chapter.startSeconds < 0.0d
+                    || chapter.endSeconds - chapter.startSeconds < 0.25d) continue;
+            if (metadata.durationSeconds > 0 && chapter.startSeconds >= metadata.durationSeconds) continue;
+            valid.add(chapter);
+        }
+        return valid;
+    }
+
+    private static String formatChapterTimestamp(double seconds) {
+        long millis = Math.max(0L, Math.round(seconds * 1000.0));
+        long hours = millis / 3600000L;
+        long minutes = (millis / 60000L) % 60L;
+        long wholeSeconds = (millis / 1000L) % 60L;
+        long fraction = millis % 1000L;
+        return hours > 0
+                ? String.format(Locale.ROOT, "%02d:%02d:%02d.%03d", hours, minutes, wholeSeconds, fraction)
+                : String.format(Locale.ROOT, "%02d:%02d.%03d", minutes, wholeSeconds, fraction);
+    }
+
+    private static String resolveOutputTemplate(String template, Option option, ExtractionResult metadata) {
+        if (template == null || template.trim().isEmpty()) return option == null ? "" : option.title;
+        String title = option == null || option.title == null ? "" : option.title;
+        String uploader = metadata == null ? "" : metadata.uploader;
+        String date = metadata == null ? "" : metadata.uploadDate;
+        String id = metadata == null ? "" : metadata.mediaId;
+        String duration = metadata == null ? "" : String.valueOf(metadata.durationSeconds);
+        String resolution = "";
+        if (option != null && option.label != null) {
+            java.util.regex.Matcher match = java.util.regex.Pattern.compile("(\\d{3,4}p)").matcher(option.label);
+            if (match.find()) resolution = match.group(1);
+        }
+        return template.trim().replace("{title}", title).replace("{uploader}", uploader)
+                .replace("{date}", date).replace("{id}", id).replace("{duration}", duration)
+                .replace("{resolution}", resolution);
+    }
+
     private static void downloadVideo(Activity activity, String referer, Option option) {
+        downloadVideo(activity, referer, option, option == null ? null : option.title);
+    }
+
+    private static void downloadVideo(Activity activity, String referer, Option option, String outputTitle) {
         if (option == null || option.video == null) return;
-        boolean adaptive = option.video.toLowerCase(Locale.ROOT).contains(".m3u8")
-                || option.video.toLowerCase(Locale.ROOT).contains(".mpd");
+        String finalTitle = outputTitle == null || outputTitle.trim().isEmpty()
+                ? option.title : outputTitle.trim();
+        if (finalTitle != null && finalTitle.length() > 180)
+            finalTitle = finalTitle.substring(0, 180).trim();
+        boolean adaptive = isAdaptiveManifestUrl(option.video);
         if (adaptive) {
-            BrowserFileDownloader.startAdaptiveVideo(activity, option.video, referer, option.title, option.headers);
+            BrowserFileDownloader.startAdaptiveVideo(activity, option.video, referer, finalTitle, option.headers);
         } else if (option.audio != null && !option.audio.trim().isEmpty()) {
-            BrowserFileDownloader.startMux(activity, option.video, option.audio, referer, option.title,
+            BrowserFileDownloader.startMux(activity, option.video, option.audio, referer, finalTitle,
                     null, option.headers);
         } else {
             BrowserFileDownloader.start(activity, option.video, "video", "video/mp4",
-                    referer, option.title, null, option.headers);
+                    referer, finalTitle, null, option.headers);
         }
     }
 }

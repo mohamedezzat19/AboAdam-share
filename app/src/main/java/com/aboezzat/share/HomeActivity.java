@@ -117,7 +117,12 @@ public final class HomeActivity extends Activity {
     private TextView linkPreviewDuration;
     private LinearLayout extractedPreviewCard;
     private TextView extractedPreviewTitle;
+    private TextView extractedPreviewSource;
     private VideoView extractedPreviewVideo;
+    private TextView previewPlayButton;
+    private LinearLayout qualityOptionsPanel;
+    private String previewMediaUrl = "";
+    private java.util.Map<String, String> previewMediaHeaders = java.util.Collections.emptyMap();
     private MediaController extractedPreviewControls;
     private String previewRequestedUrl = "";
     private final Handler previewHandler = new Handler(Looper.getMainLooper());
@@ -188,6 +193,7 @@ public final class HomeActivity extends Activity {
         refreshReceiverState();
         handlePairIntent(getIntent());
         handleIncomingFiles(getIntent());
+        handleScheduledDownloadIntent(getIntent());
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -195,6 +201,7 @@ public final class HomeActivity extends Activity {
         setIntent(intent);
         handlePairIntent(intent);
         handleIncomingFiles(intent);
+        handleScheduledDownloadIntent(intent);
     }
 
     @Override protected void onResume() {
@@ -208,10 +215,23 @@ public final class HomeActivity extends Activity {
         super.onPause();
     }
 
+    @Override public void onBackPressed() {
+        if (downloaderDrawer != null && downloaderDrawer.isShowing()) {
+            downloaderDrawer.dismiss();
+            return;
+        }
+        super.onBackPressed();
+    }
+
     @Override protected void onDestroy() {
         // The foreground work service owns the transfer lifetime; closing this UI
         // must not cancel an active sender or shut down its background worker.
         mediaExecutor.shutdown();
+        if (downloaderDrawer != null) {
+            try { downloaderDrawer.dismiss(); } catch (Exception ignored) { }
+            downloaderDrawer = null;
+        }
+        previewHandler.removeCallbacks(previewTask);
         if (extractedPreviewVideo != null) {
             try { extractedPreviewVideo.stopPlayback(); } catch (Exception ignored) { }
         }
@@ -242,10 +262,15 @@ public final class HomeActivity extends Activity {
         page.setPadding(dp(18), dp(16), dp(18), dp(18));
         page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         ScrollView pageScroll = new ScrollView(this);
-        pageScroll.setFillViewport(false);
+        pageScroll.setFillViewport(true);
         pageScroll.setClipToPadding(false);
+        pageScroll.setVerticalScrollBarEnabled(false);
+        pageScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        pageScroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         pageScroll.addView(page, new ScrollView.LayoutParams(-1, -2));
         root.addView(pageScroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         bottomNav = new LinearLayout(this);
         root.addView(bottomNav, params(-1, 62, 0, 0, 0, 0));
         setContentView(root);
@@ -254,10 +279,15 @@ public final class HomeActivity extends Activity {
 
     private void switchHomeMode(boolean downloader) {
         downloaderMode = downloader;
+        page.setMinimumHeight(0);
+        page.setGravity(Gravity.TOP);
+        page.setPadding(dp(18), dp(16), dp(18), dp(18));
+        page.setLayoutDirection(downloader ? View.LAYOUT_DIRECTION_LTR : View.LAYOUT_DIRECTION_RTL);
         page.removeAllViews();
         if (downloader) buildDownloaderHome();
         else buildShareHome();
         bottomNav.removeAllViews();
+        bottomNav.setVisibility(downloader ? View.GONE : View.VISIBLE);
         bottomNav.setOrientation(LinearLayout.HORIZONTAL);
         bottomNav.setGravity(Gravity.CENTER);
         bottomNav.setPadding(dp(8), dp(7), dp(8), dp(7));
@@ -337,156 +367,362 @@ public final class HomeActivity extends Activity {
     }
 
     private void buildDownloaderHome() {
-        LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        ImageView logo = new ImageView(this);
-        logo.setImageResource(R.drawable.ic_share_globe);
-        logo.setPadding(dp(10), dp(10), dp(10), dp(10));
-        logo.setBackground(roundGradient(new int[]{Color.rgb(40, 120, 240), Color.rgb(31, 93, 210)}, 14));
-        top.addView(logo, new LinearLayout.LayoutParams(dp(46), dp(46)));
-        LinearLayout brand = new LinearLayout(this);
-        brand.setOrientation(LinearLayout.VERTICAL);
-        brand.setPadding(dp(10), 0, 0, 0);
-        brand.addView(text("AboAdam Share", 19, TEXT, true));
-        brand.addView(text("تنزيل الفيديو والصوت من الإنترنت", 11, MUTED, false));
-        top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
-        ImageView settings = new ImageView(this);
-        settings.setImageResource(R.drawable.ic_share_settings);
-        settings.setPadding(dp(10), dp(10), dp(10), dp(10));
-        settings.setBackground(round(SURFACE_2, 14, Color.rgb(48, 67, 96)));
-        settings.setOnClickListener(v -> showSettingsMenu());
-        top.addView(settings, new LinearLayout.LayoutParams(dp(42), dp(42)));
-        page.addView(top, params(-1, -2, 0, 0, 0, 26));
+        page.setGravity(Gravity.TOP | Gravity.LEFT);
+        page.setMinimumHeight(0);
+        page.setPadding(dp(18), dp(14), dp(18), dp(12));
+        page.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
 
-        page.addView(text("نزّل بالطريقة اللي تناسبك", 24, TEXT, true),
-                params(-1, -2, 0, 0, 0, 8));
-        page.addView(text("شارك رابط الفيديو من أي تطبيق لفتحه هنا مباشرة، أو أدخل الرابط يدويًا لاستخراج الصيغ والجودات المتاحة.",
-                13, MUTED, false), params(-1, -2, 0, 0, 0, 18));
+        LinearLayout brandRow = new LinearLayout(this);
+        brandRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
+        TextView brand = new TextView(this);
+        android.text.SpannableString brandText = new android.text.SpannableString("AboAdam Downloader");
+        brandText.setSpan(new android.text.style.ForegroundColorSpan(Color.rgb(190, 52, 65)),
+                0, "AboAdam".length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        brandText.setSpan(new android.text.style.ForegroundColorSpan(Color.WHITE),
+                "AboAdam ".length(), brandText.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        brand.setText(brandText);
+        brand.setTextSize(22);
+        brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        brandRow.addView(brand);
+        page.addView(brandRow, params(-1, dp(32), 0, 0, 0, 7));
 
-        LinearLayout inputCard = new LinearLayout(this);
-        inputCard.setOrientation(LinearLayout.VERTICAL);
-        inputCard.setPadding(dp(14), dp(14), dp(14), dp(14));
-        inputCard.setBackground(round(SURFACE_2, 18, Color.rgb(48, 68, 98)));
-        inputCard.addView(text("رابط الفيديو أو صفحة المنصة", 14, TEXT, true));
+        LinearLayout inputRow = new LinearLayout(this);
+        inputRow.setOrientation(LinearLayout.HORIZONTAL);
+        inputRow.setGravity(Gravity.CENTER_VERTICAL);
+        inputRow.setPadding(dp(4), 0, dp(4), 0);
+        inputRow.setBackground(round(Color.rgb(24, 26, 33), 24, Color.rgb(35, 38, 47)));
+
+        // Keep the original right-side navigation drawer entry point in the
+        // compact search bar; changing the search design must not remove the drawer.
+        TextView menu = text("⋮", 23, MUTED, true);
+        menu.setGravity(Gravity.CENTER);
+        menu.setContentDescription("فتح القائمة الجانبية");
+        menu.setClickable(true);
+        menu.setFocusable(true);
+        inputRow.addView(menu, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        menu.setOnClickListener(v -> showDownloaderDrawer());
+
         EditText url = new EditText(this);
         url.setSingleLine(true);
         url.setTextColor(TEXT);
-        url.setHintTextColor(MUTED);
-        url.setHint("الصق رابط YouTube أو Facebook أو غيره");
-        url.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        url.setImeOptions(EditorInfo.IME_ACTION_GO);
-        inputCard.addView(urlInputRow(url), params(-1, 52, 0, 8, 0, 10));
-        Button analyze = new Button(this);
-        analyze.setText("تحليل الرابط واختيار الجودة");
-        analyze.setOnClickListener(v -> startDownloadFromInput(url));
+        url.setHintTextColor(Color.rgb(126, 129, 139));
+        url.setTextSize(16);
+        url.setHint("ألصق رابط الفيديو هنا");
+        url.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        url.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        url.setBackgroundColor(Color.TRANSPARENT);
+        url.setPadding(dp(8), 0, dp(8), 0);
+        inputRow.addView(url, new LinearLayout.LayoutParams(0, dp(24), 1f));
+
+        TextView clear = text("×", 22, MUTED, true);
+        clear.setGravity(Gravity.CENTER);
+        clear.setContentDescription("مسح رابط البحث");
+        clear.setMinWidth(dp(28));
+        inputRow.addView(clear, new LinearLayout.LayoutParams(dp(28), dp(30)));
+        clear.setOnClickListener(v -> {
+            url.setText("");
+            previewRequestedUrl = "";
+            previewMediaUrl = "";
+            previewMediaHeaders = java.util.Collections.emptyMap();
+            videoChoices = java.util.Collections.emptyList();
+            audioAvailableForPreview = false;
+            if (linkPreviewCard != null) linkPreviewCard.setVisibility(View.GONE);
+            if (extractedPreviewCard != null) extractedPreviewCard.setVisibility(View.GONE);
+            if (qualityOptionsPanel != null) qualityOptionsPanel.setVisibility(View.GONE);
+            url.requestFocus();
+        });
+
+        TextView search = text("⌕", 27, MUTED, true);
+        search.setGravity(Gravity.CENTER);
+        search.setContentDescription("بحث واستخراج");
+        inputRow.addView(search, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        search.setOnClickListener(v -> startDownloadFromInput(url));
+        page.addView(inputRow, params(-1, dp(32), 0, 0, 0, 9));
+
+        linkPreviewCard = new LinearLayout(this);
+        linkPreviewCard.setOrientation(LinearLayout.VERTICAL);
+        linkPreviewCard.setBackground(round(SURFACE, 18, Color.rgb(48, 68, 98)));
+        FrameLayout previewStage = new FrameLayout(this);
+        previewStage.setBackground(round(Color.rgb(18, 20, 26), 14, Color.TRANSPARENT));
+        linkPreviewImage = new ImageView(this);
+        linkPreviewImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        linkPreviewImage.setBackgroundColor(Color.BLACK);
+        linkPreviewImage.setContentDescription("صورة مصغرة ثابتة للفيديو");
+        previewStage.addView(linkPreviewImage, new FrameLayout.LayoutParams(-1, -1));
+        int previewWidth = Math.max(1, getResources().getDisplayMetrics().widthPixels - dp(36));
+        int previewHeight = Math.min(dp(190), Math.max(dp(130), previewWidth * 9 / 16));
+
+        linkPreviewTitle = text("", 15, Color.WHITE, true);
+        linkPreviewTitle.setMaxLines(3);
+        linkPreviewTitle.setShadowLayer(dp(3), 0, dp(1), Color.BLACK);
+        linkPreviewTitle.setPadding(dp(12), dp(10), dp(12), dp(10));
+        linkPreviewTitle.setBackground(new android.graphics.drawable.ColorDrawable(0x66000000));
+        FrameLayout.LayoutParams titleOverlay = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.LEFT);
+        previewStage.addView(linkPreviewTitle, titleOverlay);
+
+        linkPreviewDuration = text("", 12, Color.WHITE, true);
+        linkPreviewDuration.setPadding(dp(8), dp(5), dp(8), dp(5));
+        linkPreviewDuration.setBackground(round(0x99000000, 8, Color.TRANSPARENT));
+        FrameLayout.LayoutParams durationOverlay = new FrameLayout.LayoutParams(-2, -2, Gravity.RIGHT | Gravity.BOTTOM);
+        durationOverlay.setMargins(0, 0, dp(10), dp(10));
+        previewStage.addView(linkPreviewDuration, durationOverlay);
+
+        LinearLayout mediaActions = new LinearLayout(this);
+        mediaActions.setOrientation(LinearLayout.HORIZONTAL);
+        mediaActions.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+        mediaActions.setPadding(dp(14), dp(8), dp(14), dp(8));
+        TextView videoAction = text("▣", 25, Color.WHITE, true);
+        videoAction.setGravity(Gravity.CENTER);
+        videoAction.setBackground(round(SURFACE_2, 16, Color.rgb(40, 46, 65)));
+        mediaActions.addView(videoAction, new LinearLayout.LayoutParams(dp(62), dp(62)));
+        videoAction.setOnClickListener(v -> showQualityOptions(videoChoices, audioAvailableForPreview, previewRequestedUrl));
+        TextView audioAction = text("♫", 27, Color.WHITE, true);
+        audioAction.setGravity(Gravity.CENTER);
+        audioAction.setBackground(round(SURFACE_2, 16, Color.rgb(40, 46, 65)));
+        LinearLayout.LayoutParams audioLp = new LinearLayout.LayoutParams(dp(62), dp(62));
+        audioLp.leftMargin = dp(8);
+        mediaActions.addView(audioAction, audioLp);
+        audioAction.setOnClickListener(v -> showAudioChoices(previewRequestedUrl));
+        FrameLayout.LayoutParams mediaActionsOverlay = new FrameLayout.LayoutParams(-2, -2, Gravity.LEFT | Gravity.BOTTOM);
+        mediaActionsOverlay.setMargins(dp(10), 0, 0, dp(10));
+        previewStage.addView(mediaActions, mediaActionsOverlay);
+        linkPreviewCard.addView(previewStage, new LinearLayout.LayoutParams(-1, previewHeight));
+        page.addView(linkPreviewCard, params(-1, -2, 0, 0, 0, 9));
+        linkPreviewCard.setVisibility(View.GONE);
+        previewStage.setOnClickListener(v -> revealPreviewPlayer());
+        linkPreviewImage.setOnClickListener(v -> revealPreviewPlayer());
+        linkPreviewImage.setFocusable(true);
+        linkPreviewImage.setClickable(true);
+
+        extractedPreviewCard = new LinearLayout(this);
+        extractedPreviewCard.setOrientation(LinearLayout.VERTICAL);
+        extractedPreviewCard.setPadding(dp(12), dp(10), dp(12), dp(12));
+        extractedPreviewCard.setBackground(round(Color.rgb(29, 31, 41), 16, Color.rgb(54, 57, 70)));
+        extractedPreviewTitle = text("", 16, TEXT, true);
+        extractedPreviewCard.addView(extractedPreviewTitle, params(-1, -2, 0, 0, 0, 5));
+        extractedPreviewSource = text("", 13, Color.rgb(151, 185, 255), false);
+        extractedPreviewSource.setMaxLines(2);
+        extractedPreviewSource.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        extractedPreviewSource.setOnClickListener(v -> {
+            if (previewRequestedUrl == null || previewRequestedUrl.trim().isEmpty()) return;
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(previewRequestedUrl))); }
+            catch (Exception ignored) { toast("تعذّر فتح رابط المصدر."); }
+        });
+        extractedPreviewCard.addView(extractedPreviewSource, params(-1, -2, 0, 0, 0, 10));
+        extractedPreviewVideo = new VideoView(this);
+        int playerHeight = Math.min(dp(168), Math.max(dp(120),
+                getResources().getDisplayMetrics().heightPixels / 4));
+        extractedPreviewVideo.setBackgroundColor(Color.BLACK);
+        extractedPreviewCard.addView(extractedPreviewVideo, params(-1, playerHeight, 0, 0, 0, 0));
+        extractedPreviewControls = new MediaController(this);
+        extractedPreviewControls.setAnchorView(extractedPreviewVideo);
+        extractedPreviewVideo.setMediaController(extractedPreviewControls);
+        extractedPreviewVideo.setOnPreparedListener(player -> {
+            // Preparing the inline player must never start playback. The thumbnail
+            // remains visible and the user starts video only with the play control.
+            player.setLooping(false);
+            if (extractedPreviewControls != null) extractedPreviewControls.show(0);
+        });
+        extractedPreviewVideo.setOnClickListener(v -> {
+            if (extractedPreviewControls != null) extractedPreviewControls.show(0);
+        });
+        extractedPreviewVideo.setOnCompletionListener(player -> {
+            try { extractedPreviewVideo.pause(); } catch (Exception ignored) { }
+        });
+        extractedPreviewVideo.setOnErrorListener((player, what, extra) -> {
+            toast("تعذّر تشغيل معاينة الفيديو بهذا المسار.");
+            return true;
+        });
+        extractedPreviewCard.setVisibility(View.GONE);
+        page.addView(extractedPreviewCard, params(-1, -2, 0, 0, 0, 12));
+
+        qualityOptionsPanel = new LinearLayout(this);
+        qualityOptionsPanel.setOrientation(LinearLayout.VERTICAL);
+        qualityOptionsPanel.setVisibility(View.GONE);
+        page.addView(qualityOptionsPanel, params(-1, -2, 0, 0, 0, 0));
+
+        linkPreviewCard.setTag(url);
+        url.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence value, int start, int before, int count) {
+                previewRequestedUrl = "";
+                previewMediaUrl = "";
+                videoChoices = java.util.Collections.emptyList();
+                audioAvailableForPreview = false;
+                qualityOptionsPanel.setVisibility(View.GONE);
+                extractedPreviewCard.setVisibility(View.GONE);
+                linkPreviewCard.setVisibility(View.GONE);
+            }
+            @Override public void afterTextChanged(android.text.Editable value) {}
+        });
         url.setOnEditorActionListener((v, actionId, event) -> {
             boolean enter = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
                     && event.getAction() == KeyEvent.ACTION_DOWN;
-            if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE
-                    || actionId == EditorInfo.IME_ACTION_SEARCH || enter) {
+            boolean imeAction = actionId == EditorInfo.IME_ACTION_SEARCH
+                    || actionId == EditorInfo.IME_ACTION_GO
+                    || actionId == EditorInfo.IME_ACTION_DONE
+                    || actionId == EditorInfo.IME_ACTION_UNSPECIFIED;
+            if (imeAction || enter) {
                 startDownloadFromInput(url);
                 return true;
             }
             return false;
         });
-        inputCard.addView(analyze, params(-1, 50, 0, 0, 0, 0));
-        page.addView(inputCard, params(-1, -2, 0, 0, 0, 12));
+        // Use the IME action as the single submit path; a parallel key listener
+        // caused duplicate extraction starts on keyboards that emit both callbacks.
+    }
 
-        linkPreviewCard = new LinearLayout(this);
-        linkPreviewCard.setOrientation(LinearLayout.VERTICAL);
-        linkPreviewCard.setPadding(dp(11), dp(11), dp(11), dp(11));
-        linkPreviewCard.setBackground(round(SURFACE_2, 16, Color.rgb(48, 68, 98)));
-        LinearLayout previewHeader = new LinearLayout(this);
-        previewHeader.setOrientation(LinearLayout.HORIZONTAL);
-        previewHeader.setGravity(Gravity.CENTER_VERTICAL);
-        linkPreviewImage = new ImageView(this);
-        linkPreviewImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        linkPreviewImage.setBackground(round(SURFACE, 10, Color.rgb(55, 76, 108)));
-        previewHeader.addView(linkPreviewImage, new LinearLayout.LayoutParams(dp(112), dp(72)));
-        LinearLayout previewInfo = new LinearLayout(this);
-        previewInfo.setOrientation(LinearLayout.VERTICAL);
-        previewInfo.setPadding(dp(11), 0, 0, 0);
-        linkPreviewTitle = text("معاينة الرابط ستظهر هنا", 14, TEXT, true);
-        linkPreviewTitle.setMaxLines(2);
-        previewInfo.addView(linkPreviewTitle);
-        linkPreviewDuration = text("الصق رابطًا لعرض العنوان والصورة المصغّرة", 11, MUTED, false);
-        LinearLayout.LayoutParams previewSub = params(-1, -2, 0, 0, 0, 0);
-        previewSub.topMargin = dp(5);
-        previewInfo.addView(linkPreviewDuration, previewSub);
-        previewHeader.addView(previewInfo, new LinearLayout.LayoutParams(0, -2, 1));
-        linkPreviewCard.addView(previewHeader, params(-1, -2, 0, 0, 0, 0));
-        linkPreviewCard.setVisibility(View.GONE);
-        linkPreviewCard.setTag(url);
-        page.addView(linkPreviewCard, params(-1, -2, 0, 0, 0, 8));
+    private java.util.List<SocialMediaDownloadFlow.FormatChoice> videoChoices = java.util.Collections.emptyList();
+    private boolean audioAvailableForPreview;
 
-        extractedPreviewCard = new LinearLayout(this);
-        extractedPreviewCard.setOrientation(LinearLayout.VERTICAL);
-        extractedPreviewCard.setPadding(dp(11), dp(10), dp(11), dp(10));
-        extractedPreviewCard.setBackground(round(SURFACE_2, 16, Color.rgb(48, 68, 98)));
-        extractedPreviewTitle = text("معاينة الفيديو المستخرج", 13, TEXT, true);
-        extractedPreviewCard.addView(extractedPreviewTitle, params(-1, -2, 0, 0, 0, 0));
-        FrameLayout extractedFrame = new FrameLayout(this);
-        extractedFrame.setBackgroundColor(Color.BLACK);
-        LinearLayout.LayoutParams extractedFrameParams = params(-1, dp(205), 0, 0, 0, 0);
-        extractedFrameParams.topMargin = dp(8);
-        extractedPreviewCard.addView(extractedFrame, extractedFrameParams);
-        extractedPreviewVideo = new VideoView(this);
-        extractedFrame.addView(extractedPreviewVideo, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
-        extractedPreviewControls = new MediaController(this);
-        extractedPreviewControls.setAnchorView(extractedFrame);
-        extractedPreviewVideo.setMediaController(extractedPreviewControls);
-        extractedPreviewVideo.setOnPreparedListener(player -> {
-            player.setLooping(false);
+    private void revealPreviewPlayer() {
+        if (previewMediaUrl == null || previewMediaUrl.trim().isEmpty()) {
+            toast("انتظر حتى يكتمل استخراج معاينة الفيديو.");
+            return;
+        }
+        extractedPreviewTitle.setText(linkPreviewTitle == null || linkPreviewTitle.getText().length() == 0
+                ? "معاينة الفيديو" : linkPreviewTitle.getText());
+        extractedPreviewSource.setText(previewRequestedUrl);
+        extractedPreviewCard.setVisibility(View.VISIBLE);
+        // Keep the poster/thumbnail fixed above the player. Preparing the player
+        // is separate from starting playback; MediaController owns the Play action.
+        if (extractedPreviewVideo.getTag() == null
+                || !previewMediaUrl.equals(extractedPreviewVideo.getTag())) {
+            extractedPreviewVideo.setTag(previewMediaUrl);
+            preparePreviewPlayer();
+        } else if (extractedPreviewControls != null) {
             extractedPreviewControls.show(0);
-        });
-        extractedPreviewVideo.setOnErrorListener((player, what, extra) -> {
-            toast("تعذرت معاينة هذا المسار على المشغل الداخلي؛ جرّب اختيار جودة أخرى.");
-            return true;
-        });
-        extractedPreviewCard.setVisibility(View.GONE);
-        LinearLayout.LayoutParams embeddedPreviewParams = params(-1, -2, 0, 0, 0, 12);
-        linkPreviewCard.addView(extractedPreviewCard, embeddedPreviewParams);
+        }
+    }
 
-        url.addTextChangedListener(new android.text.TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence value, int start, int before, int count) {
-                previewHandler.removeCallbacks(previewTask);
-                String candidate = value == null ? "" : value.toString().trim();
-                if (extractedPreviewVideo != null) {
-                    try { extractedPreviewVideo.stopPlayback(); } catch (Exception ignored) { }
-                    extractedPreviewCard.setVisibility(View.GONE);
-                }
-                if (candidate.isEmpty()) {
-                    linkPreviewCard.setVisibility(View.GONE);
-                } else {
-                    linkPreviewCard.setVisibility(View.VISIBLE);
-                    linkPreviewImage.setImageDrawable(null);
-                    linkPreviewTitle.setText("جاري قراءة بيانات الرابط…");
-                    linkPreviewDuration.setText("نجهّز معاينة الصفحة");
-                    previewHandler.postDelayed(previewTask, 650L);
-                }
-            }
-            @Override public void afterTextChanged(android.text.Editable value) {}
-        });
+    private void showAudioChoices(String sourceUrl) {
+        if (sourceUrl == null || sourceUrl.trim().isEmpty()) return;
+        // One tap on the music button starts audio-format discovery. The extractor
+        // presents the real available audio choices when it has them; no fake MP3
+        // choice is shown before the source has been inspected.
+        SocialMediaDownloadFlow.startAudioOnly(this, sourceUrl);
+    }
 
-        page.addView(sectionTitle("التنزيلات", "تابع الملفات التي يجري تنزيلها أو اكتملت"),
-                params(-1, -2, 0, 0, 0, 8));
-        page.addView(actionCard("سجل التنزيلات", "التقدم والملفات المكتملة وإدارة التنزيل", 
-                R.drawable.ic_share_history, new int[]{Color.rgb(34, 105, 160), Color.rgb(25, 66, 118)},
-                () -> DownloadManagerDialog.show(this, "all", "")),
-                new LinearLayout.LayoutParams(-1, dp(118)));
-        page.addView(text("للتنزيل من منصات التواصل: افتح الفيديو ثم مشاركة ← AboAdam Share. ستظهر خيارات الفيديو والصوت والجودات التي يوفرها المصدر.",
-                12, MUTED, false), params(-1, -2, 0, 0, 0, 18));
+    private void preparePreviewPlayer() {
+        if (previewMediaUrl == null || previewMediaUrl.trim().isEmpty()
+                || extractedPreviewVideo == null) return;
+        try {
+            extractedPreviewVideo.setVisibility(View.VISIBLE);
+            extractedPreviewVideo.setOnPreparedListener(player -> {
+                player.setLooping(false);
+                // Do not call start() here: playback is always user initiated.
+                if (extractedPreviewControls != null) extractedPreviewControls.show(0);
+            });
+            extractedPreviewVideo.setOnErrorListener((player, what, extra) -> {
+                extractedPreviewVideo.setVisibility(View.GONE);
+                extractedPreviewVideo.setTag(null);
+                toast("تعذّر تشغيل معاينة الفيديو بهذا المسار.");
+                return true;
+            });
+            extractedPreviewVideo.setVideoURI(Uri.parse(previewMediaUrl), previewMediaHeaders);
+        } catch (Exception error) {
+            extractedPreviewVideo.setVisibility(View.GONE);
+            extractedPreviewVideo.setTag(null);
+            toast("تعذّر تجهيز معاينة الفيديو.");
+        }
+    }
+
+    private void showQualityOptions(java.util.List<SocialMediaDownloadFlow.FormatChoice> choices,
+                                    boolean audioAvailable, String sourceUrl) {
+        if (sourceUrl == null || sourceUrl.trim().isEmpty()) return;
+        if (choices == null || choices.isEmpty()) {
+            new AlertDialog.Builder(this).setTitle("جودات الفيديو")
+                    .setMessage("لم تكتمل قراءة الجودات لهذا الرابط بعد. انتظر لحظات ثم اضغط زر الفيديو مرة أخرى، أو أرسل تقرير التشخيص إذا استمرت المشكلة.")
+                    .setPositiveButton("حسنًا", null).show();
+            return;
+        }
+        java.util.ArrayList<String> labels = new java.util.ArrayList<>();
+        for (SocialMediaDownloadFlow.FormatChoice choice : choices) labels.add(choice.details);
+        new AlertDialog.Builder(this).setTitle("جودات الفيديو والإعدادات")
+                .setItems(labels.toArray(new String[0]), (dialog, which) ->
+                        SocialMediaDownloadFlow.downloadOption(this, sourceUrl, choices.get(which).index))
+                .setNegativeButton("إغلاق", null).show();
+    }
+
+    private android.widget.PopupWindow downloaderDrawer;
+
+    private void showDownloaderDrawer() {
+        if (downloaderDrawer != null && downloaderDrawer.isShowing()) {
+            downloaderDrawer.dismiss();
+            return;
+        }
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(18), dp(24), dp(18), dp(18));
+        panel.setBackground(round(SURFACE, 0, Color.rgb(76, 91, 119)));
+        panel.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        TextView heading = text("AboAdam Downloader", 18, TEXT, true);
+        panel.addView(heading, params(-1, -2, 0, 0, 0, 20));
+        panel.addView(drawerAction("التنزيلات والسجل", R.drawable.ic_share_history, () -> {
+            if (downloaderDrawer != null) downloaderDrawer.dismiss();
+            DownloadManagerDialog.show(this, "all", "");
+        }));
+        panel.addView(drawerAction("قائمة انتظار التنزيلات", R.drawable.ic_share_history, () -> {
+            if (downloaderDrawer != null) downloaderDrawer.dismiss();
+            DownloadManagerDialog.showQueued(this);
+        }));
+        panel.addView(drawerAction("جدولة التنزيلات", R.drawable.ic_share_history, () -> {
+            if (downloaderDrawer != null) downloaderDrawer.dismiss();
+            DownloadScheduler.show(this);
+        }));
+        panel.addView(drawerAction("محركات الاستخراج", R.drawable.ic_share_settings, () -> {
+            if (downloaderDrawer != null) downloaderDrawer.dismiss();
+            ExtractorSettingsDialog.show(this);
+        }));
+        panel.addView(drawerAction("تقارير الأعطال", R.drawable.ic_share_history, () -> {
+            if (downloaderDrawer != null) downloaderDrawer.dismiss();
+            showAllDiagnosticReports();
+        }));
+        panel.addView(drawerAction("الإعدادات", R.drawable.ic_share_settings, () -> {
+            if (downloaderDrawer != null) downloaderDrawer.dismiss();
+            showSettingsMenu();
+        }));
+        int drawerWidth = Math.min(dp(320), Math.max(dp(248),
+                getResources().getDisplayMetrics().widthPixels - dp(48)));
+        downloaderDrawer = new android.widget.PopupWindow(panel, drawerWidth,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, true);
+        downloaderDrawer.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        downloaderDrawer.setOutsideTouchable(true);
+        downloaderDrawer.setFocusable(true);
+        downloaderDrawer.setTouchable(true);
+        downloaderDrawer.setElevation(dp(18));
+        downloaderDrawer.setAnimationStyle(android.R.style.Animation_Dialog);
+        downloaderDrawer.showAtLocation(root, Gravity.RIGHT | Gravity.TOP, 0, 0);
+    }
+
+    private View drawerAction(String label, int icon, Runnable action) {
+        LinearLayout item = new LinearLayout(this);
+        item.setGravity(Gravity.CENTER_VERTICAL);
+        item.setOrientation(LinearLayout.HORIZONTAL);
+        item.setPadding(dp(12), dp(13), dp(12), dp(13));
+        item.setBackground(round(SURFACE_2, 13, Color.rgb(65, 81, 108)));
+        ImageView image = new ImageView(this);
+        image.setImageResource(icon);
+        item.addView(image, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        TextView title = text(label, 14, TEXT, true);
+        title.setPadding(dp(12), 0, 0, 0);
+        item.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams lp = params(-1, -2, 0, 0, 0, 9);
+        item.setOnClickListener(v -> action.run());
+        item.setFocusable(true);
+        item.setClickable(true);
+        item.setLayoutParams(lp);
+        return item;
     }
 
     private void loadLinkPreview(String rawUrl) {
         String url = SocialMediaDownloadFlow.findUrl(rawUrl);
         if (url == null || linkPreviewCard == null) return;
-        if (url.equals(previewRequestedUrl)) return;
+        // startDownloadFromInput sets previewRequestedUrl before calling this method.
+        // Do not skip metadata loading for that same URL, or the thumbnail never appears.
         previewRequestedUrl = url;
-        linkPreviewTitle.setText("جاري جلب عنوان الفيديو…");
-        linkPreviewDuration.setText(Uri.parse(url).getHost());
+        // Metadata lookup is silent; only the thumbnail is rendered when ready.
         mediaExecutor.execute(() -> {
             String title = "";
             String imageUrl = "";
@@ -525,10 +761,21 @@ public final class HomeActivity extends Activity {
             final String foundDuration = duration;
             main.post(() -> {
                 if (isFinishing() || linkPreviewCard == null || !url.equals(previewRequestedUrl)) return;
-                linkPreviewTitle.setText(foundTitle.isEmpty() ? "تعذّر قراءة عنوان الصفحة" : foundTitle);
-                String sub = Uri.parse(url).getHost();
-                if (!foundDuration.isEmpty()) sub += " • " + formatPreviewDuration(foundDuration);
-                linkPreviewDuration.setText(sub);
+                if (!foundTitle.isEmpty()) {
+                    linkPreviewTitle.setText(foundTitle);
+                    linkPreviewTitle.setVisibility(View.VISIBLE);
+                } else {
+                    linkPreviewTitle.setText("");
+                    linkPreviewTitle.setVisibility(View.GONE);
+                }
+                String formattedDuration = formatPreviewDuration(foundDuration);
+                if (!formattedDuration.isEmpty()) {
+                    linkPreviewDuration.setText(formattedDuration);
+                    linkPreviewDuration.setVisibility(View.VISIBLE);
+                } else {
+                    linkPreviewDuration.setText("");
+                    linkPreviewDuration.setVisibility(View.GONE);
+                }
                 if (!foundImage.isEmpty()) loadPreviewImage(foundImage, url);
             });
         });
@@ -853,12 +1100,14 @@ public final class HomeActivity extends Activity {
 
     private void showSettingsMenu() {
         new AlertDialog.Builder(this).setTitle("الإعدادات")
-                .setItems(new String[]{"البحث عن التحديثات", "المحركات", "تقارير الأعطال", "معلومات التطبيق"}, (dialog, which) -> {
+                .setItems(new String[]{"البحث عن التحديثات", "جدولة التنزيلات", "المحركات", "تقارير الأعطال", "معلومات التطبيق"}, (dialog, which) -> {
                     if (which == 0) {
                         new AppUpdater(this).checkForUpdate(true);
                     } else if (which == 1) {
-                        ExtractorSettingsDialog.show(this);
+                        DownloadScheduler.show(this);
                     } else if (which == 2) {
+                        ExtractorSettingsDialog.show(this);
+                    } else if (which == 3) {
                         showAllDiagnosticReports();
                     } else {
                         new AlertDialog.Builder(this)
@@ -1285,7 +1534,39 @@ public final class HomeActivity extends Activity {
         clear.setFocusable(true);
         clear.setClickable(true);
         clear.setPadding(dp(12), 0, dp(12), 0);
-        row.addView(clear, new LinearLayout.LayoutParams(dp(46), -1));
+        TextView paste = new TextView(this);
+        paste.setText("لصق");
+        paste.setTextColor(CYAN);
+        paste.setTextSize(12);
+        paste.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        paste.setGravity(Gravity.CENTER);
+        paste.setContentDescription("لصق رابط من الحافظة");
+        paste.setFocusable(true);
+        paste.setClickable(true);
+        paste.setPadding(dp(8), 0, dp(8), 0);
+        row.addView(paste, new LinearLayout.LayoutParams(dp(48), -1));
+        paste.setOnClickListener(v -> {
+            try {
+                android.content.ClipboardManager clipboard =
+                        (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                android.content.ClipData clip = clipboard == null ? null : clipboard.getPrimaryClip();
+                if (clip == null || clip.getItemCount() == 0) {
+                    toast("الحافظة لا تحتوي على رابط.");
+                    return;
+                }
+                CharSequence value = clip.getItemAt(0).coerceToText(this);
+                if (value == null || value.toString().trim().isEmpty()) {
+                    toast("الحافظة لا تحتوي على نص.");
+                    return;
+                }
+                editText.setText(value.toString().trim());
+                editText.setSelection(editText.length());
+                editText.requestFocus();
+            } catch (Exception error) {
+                toast("تعذر قراءة الحافظة.");
+            }
+        });
+        row.addView(clear, new LinearLayout.LayoutParams(dp(42), -1));
         clear.setOnClickListener(v -> {
             editText.setText("");
             editText.requestFocus();
@@ -1293,39 +1574,91 @@ public final class HomeActivity extends Activity {
         return row;
     }
 
-    private void startDownloadFromInput(EditText editText) {
-        String value = SocialMediaDownloadFlow.findUrl(editText.getText());
-        if (value == null) {
-            toast("اكتب رابطًا صحيحًا أولًا");
-            return;
-        }
+    private void hideKeyboard(View view) {
         try {
             InputMethodManager keyboard = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-            if (keyboard != null) keyboard.hideSoftInputFromWindow(editText.getWindowToken(), 0);
+            if (keyboard != null && view != null)
+                keyboard.hideSoftInputFromWindow(view.getWindowToken(), 0);
         } catch (Exception ignored) { }
-        if (SocialMediaDownloadFlow.isSupportedPage(value)) {
-            previewRequestedUrl = value;
-            SocialMediaDownloadFlow.start(this, value, (title, mediaUrl, headers) ->
-                    main.post(() -> showExtractedPreview(value, title, mediaUrl, headers)));
-        } else BrowserFileDownloader.start(this, value, "video", "video/mp4", value);
+    }
+
+    private void startDownloadFromInput(EditText editText) {
+        if (editText == null) return;
+        String raw = editText.getText() == null ? "" : editText.getText().toString().trim();
+        String value = SocialMediaDownloadFlow.findUrl(raw);
+        if (value == null) {
+            toast("اكتب رابطًا صحيحًا يبدأ بـ https:// أو http://");
+            editText.requestFocus();
+            return;
+        }
+        hideKeyboard(editText);
+        editText.clearFocus();
+        // Keep the viewport anchored at the top; results are inserted directly
+        // beneath the search field instead of jumping the whole page.
+        previewRequestedUrl = value;
+        previewMediaUrl = "";
+        previewMediaHeaders = java.util.Collections.emptyMap();
+        videoChoices = java.util.Collections.emptyList();
+        audioAvailableForPreview = false;
+        if (qualityOptionsPanel != null) qualityOptionsPanel.setVisibility(View.GONE);
+        if (extractedPreviewCard != null) extractedPreviewCard.setVisibility(View.GONE);
+        if (linkPreviewCard != null) linkPreviewCard.setVisibility(View.VISIBLE);
+
+        try {
+            if (SocialMediaDownloadFlow.isSupportedPage(value)) {
+                loadLinkPreview(value);
+                SocialMediaDownloadFlow.start(this, value, new SocialMediaDownloadFlow.PreviewListener() {
+                    @Override public void onPreviewReady(String title, String mediaUrl,
+                                                         java.util.Map<String, String> headers) {
+                        main.post(() -> {
+                            if (!isFinishing() && value.equals(previewRequestedUrl)) {
+                                showExtractedPreview(value, title, mediaUrl, headers);
+                                if (linkPreviewCard != null) linkPreviewCard.setVisibility(View.VISIBLE);
+                            }
+                        });
+                    }
+                    @Override public void onOptionsReady(
+                            java.util.List<SocialMediaDownloadFlow.FormatChoice> choices,
+                            boolean audioAvailable) {
+                        main.post(() -> {
+                            if (!isFinishing() && value.equals(previewRequestedUrl)) {
+                                videoChoices = choices == null ? java.util.Collections.emptyList()
+                                        : new java.util.ArrayList<>(choices);
+                                audioAvailableForPreview = audioAvailable;
+                                if (videoChoices.isEmpty() && !audioAvailable)
+                                    toast("لم تصل جودات من المصدر حتى الآن. راجع تقرير التشخيص.");
+                            }
+                        });
+                    }
+                });
+            } else {
+                BrowserFileDownloader.start(this, value, "video", "video/mp4", value);
+            }
+        } catch (Exception error) {
+            android.util.Log.e("AboAdamDownloader", "Unable to start link extraction: " + value, error);
+            toast("تعذّر بدء استخراج الرابط. افتح تقرير التشخيص لمعرفة السبب.");
+        }
     }
 
     private void showExtractedPreview(String sourceUrl, String title, String mediaUrl,
                                       java.util.Map<String, String> headers) {
-        if (isFinishing() || extractedPreviewVideo == null || !sourceUrl.equals(previewRequestedUrl)) return;
-        try {
-            extractedPreviewVideo.stopPlayback();
-            extractedPreviewTitle.setText(title == null || title.trim().isEmpty()
-                    ? "معاينة الفيديو المستخرج" : title);
-            if (headers != null && !headers.isEmpty())
-                extractedPreviewVideo.setVideoURI(Uri.parse(mediaUrl), headers);
-            else extractedPreviewVideo.setVideoURI(Uri.parse(mediaUrl));
-            extractedPreviewCard.setVisibility(View.VISIBLE);
-            extractedPreviewCard.requestLayout();
-        } catch (Exception error) {
-            extractedPreviewCard.setVisibility(View.GONE);
-            toast("تعذر تجهيز معاينة الفيديو.");
+        if (isFinishing() || !sourceUrl.equals(previewRequestedUrl)
+                || mediaUrl == null || mediaUrl.trim().isEmpty()
+                || extractedPreviewVideo == null) return;
+        previewMediaUrl = mediaUrl;
+        previewMediaHeaders = headers == null
+                ? java.util.Collections.emptyMap() : new java.util.LinkedHashMap<>(headers);
+        extractedPreviewVideo.setVisibility(View.GONE);
+        extractedPreviewVideo.setTag(null);
+        extractedPreviewCard.setVisibility(View.GONE);
+        linkPreviewImage.setVisibility(View.VISIBLE);
+        if (title != null && !title.trim().isEmpty()) {
+            linkPreviewTitle.setText(title.trim());
+            linkPreviewTitle.setVisibility(View.VISIBLE);
         }
+        linkPreviewImage.setContentDescription((title == null || title.trim().isEmpty()
+                ? "معاينة الفيديو" : title.trim()) + "؛ اضغط لفتح المشغّل");
+        linkPreviewCard.setContentDescription("نتيجة الفيديو؛ اضغط على الصورة لعرض المشغّل أسفلها");
     }
 
     private void showDirectDownloadForUrl(String value) {
@@ -2502,6 +2835,19 @@ public final class HomeActivity extends Activity {
             dialog.getWindow().setBackgroundDrawable(round(SURFACE, 20, SURFACE));
             dialog.getWindow().setLayout(-1, -1);
         }
+    }
+
+    private void handleScheduledDownloadIntent(Intent intent) {
+        if (intent == null || !DownloadScheduler.ACTION_SCHEDULED_DOWNLOAD.equals(intent.getAction())) return;
+        String url = intent.getStringExtra(DownloadScheduler.EXTRA_URL);
+        intent.setAction(null);
+        intent.removeExtra(DownloadScheduler.EXTRA_URL);
+        if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) {
+            toast("رابط الموعد غير صالح.");
+            return;
+        }
+        switchHomeMode(true);
+        SocialMediaDownloadFlow.start(this, url);
     }
 
     private void handleIncomingFiles(Intent intent) {

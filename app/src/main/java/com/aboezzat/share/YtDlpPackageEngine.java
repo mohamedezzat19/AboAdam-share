@@ -134,11 +134,48 @@ final class YtDlpPackageEngine {
                 }
                 formats.add(new ExtractionResult.Format(id, label, mediaUrl, audioUrl, ext,
                         item.optString("mime_type", ""), item.optLong("filesize", -1L),
-                        height, bitrate, audioOnly, videoOnly, headers));
+                        height, bitrate, audioOnly, videoOnly, headers,
+                        item.optString("format_note", ""), item.optString("video_codec", ""),
+                        item.optString("audio_codec", ""), item.optDouble("fps", 0.0),
+                        item.optString("dynamic_range", ""), item.optInt("audio_channels", 0),
+                        item.optString("language", ""), item.optString("protocol", ""),
+                        item.optInt("abr", 0), item.optInt("asr", 0)));
+            }
+        }
+        List<ExtractionResult.Subtitle> subtitles = new ArrayList<>();
+        JSONArray sourceSubtitles = root.optJSONArray("subtitles");
+        if (sourceSubtitles != null) {
+            for (int i = 0; i < sourceSubtitles.length(); i++) {
+                JSONObject item = sourceSubtitles.optJSONObject(i);
+                if (item == null) continue;
+                String subtitleUrl = item.optString("url", "");
+                if (!(subtitleUrl.startsWith("http://") || subtitleUrl.startsWith("https://"))) continue;
+                String extension = item.optString("ext", "").toLowerCase(java.util.Locale.ROOT);
+                if (!java.util.Arrays.asList("vtt", "srt", "ass", "ssa", "ttml", "srv3", "json3").contains(extension)) continue;
+                subtitles.add(new ExtractionResult.Subtitle(item.optString("language", "und"),
+                        item.optString("name", ""), extension, subtitleUrl, item.optBoolean("automatic", false)));
+            }
+        }
+        List<ExtractionResult.Chapter> chapters = new ArrayList<>();
+        JSONArray sourceChapters = root.optJSONArray("chapters");
+        if (sourceChapters != null) {
+            for (int i = 0; i < Math.min(sourceChapters.length(), 80); i++) {
+                JSONObject item = sourceChapters.optJSONObject(i);
+                if (item == null) continue;
+                double rawStart = item.optDouble("start", 0.0);
+                double rawEnd = item.optDouble("end", rawStart);
+                if (!Double.isFinite(rawStart) || !Double.isFinite(rawEnd)) continue;
+                double start = Math.max(0.0, rawStart);
+                double end = Math.max(start, rawEnd);
+                if (end > start) chapters.add(new ExtractionResult.Chapter(
+                        start, end, item.optString("title", "فصل بدون عنوان")));
             }
         }
         if (formats.isEmpty()) throw new IllegalStateException("لم يُرجع yt-dlp أي صيغ قابلة للتنزيل.");
-        return new ExtractionResult(sourceUrl, title, thumbnail, duration, formats);
+        return new ExtractionResult(sourceUrl, title, thumbnail, duration, formats, subtitles,
+                root.optString("uploader", ""), root.optString("upload_date", ""),
+                root.optLong("view_count", 0L), root.optString("description", ""),
+                root.optString("media_id", ""), chapters);
     }
 
     private static String safeMessage(String value) {
