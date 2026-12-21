@@ -78,6 +78,21 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
         tracks = bridge._subtitle_tracks({"subtitles": {"en": [entry, entry]}})
         self.assertEqual(len(tracks), 1)
 
+    def test_chapters_are_normalized_and_bounded(self):
+        chapters = bridge._chapters({"chapters": [
+            {"start_time": 0, "end_time": 12.9, "title": "Intro"},
+            {"start_time": 20, "end_time": 19, "title": "Invalid"},
+            {"start_time": 13, "end_time": 30, "title": "Main"},
+        ]})
+        self.assertEqual(len(chapters), 2)
+        self.assertEqual(chapters[0], {"start": 0, "end": 12, "title": "Intro"})
+        self.assertEqual(chapters[1]["title"], "Main")
+
+    def test_chapter_count_is_limited(self):
+        chapters = [{"start_time": i, "end_time": i + 1, "title": str(i)}
+                    for i in range(100)]
+        self.assertEqual(len(bridge._chapters({"chapters": chapters})), 80)
+
     def test_thumbnail_must_be_http_url(self):
         item = bridge._playlist_entry({
             "url": "https://example.com/watch",
