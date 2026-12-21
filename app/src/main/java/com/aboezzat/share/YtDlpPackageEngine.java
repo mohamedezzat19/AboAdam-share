@@ -135,7 +135,7 @@ final class YtDlpPackageEngine {
                 formats.add(new ExtractionResult.Format(id, label, mediaUrl, audioUrl, ext,
                         item.optString("mime_type", ""), item.optLong("filesize", -1L),
                         height, bitrate, audioOnly, videoOnly, headers,
-                        item.optString("format_note", ""), item.optInt("fps", 0),
+                        item.optString("format_note", ""), item.optDouble("fps", 0.0),
                         item.optString("dynamic_range", ""), item.optInt("audio_channels", 0),
                         item.optString("language", ""), item.optString("protocol", ""),
                         item.optInt("abr", 0), item.optInt("asr", 0)));

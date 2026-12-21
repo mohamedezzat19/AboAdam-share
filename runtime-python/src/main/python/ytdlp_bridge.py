@@ -146,7 +146,7 @@ def _format_metadata(item):
     """Expose concise, bounded technical details for the format chooser."""
     return {
         "format_note": _safe_text(item.get("format_note"))[:100],
-        "fps": max(0, _safe_int(item.get("fps"), 0)),
+        "fps": max(0.0, _safe_seconds(item.get("fps"), 0.0)),
         "dynamic_range": _safe_text(item.get("dynamic_range"))[:40],
         "audio_channels": max(0, _safe_int(item.get("audio_channels"), 0)),
         "language": _safe_text(item.get("language"))[:32],
@@ -279,6 +279,15 @@ def extract(url, cookie_file=''):
             details.append(codec)
         if size_label:
             details.append(size_label)
+        fps = _safe_seconds(item.get("fps"), 0.0)
+        dynamic_range = _safe_text(item.get("dynamic_range"))[:40]
+        audio_channels = max(0, _safe_int(item.get("audio_channels"), 0))
+        if fps > 0 and not audio_only:
+            details.append(("%g" % fps) + " fps")
+        if dynamic_range and dynamic_range.lower() not in ("sdr", "unknown"):
+            details.append(dynamic_range)
+        if audio_only and audio_channels > 0:
+            details.append(str(audio_channels) + " ch")
         if format_id:
             details.append("ID " + format_id)
         suffix = " • " + " • ".join(part for part in details if part)

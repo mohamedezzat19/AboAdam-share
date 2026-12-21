@@ -202,6 +202,21 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
             "url": "https://example.com/watch", "thumbnail": "data:image/png;base64,AA"
         })["thumbnail"], "")
 
+    def test_format_metadata_preserves_fractional_fps(self):
+        self.assertEqual(bridge._format_metadata({"fps": "59.94"})["fps"], 59.94)
+
+    def test_format_metadata_rejects_non_finite_fps(self):
+        for value in ("nan", "inf", "-inf"):
+            self.assertEqual(bridge._format_metadata({"fps": value})["fps"], 0.0)
+
+    def test_video_format_label_metadata_inputs_are_normalized(self):
+        details = bridge._format_metadata({"fps": 59.94, "dynamic_range": "HDR10"})
+        self.assertEqual(details["fps"], 59.94)
+        self.assertEqual(details["dynamic_range"], "HDR10")
+
+    def test_audio_format_metadata_keeps_channel_count(self):
+        self.assertEqual(bridge._format_metadata({"audio_channels": 6})["audio_channels"], 6)
+
 
 if __name__ == "__main__":
     unittest.main()
