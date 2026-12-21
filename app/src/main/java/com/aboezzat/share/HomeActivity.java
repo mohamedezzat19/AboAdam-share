@@ -406,9 +406,9 @@ public final class HomeActivity extends Activity {
 
         // Keep the original right-side navigation drawer entry point in the
         // compact search bar; changing the search design must not remove the drawer.
-        TextView menu = text("⋮", 23, MUTED, true);
+        TextView menu = text("☰", 20, MUTED, true);
         menu.setGravity(Gravity.CENTER);
-        menu.setContentDescription("فتح القائمة الجانبية");
+        menu.setContentDescription("فتح الستارة الجانبية");
         menu.setClickable(true);
         menu.setFocusable(true);
         inputRow.addView(menu, new LinearLayout.LayoutParams(dp(24), dp(24)));
@@ -472,14 +472,15 @@ public final class HomeActivity extends Activity {
         previewStage.addView(linkPreviewPlaceholder, new FrameLayout.LayoutParams(-1, -1));
         linkPreviewPlaceholder.setClickable(false);
         int previewWidth = Math.max(1, getResources().getDisplayMetrics().widthPixels - dp(36));
-        int previewHeight = Math.min(dp(190), Math.max(dp(130), previewWidth * 9 / 16));
+        int previewHeight = Math.min(dp(142), Math.max(dp(104), previewWidth * 9 / 16));
 
         linkPreviewTitle = text("", 15, Color.WHITE, true);
-        linkPreviewTitle.setMaxLines(3);
+        linkPreviewTitle.setMaxLines(1);
+        linkPreviewTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         linkPreviewTitle.setShadowLayer(dp(3), 0, dp(1), Color.BLACK);
         linkPreviewTitle.setPadding(dp(12), dp(10), dp(12), dp(10));
         linkPreviewTitle.setBackground(new android.graphics.drawable.ColorDrawable(0x66000000));
-        FrameLayout.LayoutParams titleOverlay = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.LEFT);
+        FrameLayout.LayoutParams titleOverlay = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.LEFT);
         previewStage.addView(linkPreviewTitle, titleOverlay);
 
         linkPreviewDuration = text("", 12, Color.WHITE, true);
@@ -524,11 +525,13 @@ public final class HomeActivity extends Activity {
 
         extractedPreviewCard = new LinearLayout(this);
         extractedPreviewCard.setOrientation(LinearLayout.VERTICAL);
-        extractedPreviewCard.setPadding(dp(12), dp(10), dp(12), dp(12));
+        extractedPreviewCard.setPadding(dp(8), dp(6), dp(8), dp(7));
         extractedPreviewCard.setBackground(round(Color.rgb(29, 31, 41), 16, Color.rgb(54, 57, 70)));
-        extractedPreviewTitle = text("", 16, TEXT, true);
+        extractedPreviewTitle = text("", 13, TEXT, true);
+        extractedPreviewTitle.setMaxLines(1);
+        extractedPreviewTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         extractedPreviewCard.addView(extractedPreviewTitle, params(-1, -2, 0, 0, 0, 5));
-        extractedPreviewSource = text("", 13, Color.rgb(151, 185, 255), false);
+        extractedPreviewSource = text("", 10, Color.rgb(151, 185, 255), false);
         extractedPreviewSource.setMaxLines(2);
         extractedPreviewSource.setEllipsize(android.text.TextUtils.TruncateAt.END);
         extractedPreviewSource.setOnClickListener(v -> {
@@ -538,8 +541,8 @@ public final class HomeActivity extends Activity {
         });
         extractedPreviewCard.addView(extractedPreviewSource, params(-1, -2, 0, 0, 0, 10));
         extractedPreviewVideo = new VideoView(this);
-        int playerHeight = Math.min(dp(168), Math.max(dp(120),
-                getResources().getDisplayMetrics().heightPixels / 4));
+        int playerHeight = Math.min(dp(104), Math.max(dp(88),
+                getResources().getDisplayMetrics().heightPixels / 7));
         extractedPreviewVideo.setBackgroundColor(Color.BLACK);
         extractedPreviewCard.addView(extractedPreviewVideo, params(-1, playerHeight, 0, 0, 0, 0));
         extractedPreviewControls = new MediaController(this);
