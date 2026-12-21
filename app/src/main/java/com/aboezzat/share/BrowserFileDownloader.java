@@ -521,8 +521,8 @@ final class BrowserFileDownloader {
                 updateProgressStage(app, id, 0L, "قراءة جودة الفيديو ودمج المسارات");
                 String command = "-y -user_agent " + ffmpegQuote(ua) + headerArg
                         + " -i " + ffmpegQuote(source)
-                        + " -map 0:v:0? -map 0:a:0? -c copy -movflags +faststart "
-                        + ffmpegQuote(output.getAbsolutePath());
+                        + " -map 0:v:0? -map 0:a:0? -c copy -metadata title=" + ffmpegQuote(safeTitle)
+                        + " -movflags +faststart " + ffmpegQuote(output.getAbsolutePath());
                 com.arthenica.ffmpegkit.FFmpegSession session = FFmpegKit.execute(command);
                 if (!ReturnCode.isSuccess(session.getReturnCode()) || !output.isFile() || output.length() <= 0) {
                     String details = session.getFailStackTrace();
@@ -647,8 +647,8 @@ final class BrowserFileDownloader {
                 updateProgressStage(app, id, bytes, "تحويل الصوت إلى MP3");
                 String command = "-y -user_agent " + ffmpegQuote(userAgent) + inputHeaders
                         + " -i " + inputArgument
-                        + " -map 0:a:0 -vn -c:a libmp3lame -q:a 2 "
-                        + ffmpegQuote(output.getAbsolutePath());
+                        + " -map 0:a:0 -vn -c:a libmp3lame -q:a 2 -metadata title=" + ffmpegQuote(safeTitle)
+                        + " " + ffmpegQuote(output.getAbsolutePath());
                 com.arthenica.ffmpegkit.FFmpegSession session = FFmpegKit.execute(command);
                 if (!ReturnCode.isSuccess(session.getReturnCode()) || !output.isFile() || output.length() <= 0) {
                     String details = session.getFailStackTrace();
