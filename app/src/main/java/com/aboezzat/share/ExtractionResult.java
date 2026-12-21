@@ -54,12 +54,12 @@ final class ExtractionResult {
     }
 
     static final class Chapter {
-        final long startSeconds;
-        final long endSeconds;
+        final double startSeconds;
+        final double endSeconds;
         final String title;
-        Chapter(long startSeconds, long endSeconds, String title) {
-            this.startSeconds = Math.max(0L, startSeconds);
-            this.endSeconds = Math.max(this.startSeconds, endSeconds);
+        Chapter(double startSeconds, double endSeconds, String title) {
+            this.startSeconds = Double.isFinite(startSeconds) ? Math.max(0.0, startSeconds) : 0.0;
+            this.endSeconds = Double.isFinite(endSeconds) ? Math.max(this.startSeconds, endSeconds) : this.startSeconds;
             this.title = safe(title);
         }
     }

@@ -161,8 +161,11 @@ final class YtDlpPackageEngine {
             for (int i = 0; i < Math.min(sourceChapters.length(), 80); i++) {
                 JSONObject item = sourceChapters.optJSONObject(i);
                 if (item == null) continue;
-                long start = Math.max(0L, item.optLong("start", 0L));
-                long end = Math.max(start, item.optLong("end", start));
+                double rawStart = item.optDouble("start", 0.0);
+                double rawEnd = item.optDouble("end", rawStart);
+                if (!Double.isFinite(rawStart) || !Double.isFinite(rawEnd)) continue;
+                double start = Math.max(0.0, rawStart);
+                double end = Math.max(start, rawEnd);
                 if (end > start) chapters.add(new ExtractionResult.Chapter(
                         start, end, item.optString("title", "فصل بدون عنوان")));
             }

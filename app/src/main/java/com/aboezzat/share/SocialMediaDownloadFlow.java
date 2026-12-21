@@ -1824,8 +1824,7 @@ final class SocialMediaDownloadFlow {
                 if (!mediaMetadata.chapters.isEmpty()) {
                     details.append("\nالفصول المتاحة (معلومات من المصدر):\n");
                     for (ExtractionResult.Chapter chapter : mediaMetadata.chapters) {
-                        details.append(String.format(Locale.ROOT, "%02d:%02d",
-                                chapter.startSeconds / 60, chapter.startSeconds % 60))
+                        details.append(formatChapterTimestamp(chapter.startSeconds))
                                 .append("  ").append(chapter.title).append("\n");
                     }
                 }
@@ -2306,6 +2305,17 @@ final class SocialMediaDownloadFlow {
         if (lower.contains("mime=audio%2fwebm") || lower.contains("mime=audio/webm")) return "WEBM";
         if (lower.contains("mime=audio%2fmp4") || lower.contains("mime=audio/mp4")) return "M4A";
         return "صيغة المصدر";
+    }
+
+    private static String formatChapterTimestamp(double seconds) {
+        long millis = Math.max(0L, Math.round(seconds * 1000.0));
+        long hours = millis / 3600000L;
+        long minutes = (millis / 60000L) % 60L;
+        long wholeSeconds = (millis / 1000L) % 60L;
+        long fraction = millis % 1000L;
+        return hours > 0
+                ? String.format(Locale.ROOT, "%02d:%02d:%02d.%03d", hours, minutes, wholeSeconds, fraction)
+                : String.format(Locale.ROOT, "%02d:%02d.%03d", minutes, wholeSeconds, fraction);
     }
 
     private static String resolveOutputTemplate(String template, Option option, ExtractionResult metadata) {
