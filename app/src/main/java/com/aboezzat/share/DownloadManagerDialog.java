@@ -117,22 +117,21 @@ final class DownloadManagerDialog {
 
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(14), dp(10), dp(14), dp(8));
+        root.setPadding(dp(12), dp(7), dp(12), dp(5));
         root.setBackgroundColor(BG);
 
-        TextView heading = text("تنزيلاتي", 21, Color.WHITE, true);
-        root.addView(heading);
-        TextView subtitle = text("كل ملفاتك • متابعة مباشرة • إدارة كاملة", 12, MUTED, false);
-        LinearLayout.LayoutParams subParams = params(-1, -2);
-        subParams.topMargin = dp(2);
-        root.addView(subtitle, subParams);
+        TextView heading = text("تنزيلاتي", 19, Color.WHITE, true);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        root.addView(heading, params(-1, dp(27)));
 
         stats = text("", 12, Color.WHITE, false);
-        stats.setPadding(dp(10), dp(10), dp(10), dp(10));
+        stats.setPadding(dp(10), dp(5), dp(10), dp(5));
+        stats.setMaxLines(2);
+        stats.setTextSize(10);
         GradientDrawable statsBg = rounded(Color.rgb(29, 46, 68), dp(12), 0);
         stats.setBackground(statsBg);
         LinearLayout.LayoutParams statsParams = params(-1, -2);
-        statsParams.topMargin = dp(12);
+        statsParams.topMargin = dp(4);
         root.addView(stats, statsParams);
 
         search = new EditText(activity);
@@ -143,8 +142,8 @@ final class DownloadManagerDialog {
         search.setTextSize(14);
         search.setPadding(dp(13), 0, dp(13), 0);
         search.setBackground(rounded(CARD, dp(10), Color.rgb(48, 65, 88)));
-        LinearLayout.LayoutParams searchParams = params(-1, dp(46));
-        searchParams.topMargin = dp(10);
+        LinearLayout.LayoutParams searchParams = params(-1, dp(39));
+        searchParams.topMargin = dp(5);
         root.addView(search, searchParams);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int st, int count, int after) {}
@@ -160,8 +159,8 @@ final class DownloadManagerDialog {
         filters = new LinearLayout(activity);
         filters.setOrientation(LinearLayout.HORIZONTAL);
         filterScroll.addView(filters);
-        LinearLayout.LayoutParams filterParams = params(-1, dp(46));
-        filterParams.topMargin = dp(5);
+        LinearLayout.LayoutParams filterParams = params(-1, dp(36));
+        filterParams.topMargin = dp(2);
         root.addView(filterScroll, filterParams);        buildFilters();
 
         android.widget.HorizontalScrollView statusScroll = new android.widget.HorizontalScrollView(activity);
@@ -169,8 +168,8 @@ final class DownloadManagerDialog {
         statusFilters = new LinearLayout(activity);
         statusFilters.setOrientation(LinearLayout.HORIZONTAL);
         statusScroll.addView(statusFilters);
-        LinearLayout.LayoutParams statusParams = params(-1, dp(44));
-        statusParams.topMargin = dp(2);
+        LinearLayout.LayoutParams statusParams = params(-1, dp(34));
+        statusParams.topMargin = 0;
         root.addView(statusScroll, statusParams);
         buildStatusFilters();
 
@@ -179,15 +178,15 @@ final class DownloadManagerDialog {
         dateFilters = new LinearLayout(activity);
         dateFilters.setOrientation(LinearLayout.HORIZONTAL);
         dateScroll.addView(dateFilters);
-        LinearLayout.LayoutParams dateParams = params(-1, dp(40));
-        dateParams.topMargin = dp(1);
+        LinearLayout.LayoutParams dateParams = params(-1, dp(32));
+        dateParams.topMargin = 0;
         root.addView(dateScroll, dateParams);
         buildDateFilters();
 
         summary = text("", 12, MUTED, false);
         LinearLayout.LayoutParams summaryParams = params(-1, -2);
-        summaryParams.topMargin = dp(5);
-        summaryParams.bottomMargin = dp(3);
+        summaryParams.topMargin = dp(2);
+        summaryParams.bottomMargin = dp(1);
         root.addView(summary, summaryParams);
 
         scroll = new ScrollView(activity);
@@ -200,13 +199,16 @@ final class DownloadManagerDialog {
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         Button clearCompleted = new Button(activity);
-        clearCompleted.setText("مسح التنزيلات المكتملة");
+        clearCompleted.setText("مسح المكتملة");
         clearCompleted.setAllCaps(false);
         clearCompleted.setTextColor(Color.WHITE);
-        clearCompleted.setTextSize(13);
+        clearCompleted.setTextSize(11);
+        clearCompleted.setMinHeight(0);
+        clearCompleted.setMinimumHeight(0);
+        clearCompleted.setPadding(dp(10), 0, dp(10), 0);
         clearCompleted.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(65, 77, 96)));
-        LinearLayout.LayoutParams clearParams = params(-1, dp(44));
-        clearParams.topMargin = dp(6);
+        LinearLayout.LayoutParams clearParams = params(-1, dp(34));
+        clearParams.topMargin = dp(3);
         root.addView(clearCompleted, clearParams);
         clearCompleted.setOnClickListener(v -> clearCompleted());
 
@@ -227,7 +229,7 @@ final class DownloadManagerDialog {
             int screenWidth = activity.getResources().getDisplayMetrics().widthPixels;
             int screenHeight = activity.getResources().getDisplayMetrics().heightPixels;
             int dialogWidth = Math.min(dp(520), screenWidth - dp(28));
-            int dialogHeight = Math.min((int) (screenHeight * 0.80f), dp(680));
+            int dialogHeight = Math.min((int) (screenHeight * 0.92f), dp(760));
             window.setLayout(dialogWidth, dialogHeight);
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams lp = window.getAttributes();
@@ -253,8 +255,8 @@ final class DownloadManagerDialog {
             b.setTextColor(Color.WHITE);
             b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
                     value.equals(category) ? BLUE : Color.rgb(39, 51, 70)));
-            LinearLayout.LayoutParams p = params(-2, dp(36));
-            p.setMargins(dp(2), dp(4), dp(5), dp(3));
+            LinearLayout.LayoutParams p = params(-2, dp(30));
+            p.setMargins(dp(2), dp(2), dp(4), dp(2));
             filters.addView(b, p);
             b.setOnClickListener(v -> {
                 category = value;
@@ -280,8 +282,8 @@ final class DownloadManagerDialog {
             b.setTextColor(Color.WHITE);
             b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
                     value.equals(statusFilter) ? Color.rgb(27, 125, 145) : Color.rgb(39, 51, 70)));
-            LinearLayout.LayoutParams p = params(-2, dp(34));
-            p.setMargins(dp(2), dp(3), dp(5), dp(3));
+            LinearLayout.LayoutParams p = params(-2, dp(29));
+            p.setMargins(dp(2), dp(1), dp(4), dp(1));
             statusFilters.addView(b, p);
             b.setOnClickListener(v -> {
                 statusFilter = value;
@@ -297,8 +299,8 @@ final class DownloadManagerDialog {
         sort.setMinimumHeight(0);
         sort.setTextColor(Color.WHITE);
         sort.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(48, 69, 94)));
-        LinearLayout.LayoutParams sortParams = params(-2, dp(34));
-        sortParams.setMargins(dp(2), dp(3), dp(5), dp(3));
+        LinearLayout.LayoutParams sortParams = params(-2, dp(29));
+        sortParams.setMargins(dp(2), dp(1), dp(4), dp(1));
         statusFilters.addView(sort, sortParams);
         sort.setOnClickListener(v -> {
             newestFirst = !newestFirst;
@@ -322,8 +324,8 @@ final class DownloadManagerDialog {
             b.setTextColor(Color.WHITE);
             b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
                     value.equals(dateFilter) ? Color.rgb(92, 105, 166) : Color.rgb(39, 51, 70)));
-            LinearLayout.LayoutParams p = params(-2, dp(32));
-            p.setMargins(dp(2), dp(2), dp(5), dp(2));
+            LinearLayout.LayoutParams p = params(-2, dp(27));
+            p.setMargins(dp(2), dp(1), dp(4), dp(1));
             dateFilters.addView(b, p);
             b.setOnClickListener(v -> {
                 dateFilter = value;
