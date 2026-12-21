@@ -132,5 +132,76 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
         self.assertEqual(item["thumbnail"], "")
 
 
+    def test_rejects_urls_with_embedded_credentials(self):
+        self.assertFalse(bridge._valid_http_url("https://user:pass@example.com/video"))
+
+    def test_rejects_urls_with_whitespace_or_control_bytes(self):
+        for value in ("https://example.com/a b", "https://example.com/a\\nnext",
+                      "https://example.com/\\x00"):
+            self.assertFalse(bridge._valid_http_url(value))
+
+    def test_rejects_malformed_and_out_of_range_ports(self):
+        for value in ("https://example.com:bad/video", "https://example.com:70000/video"):
+            self.assertFalse(bridge._valid_http_url(value))
+
+    def test_accepts_valid_explicit_port(self):
+        self.assertTrue(bridge._valid_http_url("https://example.com:8443/video"))
+
+    def test_safe_text_removes_control_characters(self):
+        self.assertEqual(bridge._safe_text("title\\x00\\x7fname"), "titlename")
+
+    def test_safe_text_flattens_multiline_metadata(self):
+        self.assertEqual(bridge._safe_text("one\\ntwo\\rthree"), "one two three")
+
+    def test_headers_reject_invalid_names(self):
+        self.assertEqual(bridge._clean_headers({"Bad Header": "x", "Good-Header": "y"}),
+                         {"Good-Header": "y"})
+
+    def test_headers_reject_oversized_names_and_values(self):
+        result = bridge._clean_headers({"X" * 129: "x", "X-Large": "v" * 4097})
+        self.assertEqual(result, {})
+
+    def test_headers_reject_control_values(self):
+        result = bridge._clean_headers({"X-Test": "ok\\x00bad", "X-Other": "safe"})
+        self.assertEqual(result, {"X-Other": "safe"})
+
+    def test_header_matching_is_case_insensitive_for_credentials(self):
+        result = bridge._clean_headers({"cOoKiE": "secret", "AUTHORIZATION": "secret",
+                                        "User-Agent": "AboAdam"})
+        self.assertEqual(result, {"User-Agent": "AboAdam"})
+
+    def test_format_size_handles_invalid_and_negative_values(self):
+        self.assertEqual(bridge._format_size({"filesize": "bad"})[0], -1)
+        self.assertEqual(bridge._format_size({"filesize": -10})[0], -1)
+
+    def test_exact_size_takes_precedence_over_approximate(self):
+        size, label = bridge._format_size({"filesize": 1048576, "filesize_approx": 2097152})
+        self.assertEqual(size, 1048576)
+        self.assertFalse(label.startswith("~"))
+
+    def test_chapter_titles_are_bounded_and_control_safe(self):
+        chapter = bridge._chapters({"chapters": [
+            {"start_time": 0, "end_time": 1, "title": "A\\n" + ("x" * 300)}
+        ]})[0]
+        self.assertNotIn("\\n", chapter["title"])
+        self.assertLessEqual(len(chapter["title"]), 160)
+
+    def test_chapters_reject_non_dictionary_entries(self):
+        self.assertEqual(bridge._chapters({"chapters": [None, "bad", 4]}), [])
+
+    def test_chapter_negative_timestamps_are_clamped(self):
+        self.assertEqual(bridge._chapters({"chapters": [
+            {"start_time": -4, "end_time": 2, "title": "Clamped"}
+        ]})[0]["start"], 0.0)
+
+    def test_playlist_rejects_credential_urls(self):
+        self.assertIsNone(bridge._playlist_entry({"url": "https://user:pass@example.com/watch"}))
+
+    def test_playlist_thumbnail_rejects_non_http_scheme(self):
+        self.assertEqual(bridge._playlist_entry({
+            "url": "https://example.com/watch", "thumbnail": "data:image/png;base64,AA"
+        })["thumbnail"], "")
+
+
 if __name__ == "__main__":
     unittest.main()

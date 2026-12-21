@@ -35,8 +35,17 @@ def _valid_http_url(value):
     if not candidate or len(candidate) > 8192:
         return False
     try:
+        if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in candidate):
+            return False
         parsed = urlsplit(candidate)
-        return parsed.scheme.lower() in ("http", "https") and bool(parsed.netloc)
+        if parsed.username is not None or parsed.password is not None:
+            return False
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+            return False
+        port = parsed.port
+        if port is not None and not (1 <= port <= 65535):
+            return False
+        return True
     except (TypeError, ValueError):
         return False
 
@@ -44,7 +53,8 @@ def _valid_http_url(value):
 def _safe_text(value, fallback=""):
     if value is None:
         return fallback
-    text = str(value).strip()
+    text = str(value).replace("\r", " ").replace("\n", " ").replace("\t", " ").strip()
+    text = "".join(ch for ch in text if ord(ch) >= 32 and ord(ch) != 127)
     return text[:2048] if text else fallback
 
 
@@ -57,9 +67,11 @@ def _clean_headers(raw_headers):
     for name, value in raw_headers.items():
         key = _safe_text(name)
         val = _safe_text(value)
-        if not key or not val or key.lower() in blocked:
+        if not key or len(key) > 128 or len(val) > 4096 or key.lower() in blocked:
             continue
-        if any(ord(ch) < 32 or ord(ch) == 127 for ch in key + val):
+        if not __import__("re").fullmatch(r"[A-Za-z0-9!#$%&'*+.^_|~-]+", key):
+            continue
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in val):
             continue
         clean[key] = val
     return clean
@@ -222,6 +234,8 @@ def extract(url, cookie_file=''):
     seen = set()
     for item in raw_formats:
         if not isinstance(item, dict):
+            continue
+        if item.get("has_drm") is True:
             continue
         media_url = item.get("url")
         if not _valid_http_url(media_url):
