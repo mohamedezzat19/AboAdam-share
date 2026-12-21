@@ -459,7 +459,8 @@ public final class HomeActivity extends Activity {
         linkPreviewCard.setOrientation(LinearLayout.VERTICAL);
         linkPreviewCard.setBackground(round(SURFACE, 18, Color.rgb(48, 68, 98)));
         FrameLayout previewStage = new FrameLayout(this);
-        previewStage.setBackground(round(Color.rgb(18, 20, 26), 14, Color.TRANSPARENT));
+        previewStage.setBackground(round(Color.rgb(31, 35, 46), 14, Color.TRANSPARENT));
+        previewStage.setClipToOutline(true);
         linkPreviewImage = new ImageView(this);
         linkPreviewImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
         linkPreviewImage.setBackground(round(Color.rgb(31, 35, 46), 14, Color.TRANSPARENT));
@@ -492,7 +493,7 @@ public final class HomeActivity extends Activity {
         mediaActions.setOrientation(LinearLayout.HORIZONTAL);
         mediaActions.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
         mediaActions.setPadding(dp(14), dp(8), dp(14), dp(8));
-        TextView videoAction = text("▣", 25, Color.WHITE, true);
+        TextView videoAction = text("▶", 23, Color.WHITE, true);
         videoAction.setGravity(Gravity.CENTER);
         videoAction.setBackground(round(SURFACE_2, 16, Color.rgb(40, 46, 65)));
         mediaActions.addView(videoAction, new LinearLayout.LayoutParams(dp(62), dp(62)));
@@ -573,6 +574,8 @@ public final class HomeActivity extends Activity {
                 qualityOptionsPanel.setVisibility(View.GONE);
                 extractedPreviewCard.setVisibility(View.GONE);
                 linkPreviewCard.setVisibility(View.GONE);
+                linkPreviewPlaceholder.setVisibility(View.VISIBLE);
+                linkPreviewImage.setImageDrawable(null);
             }
             @Override public void afterTextChanged(android.text.Editable value) {}
         });
