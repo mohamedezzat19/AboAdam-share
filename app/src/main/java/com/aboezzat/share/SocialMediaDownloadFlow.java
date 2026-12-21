@@ -497,6 +497,9 @@ final class SocialMediaDownloadFlow {
             }
         }
         ArrayList<Option> finalOptions = new ArrayList<>(unique.values());
+        // Highest available resolution first, followed by smaller renditions.
+        finalOptions.sort((left, right) -> Integer.compare(
+                qualityRank(right.label), qualityRank(left.label)));
         if (loading != null && loading.isShowing()) loading.dismiss();
         if (finalOptions.isEmpty()) {
             ArrayList<YoutubeDirectExtractor.QualityOption> audioOnly = PENDING_CAPTURED_AUDIO.get(pageUrl);
@@ -654,28 +657,24 @@ final class SocialMediaDownloadFlow {
         OrderedExtraction parent = child.parallelParent;
         if (parent == null || child.remainingEngines == null) return;
         boolean succeeded = child.successfulEngine != null && !child.successfulEngine.trim().isEmpty();
-        if (succeeded) parent.successfulEngines.add(child.successfulEngine);
-
-        // The first engine that returns usable formats is enough to show the chooser.
-        // Do not keep the user waiting for a slower parallel WebView/native fallback.
-        if (succeeded && parent.loading != null && parent.loading.isShowing()) {
-            String names;
-            synchronized (parent.successfulEngines) {
-                names = android.text.TextUtils.join("، ", parent.successfulEngines);
-            }
-            finishPendingOptions(parent.activity, parent.pageUrl, parent.loading,
-                    "وسائط", names, parent.previewListener);
-            child.remainingEngines.decrementAndGet();
-            return;
+        if (succeeded) synchronized (parent.successfulEngines) {
+            if (!parent.successfulEngines.contains(child.successfulEngine))
+                parent.successfulEngines.add(child.successfulEngine);
         }
 
-        if (child.remainingEngines.decrementAndGet() == 0
-                && parent.loading != null && parent.loading.isShowing()) {
+        // Keep collecting every configured extractor result. Showing the chooser
+        // after the first hit used to discard later YouTube resolutions and WebView captures.
+        int remaining = child.remainingEngines.decrementAndGet();
+        if (remaining == 0 && parent.loading != null && parent.loading.isShowing()) {
             String names;
             synchronized (parent.successfulEngines) {
                 names = parent.successfulEngines.isEmpty() ? null
                         : android.text.TextUtils.join("، ", parent.successfulEngines);
             }
+            DownloadDiagnostics.recordExtraction(parent.activity, parent.pageUrl,
+                    "اكتمل جمع نتائج كل محركات الاستخراج المتوازية؛ إجمالي المصادر المجمعة: "
+                            + (PENDING_OPTIONS.containsKey(parent.pageUrl)
+                            ? PENDING_OPTIONS.get(parent.pageUrl).size() : 0));
             finishPendingOptions(parent.activity, parent.pageUrl, parent.loading,
                     "وسائط", names, parent.previewListener);
         }
@@ -879,6 +878,8 @@ final class SocialMediaDownloadFlow {
                             if (format.fps > 0) technical.append(" • ").append(format.fps).append(" FPS");
                             if (!format.dynamicRange.isEmpty()) technical.append(" • ").append(format.dynamicRange);
                             if (format.audioChannels > 0) technical.append(" • ").append(format.audioChannels).append(" قنوات صوت");
+                            if (format.fileSize > 0) technical.append(" • الحجم: ").append(formatSize(format.fileSize));
+                            else technical.append(" • الحجم غير محدد من المصدر");
                             if (!format.language.isEmpty()) technical.append(" • ").append(format.language);
                             if (!format.protocol.isEmpty()) technical.append(" • بروتوكول: ").append(format.protocol);
                             if (format.bitrate > 0) technical.append(" • معدل النقل: ").append(format.bitrate).append(" kbps");
@@ -1454,6 +1455,23 @@ final class SocialMediaDownloadFlow {
         });
     }
 
+    private static int qualityRank(String label) {
+        if (label == null) return 0;
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(?i)(\\d{3,4})\\s*p").matcher(label);
+        if (matcher.find()) try { return Integer.parseInt(matcher.group(1)); }
+        catch (Exception ignored) { }
+        return 0;
+    }
+
+    private static String formatSize(long bytes) {
+        if (bytes <= 0) return "غير محدد";
+        double mb = bytes / 1048576.0d;
+        if (mb >= 1024.0d) return String.format(Locale.ROOT, "%.2f GB", mb / 1024.0d);
+        if (mb >= 1.0d) return String.format(Locale.ROOT, "%.1f MB", mb);
+        return String.format(Locale.ROOT, "%.0f KB", bytes / 1024.0d);
+    }
+
     private static String inferCapturedQuality(String url, int index, int total) {
         String lower = url == null ? "" : url.toLowerCase(Locale.ROOT);
         java.util.regex.Matcher resolution = java.util.regex.Pattern
@@ -1557,8 +1575,13 @@ final class SocialMediaDownloadFlow {
         audioTab.setBackground(pillBackground(Color.TRANSPARENT, dp(activity, 12)));
         tabs.addView(videoTab, new LinearLayout.LayoutParams(0, -1, 1));
         tabs.addView(audioTab, new LinearLayout.LayoutParams(0, -1, 1));
+        android.widget.HorizontalScrollView qualityScroll = new android.widget.HorizontalScrollView(activity);
+        qualityScroll.setHorizontalScrollBarEnabled(false);
+        qualityScroll.setFillViewport(false);
         LinearLayout videoResults = new LinearLayout(activity);
-        videoResults.setOrientation(LinearLayout.VERTICAL);
+        videoResults.setOrientation(LinearLayout.HORIZONTAL);
+        videoResults.setGravity(Gravity.CENTER_VERTICAL);
+        qualityScroll.addView(videoResults, new android.widget.HorizontalScrollView.LayoutParams(-2, -2));
         LinearLayout audioPanel = new LinearLayout(activity);
         audioPanel.setOrientation(LinearLayout.VERTICAL);
         audioPanel.setVisibility(View.GONE);
@@ -1741,7 +1764,6 @@ final class SocialMediaDownloadFlow {
 
         // Keep internal extractor names and retry details out of the user-facing chooser.
         final AlertDialog[] chooserHolder = new AlertDialog[1];
-        LinearLayout currentGridRow = null;
         final Option[] selectedVideoOption = {null};
         final View[] selectedVideoView = {null};
         EditText outputName = new EditText(activity);
@@ -1782,8 +1804,9 @@ final class SocialMediaDownloadFlow {
             LinearLayout item = new LinearLayout(activity);
             item.setOrientation(LinearLayout.HORIZONTAL);
             item.setGravity(Gravity.CENTER_VERTICAL);
-            item.setPadding(dp(activity, 12), dp(activity, 9), dp(activity, 12), dp(activity, 9));
-            item.setMinimumHeight(dp(activity, 58));
+            item.setPadding(dp(activity, 7), dp(activity, 8), dp(activity, 7), dp(activity, 8));
+            item.setGravity(Gravity.CENTER);
+            item.setMinimumHeight(dp(activity, 82));
             GradientDrawable itemBg = new GradientDrawable();
             itemBg.setColor(Color.rgb(43, 43, 57));
             itemBg.setCornerRadius(dp(activity, 14));
@@ -1796,42 +1819,28 @@ final class SocialMediaDownloadFlow {
             quality.setText(option.label == null || option.label.trim().isEmpty()
                     ? "جودة متاحة" : option.label);
             quality.setTextColor(ink);
-            quality.setTextSize(14);
-            quality.setMaxLines(1);
+            quality.setTextSize(13);
+            quality.setGravity(Gravity.CENTER);
+            quality.setMaxLines(2);
             quality.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             labels.addView(quality);
             TextView desc = new TextView(activity);
-            desc.setText(i == 0 ? "الصيغة المقترحة من المصدر" : "اضغط لاختيار هذه الجودة");
-            desc.setMaxLines(1);
+            String sizeText = option.sourceDetails != null && option.sourceDetails.contains("الحجم:")
+                    ? option.sourceDetails.substring(option.sourceDetails.indexOf("الحجم:"))
+                            .split(" • ")[0] : "الحجم غير محدد";
+            desc.setText(sizeText);
+            desc.setGravity(Gravity.CENTER);
+            desc.setMaxLines(2);
             desc.setTextColor(muted);
             desc.setTextSize(10);
             LinearLayout.LayoutParams descParams = centeredParams();
             descParams.topMargin = dp(activity, 3);
             labels.addView(desc, descParams);
-            item.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
-
-            TextView arrow = new TextView(activity);
-            arrow.setText("اختيار  ›");
-            arrow.setContentDescription("اختيار هذه الجودة");
-            arrow.setTextColor(accent);
-            arrow.setTextSize(12);
-            arrow.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-            item.addView(arrow);
-
-            if (currentGridRow == null || currentGridCount >= 1) {
-                currentGridRow = new LinearLayout(activity);
-                currentGridRow.setOrientation(LinearLayout.HORIZONTAL);
-                LinearLayout.LayoutParams gridRowParams = new LinearLayout.LayoutParams(-1, -2);
-                gridRowParams.topMargin = dp(activity, 5);
-                videoResults.addView(currentGridRow, gridRowParams);
-                currentGridCount = 0;
-            }
-            LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(-1, -2);
-            itemParams.leftMargin = dp(activity, 2);
-            itemParams.rightMargin = dp(activity, 2);
-            item.setOrientation(LinearLayout.VERTICAL);
-            currentGridRow.addView(item, itemParams);
-            currentGridCount++;
+            item.addView(labels, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(dp(activity, 104), dp(activity, 82));
+            itemParams.leftMargin = dp(activity, 4);
+            itemParams.rightMargin = dp(activity, 4);
+            videoResults.addView(item, itemParams);
             item.setOnClickListener(v -> {
                 selectedVideoOption[0] = option;
                 String defaultName = option.title == null ? "" : option.title.trim();
@@ -1868,7 +1877,9 @@ final class SocialMediaDownloadFlow {
             arrow.setTextColor(accent);
         }
 
-        root.addView(videoResults, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams qualityScrollParams = new LinearLayout.LayoutParams(-1, dp(activity, 92));
+        qualityScrollParams.topMargin = dp(activity, 5);
+        root.addView(qualityScroll, qualityScrollParams);
         LinearLayout.LayoutParams selectedDownloadParams = new LinearLayout.LayoutParams(-1, -2);
         selectedDownloadParams.topMargin = dp(activity, 8);
         root.addView(downloadSelected, selectedDownloadParams);
