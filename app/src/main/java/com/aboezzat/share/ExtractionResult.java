@@ -14,6 +14,12 @@ final class ExtractionResult {
     final long durationSeconds;
     final List<Format> formats;
     final List<Subtitle> subtitles;
+    final String uploader;
+    final String uploadDate;
+    final String description;
+    final String mediaId;
+    final long viewCount;
+    final List<Chapter> chapters;
 
     ExtractionResult(String sourceUrl, String title, String thumbnailUrl,
                      long durationSeconds, List<Format> formats) {
@@ -22,6 +28,14 @@ final class ExtractionResult {
 
     ExtractionResult(String sourceUrl, String title, String thumbnailUrl,
                      long durationSeconds, List<Format> formats, List<Subtitle> subtitles) {
+        this(sourceUrl, title, thumbnailUrl, durationSeconds, formats, subtitles,
+                "", "", 0L, "", "", Collections.emptyList());
+    }
+
+    ExtractionResult(String sourceUrl, String title, String thumbnailUrl,
+                     long durationSeconds, List<Format> formats, List<Subtitle> subtitles,
+                     String uploader, String uploadDate, long viewCount,
+                     String description, String mediaId, List<Chapter> chapters) {
         this.sourceUrl = sourceUrl == null ? "" : sourceUrl;
         this.title = title == null || title.trim().isEmpty() ? "وسائط بدون عنوان" : title.trim();
         this.thumbnailUrl = thumbnailUrl == null ? "" : thumbnailUrl;
@@ -30,7 +44,27 @@ final class ExtractionResult {
                 formats == null ? Collections.emptyList() : formats));
         this.subtitles = Collections.unmodifiableList(new ArrayList<>(
                 subtitles == null ? Collections.emptyList() : subtitles));
+        this.uploader = safe(uploader);
+        this.uploadDate = safe(uploadDate);
+        this.viewCount = Math.max(0L, viewCount);
+        this.description = safe(description);
+        this.mediaId = safe(mediaId);
+        this.chapters = Collections.unmodifiableList(new ArrayList<>(
+                chapters == null ? Collections.emptyList() : chapters));
     }
+
+    static final class Chapter {
+        final long startSeconds;
+        final long endSeconds;
+        final String title;
+        Chapter(long startSeconds, long endSeconds, String title) {
+            this.startSeconds = Math.max(0L, startSeconds);
+            this.endSeconds = Math.max(this.startSeconds, endSeconds);
+            this.title = safe(title);
+        }
+    }
+
+    private static String safe(String value) { return value == null ? "" : value; }
 
     static final class Subtitle {
         final String language;
