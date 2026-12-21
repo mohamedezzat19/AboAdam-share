@@ -159,6 +159,23 @@ final class DownloadScheduler {
                 PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
     }
 
+    static void rescheduleAll(Context context) {
+        JSONArray items = read(context);
+        AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (alarms == null) return;
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null) continue;
+            long at = item.optLong("at", -1L);
+            long id = item.optLong("id", -1L);
+            String url = item.optString("url", "");
+            if (at > now && id > 0 && (url.startsWith("https://") || url.startsWith("http://"))) {
+                alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, alarmIntent(context, id, url));
+            }
+        }
+    }
+
     static void fired(Context context, long id) {
         JSONArray old = read(context), next = new JSONArray();
         for (int i = 0; i < old.length(); i++) {
