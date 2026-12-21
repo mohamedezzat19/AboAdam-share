@@ -1,4 +1,5 @@
 import json
+import math
 import os
 from urllib.parse import urlsplit
 
@@ -10,9 +11,18 @@ DEFAULT_TIMEOUT_SECONDS = 20
 
 
 def _safe_int(value, default=0):
-    """Convert extractor metadata without allowing malformed values to break the response."""
+    """Convert integer-like extractor metadata without allowing malformed values."""
     try:
         return int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
+def _safe_seconds(value, default=0.0):
+    """Preserve fractional media timestamps while rejecting NaN and infinity."""
+    try:
+        result = float(value)
+        return result if math.isfinite(result) else default
     except (TypeError, ValueError, OverflowError):
         return default
 
@@ -134,8 +144,8 @@ def _chapters(info):
     for chapter in chapters[:80]:
         if not isinstance(chapter, dict):
             continue
-        start = max(0, _safe_int(chapter.get("start_time"), 0))
-        end = max(start, _safe_int(chapter.get("end_time"), start))
+        start = max(0.0, _safe_seconds(chapter.get("start_time"), 0.0))
+        end = max(start, _safe_seconds(chapter.get("end_time"), start))
         title = _safe_text(chapter.get("title"), "فصل بدون عنوان")[:160]
         if end > start:
             result.append({"start": start, "end": end, "title": title})

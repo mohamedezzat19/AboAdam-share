@@ -109,8 +109,15 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
             {"start_time": 13, "end_time": 30, "title": "Main"},
         ]})
         self.assertEqual(len(chapters), 2)
-        self.assertEqual(chapters[0], {"start": 0, "end": 12, "title": "Intro"})
+        self.assertEqual(chapters[0], {"start": 0.0, "end": 12.9, "title": "Intro"})
         self.assertEqual(chapters[1]["title"], "Main")
+
+    def test_chapter_timestamps_preserve_fractional_seconds_and_reject_non_finite_values(self):
+        chapters = bridge._chapters({"chapters": [
+            {"start_time": 1.25, "end_time": 2.75, "title": "Fractional"},
+            {"start_time": float("nan"), "end_time": float("inf"), "title": "Invalid"},
+        ]})
+        self.assertEqual(chapters, [{"start": 1.25, "end": 2.75, "title": "Fractional"}])
 
     def test_chapter_count_is_limited(self):
         chapters = [{"start_time": i, "end_time": i + 1, "title": str(i)}
