@@ -52,6 +52,8 @@ final class SocialMediaDownloadFlow {
             new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<String, List<ExtractionResult.Subtitle>> PENDING_SUBTITLES =
             new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, ExtractionResult> PENDING_METADATA =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     private static final class Option {
         final String label, video, audio, title;
@@ -153,6 +155,7 @@ final class SocialMediaDownloadFlow {
         PENDING_CAPTURED_AUDIO.remove(pageUrl);
         PENDING_AUDIO_HEADERS.remove(pageUrl);
         PENDING_SUBTITLES.remove(pageUrl);
+        PENDING_METADATA.remove(pageUrl);
         // Every supported platform now uses the same configurable extraction pipeline.
         // The saved global order is the fallback; a platform-specific order overrides it.
         startUniversalBrowserCapture(activity, pageUrl, previewListener);
@@ -813,6 +816,7 @@ final class SocialMediaDownloadFlow {
                 }
                 @Override public void onSuccess(ExtractionResult result) {
                     PENDING_SUBTITLES.put(state.pageUrl, result.subtitles);
+                    PENDING_METADATA.put(state.pageUrl, result);
                     ArrayList<Option> options = new ArrayList<>();
                     for (ExtractionResult.Format format : result.formats) {
                         if (format == null) continue;
@@ -1661,7 +1665,7 @@ final class SocialMediaDownloadFlow {
         outputName.setTextColor(ink);
         outputName.setHintTextColor(muted);
         outputName.setTextSize(13);
-        outputName.setHint("اسم الملف قبل التنزيل");
+        outputName.setHint("اسم الملف أو قالب: {title}_{uploader}_{date}_{id}_{resolution}");
         outputName.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
         outputName.setBackground(pillBackground(Color.rgb(35, 39, 54), dp(activity, 12)));
         LinearLayout.LayoutParams outputNameParams = new LinearLayout.LayoutParams(-1, -2);
@@ -1778,6 +1782,41 @@ final class SocialMediaDownloadFlow {
         LinearLayout.LayoutParams selectedDetailsParams = new LinearLayout.LayoutParams(-1, -2);
         selectedDetailsParams.topMargin = dp(activity, 8);
         root.addView(selectedDetails, selectedDetailsParams);
+        ExtractionResult mediaMetadata = PENDING_METADATA.get(referer);
+        if (mediaMetadata != null && (!mediaMetadata.chapters.isEmpty()
+                || !mediaMetadata.uploader.isEmpty() || !mediaMetadata.description.isEmpty())) {
+            TextView metadataButton = new TextView(activity);
+            metadataButton.setText("بيانات المصدر والفصول  •  " + mediaMetadata.chapters.size());
+            metadataButton.setTextColor(Color.WHITE);
+            metadataButton.setTextSize(13);
+            metadataButton.setGravity(Gravity.CENTER);
+            metadataButton.setPadding(dp(activity, 12), dp(activity, 12), dp(activity, 12), dp(activity, 12));
+            metadataButton.setBackground(pillBackground(Color.rgb(58, 67, 92), dp(activity, 12)));
+            LinearLayout.LayoutParams metadataParams = new LinearLayout.LayoutParams(-1, -2);
+            metadataParams.topMargin = dp(activity, 9);
+            root.addView(metadataButton, metadataParams);
+            metadataButton.setOnClickListener(v -> {
+                StringBuilder details = new StringBuilder();
+                if (!mediaMetadata.uploader.isEmpty()) details.append("القناة / الناشر: ").append(mediaMetadata.uploader).append("\n");
+                if (!mediaMetadata.uploadDate.isEmpty()) details.append("تاريخ النشر: ").append(mediaMetadata.uploadDate).append("\n");
+                if (mediaMetadata.viewCount > 0) details.append("المشاهدات: ").append(mediaMetadata.viewCount).append("\n");
+                if (!mediaMetadata.mediaId.isEmpty()) details.append("معرّف المصدر: ").append(mediaMetadata.mediaId).append("\n");
+                if (!mediaMetadata.description.isEmpty()) {
+                    details.append("\nالوصف:\n").append(mediaMetadata.description, 0,
+                            Math.min(mediaMetadata.description.length(), 900)).append("\n");
+                }
+                if (!mediaMetadata.chapters.isEmpty()) {
+                    details.append("\nالفصول المتاحة (معلومات من المصدر):\n");
+                    for (ExtractionResult.Chapter chapter : mediaMetadata.chapters) {
+                        details.append(String.format(Locale.ROOT, "%02d:%02d",
+                                chapter.startSeconds / 60, chapter.startSeconds % 60))
+                                .append("  ").append(chapter.title).append("\n");
+                    }
+                }
+                new AlertDialog.Builder(activity).setTitle("بيانات الوسائط")
+                        .setMessage(details.toString()).setPositiveButton("إغلاق", null).show();
+            });
+        }
         List<ExtractionResult.Subtitle> subtitleTracks = PENDING_SUBTITLES.get(referer);
         if (subtitleTracks != null && !subtitleTracks.isEmpty()) {
             TextView subtitles = new TextView(activity);
@@ -1815,7 +1854,7 @@ final class SocialMediaDownloadFlow {
             if (chooserHolder[0] != null) chooserHolder[0].dismiss();
             String requestedName = outputName.getText() == null ? "" : outputName.getText().toString().trim();
             downloadVideo(activity, referer, option,
-                    requestedName.isEmpty() ? option.title : requestedName);
+                    resolveOutputTemplate(requestedName, option, mediaMetadata));
         });
         TextView audio = new TextView(activity);
         audio.setText("♫     تنزيل صوت فقط  •  MP3");
@@ -2250,6 +2289,23 @@ final class SocialMediaDownloadFlow {
         if (lower.contains("mime=audio%2fwebm") || lower.contains("mime=audio/webm")) return "WEBM";
         if (lower.contains("mime=audio%2fmp4") || lower.contains("mime=audio/mp4")) return "M4A";
         return "صيغة المصدر";
+    }
+
+    private static String resolveOutputTemplate(String template, Option option, ExtractionResult metadata) {
+        if (template == null || template.trim().isEmpty()) return option == null ? "" : option.title;
+        String title = option == null || option.title == null ? "" : option.title;
+        String uploader = metadata == null ? "" : metadata.uploader;
+        String date = metadata == null ? "" : metadata.uploadDate;
+        String id = metadata == null ? "" : metadata.mediaId;
+        String duration = metadata == null ? "" : String.valueOf(metadata.durationSeconds);
+        String resolution = "";
+        if (option != null && option.label != null) {
+            java.util.regex.Matcher match = java.util.regex.Pattern.compile("(\\d{3,4}p)").matcher(option.label);
+            if (match.find()) resolution = match.group(1);
+        }
+        return template.trim().replace("{title}", title).replace("{uploader}", uploader)
+                .replace("{date}", date).replace("{id}", id).replace("{duration}", duration)
+                .replace("{resolution}", resolution);
     }
 
     private static void downloadVideo(Activity activity, String referer, Option option) {
