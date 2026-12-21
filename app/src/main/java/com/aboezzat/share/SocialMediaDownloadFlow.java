@@ -1642,8 +1642,10 @@ final class SocialMediaDownloadFlow {
             String candidateUrl = candidate.video.toLowerCase(Locale.ROOT);
             if (candidateUrl.matches(".*\\.(mp3|m4a|aac|opus|ogg)(\\?.*)?$")) continue;
             int score = 0;
-            // Prefer self-contained, commonly supported streams for the inline player.
-            if (candidate.audio != null && !candidate.audio.trim().isEmpty()) score += 100;
+            // The inline VideoView accepts one media URL. Prefer a muxed/self-contained
+            // source so its audio track is present; a video-only URL would play silently.
+            if (candidate.audio == null || candidate.audio.trim().isEmpty()) score += 100;
+            else score -= 80;
             if (candidateUrl.contains(".mp4")) score += 50;
             if (candidateUrl.contains(".m3u8")) score += 35;
             if (candidateUrl.contains(".webm")) score -= 15;
