@@ -14,7 +14,7 @@ public final class DownloadScheduleReceiver extends BroadcastReceiver {
         if (!DownloadScheduler.ACTION_SCHEDULED_DOWNLOAD.equals(intent.getAction())) return;
         String url = intent.getStringExtra(DownloadScheduler.EXTRA_URL);
         long id = intent.getLongExtra("schedule_id", -1L);
-        if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return;
+        if (!DownloadScheduler.isValidScheduledUrl(url)) return;
         DownloadScheduler.fired(context, id);
         DownloadScheduler.showDueNotification(context, id, url);
     }
