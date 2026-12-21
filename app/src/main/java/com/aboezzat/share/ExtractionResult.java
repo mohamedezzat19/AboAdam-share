@@ -112,7 +112,7 @@ final class ExtractionResult {
                String mimeType, long fileSize, int height, int bitrate,
                boolean audioOnly, boolean videoOnly, Map<String, String> headers) {
             this(formatId, label, url, audioUrl, extension, mimeType, fileSize, height, bitrate,
-                    audioOnly, videoOnly, headers, "", 0, "", 0, "", "", 0, 0);
+                    audioOnly, videoOnly, headers, "", "", "", 0.0, "", 0, "", "", 0, 0);
         }
 
         Format(String formatId, String label, String url, String audioUrl, String extension,
