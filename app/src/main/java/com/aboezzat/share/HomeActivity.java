@@ -109,6 +109,7 @@ public final class HomeActivity extends Activity {
     private final ExecutorService mediaExecutor = Executors.newFixedThreadPool(2);
     private LinearLayout page;
     private LinearLayout root;
+    private ScrollView pageScroll;
     private LinearLayout bottomNav;
     private boolean downloaderMode;
     private LinearLayout linkPreviewCard;
@@ -261,7 +262,14 @@ public final class HomeActivity extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(18), dp(16), dp(18), dp(18));
         page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        ScrollView pageScroll = new ScrollView(this);
+        pageScroll = new ScrollView(this) {
+            @Override public boolean onInterceptTouchEvent(android.view.MotionEvent event) {
+                return !downloaderMode && super.onInterceptTouchEvent(event);
+            }
+            @Override public boolean onTouchEvent(android.view.MotionEvent event) {
+                return !downloaderMode && super.onTouchEvent(event);
+            }
+        };
         pageScroll.setFillViewport(true);
         pageScroll.setClipToPadding(false);
         pageScroll.setVerticalScrollBarEnabled(false);
@@ -287,7 +295,8 @@ public final class HomeActivity extends Activity {
         if (downloader) buildDownloaderHome();
         else buildShareHome();
         bottomNav.removeAllViews();
-        bottomNav.setVisibility(downloader ? View.GONE : View.VISIBLE);
+        // Keep Share and Download actions visible in both modes.
+        bottomNav.setVisibility(View.VISIBLE);
         bottomNav.setOrientation(LinearLayout.HORIZONTAL);
         bottomNav.setGravity(Gravity.CENTER);
         bottomNav.setPadding(dp(8), dp(7), dp(8), dp(7));
@@ -369,7 +378,8 @@ public final class HomeActivity extends Activity {
     private void buildDownloaderHome() {
         page.setGravity(Gravity.TOP | Gravity.LEFT);
         page.setMinimumHeight(0);
-        page.setPadding(dp(18), dp(14), dp(18), dp(12));
+        page.setPadding(dp(14), dp(4), dp(14), dp(4));
+        if (pageScroll != null) pageScroll.scrollTo(0, 0);
         page.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
 
         LinearLayout brandRow = new LinearLayout(this);
@@ -384,13 +394,14 @@ public final class HomeActivity extends Activity {
         brand.setTextSize(22);
         brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         brandRow.addView(brand);
-        page.addView(brandRow, params(-1, dp(32), 0, 0, 0, 7));
+        page.addView(brandRow, params(-1, dp(28), 0, 0, 0, 2));
 
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
-        inputRow.setPadding(dp(4), 0, dp(4), 0);
-        inputRow.setBackground(round(Color.rgb(24, 26, 33), 24, Color.rgb(35, 38, 47)));
+        inputRow.setPadding(dp(5), 0, dp(5), 0);
+        inputRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        inputRow.setBackground(round(Color.rgb(24, 26, 33), 22, Color.rgb(35, 38, 47)));
 
         // Keep the original right-side navigation drawer entry point in the
         // compact search bar; changing the search design must not remove the drawer.
@@ -419,7 +430,9 @@ public final class HomeActivity extends Activity {
         clear.setGravity(Gravity.CENTER);
         clear.setContentDescription("مسح رابط البحث");
         clear.setMinWidth(dp(28));
-        inputRow.addView(clear, new LinearLayout.LayoutParams(dp(28), dp(30)));
+        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(dp(28), dp(28));
+        clearParams.setMargins(dp(7), 0, dp(7), 0);
+        inputRow.addView(clear, clearParams);
         clear.setOnClickListener(v -> {
             url.setText("");
             previewRequestedUrl = "";
@@ -436,9 +449,11 @@ public final class HomeActivity extends Activity {
         TextView search = text("⌕", 27, MUTED, true);
         search.setGravity(Gravity.CENTER);
         search.setContentDescription("بحث واستخراج");
-        inputRow.addView(search, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(dp(28), dp(28));
+        searchParams.setMargins(dp(7), 0, dp(2), 0);
+        inputRow.addView(search, searchParams);
         search.setOnClickListener(v -> startDownloadFromInput(url));
-        page.addView(inputRow, params(-1, dp(32), 0, 0, 0, 9));
+        page.addView(inputRow, params(-1, dp(29), 0, 0, 0, 5));
 
         linkPreviewCard = new LinearLayout(this);
         linkPreviewCard.setOrientation(LinearLayout.VERTICAL);
