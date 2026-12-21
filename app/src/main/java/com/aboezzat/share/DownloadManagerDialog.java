@@ -224,7 +224,11 @@ final class DownloadManagerDialog {
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawableResource(android.R.color.transparent);
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            int screenWidth = activity.getResources().getDisplayMetrics().widthPixels;
+            int screenHeight = activity.getResources().getDisplayMetrics().heightPixels;
+            int dialogWidth = Math.min(dp(520), screenWidth - dp(28));
+            int dialogHeight = Math.min((int) (screenHeight * 0.80f), dp(680));
+            window.setLayout(dialogWidth, dialogHeight);
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams lp = window.getAttributes();
             lp.dimAmount = 0.68f;

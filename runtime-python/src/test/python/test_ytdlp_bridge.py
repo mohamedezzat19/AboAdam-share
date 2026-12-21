@@ -529,7 +529,7 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
         self.assertEqual(bridge._safe_thumbnail_url(" https://cdn.example/a.jpg "), "https://cdn.example/a.jpg")
 
     def test_description_is_limited(self):
-        self.assertEqual(len(bridge._safe_description("d" * 5000)), 4000)
+        self.assertEqual(len(bridge._safe_description("d" * 5000)), 2048)
 
     def test_uploader_is_limited(self):
         self.assertEqual(len(bridge._safe_uploader("u" * 300)), 200)

@@ -1472,7 +1472,7 @@ final class SocialMediaDownloadFlow {
 
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(activity, 20), dp(activity, 18), dp(activity, 20), dp(activity, 16));
+        root.setPadding(dp(activity, 14), dp(activity, 12), dp(activity, 14), dp(activity, 12));
         GradientDrawable background = new GradientDrawable();
         background.setColor(Color.rgb(29, 29, 39));
         background.setCornerRadius(dp(activity, 22));
@@ -1509,7 +1509,7 @@ final class SocialMediaDownloadFlow {
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         tabs.setPadding(dp(activity, 3), dp(activity, 3), dp(activity, 3), dp(activity, 3));
         tabs.setBackgroundColor(Color.rgb(43, 43, 57));
-        LinearLayout.LayoutParams tabsParams = new LinearLayout.LayoutParams(-1, dp(activity, 46));
+        LinearLayout.LayoutParams tabsParams = new LinearLayout.LayoutParams(-1, dp(activity, 40));
         tabsParams.topMargin = dp(activity, 12);
         root.addView(tabs, tabsParams);
         TextView videoTab = new TextView(activity);
@@ -1596,7 +1596,7 @@ final class SocialMediaDownloadFlow {
 
             FrameLayout videoFrame = new FrameLayout(activity);
             videoFrame.setBackgroundColor(Color.BLACK);
-            LinearLayout.LayoutParams videoFrameParams = new LinearLayout.LayoutParams(-1, dp(activity, 190));
+            LinearLayout.LayoutParams videoFrameParams = new LinearLayout.LayoutParams(-1, dp(activity, 148));
             videoFrameParams.topMargin = dp(activity, 7);
             previewCard.addView(videoFrame, videoFrameParams);
             VideoView videoPreview = new VideoView(activity);
@@ -1701,10 +1701,10 @@ final class SocialMediaDownloadFlow {
         TextView downloadSelected = new TextView(activity);
         downloadSelected.setText("تنزيل الجودة المحددة");
         downloadSelected.setTextColor(Color.WHITE);
-        downloadSelected.setTextSize(15);
+        downloadSelected.setTextSize(14);
         downloadSelected.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         downloadSelected.setGravity(Gravity.CENTER);
-        downloadSelected.setPadding(dp(activity, 14), dp(activity, 14), dp(activity, 14), dp(activity, 14));
+        downloadSelected.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
         downloadSelected.setBackground(pillBackground(Color.rgb(91, 72, 151), dp(activity, 14)));
         downloadSelected.setAlpha(0.45f);
         downloadSelected.setEnabled(false);
@@ -1714,7 +1714,7 @@ final class SocialMediaDownloadFlow {
             LinearLayout item = new LinearLayout(activity);
             item.setOrientation(LinearLayout.HORIZONTAL);
             item.setGravity(Gravity.CENTER_VERTICAL);
-            item.setPadding(dp(activity, 14), dp(activity, 12), dp(activity, 14), dp(activity, 12));
+            item.setPadding(dp(activity, 10), dp(activity, 8), dp(activity, 10), dp(activity, 8));
             GradientDrawable itemBg = new GradientDrawable();
             itemBg.setColor(Color.rgb(43, 43, 57));
             itemBg.setCornerRadius(dp(activity, 14));
@@ -1727,13 +1727,13 @@ final class SocialMediaDownloadFlow {
             quality.setText(option.label == null || option.label.trim().isEmpty()
                     ? "جودة متاحة" : option.label);
             quality.setTextColor(ink);
-            quality.setTextSize(15);
+            quality.setTextSize(13);
             quality.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             labels.addView(quality);
             TextView desc = new TextView(activity);
             desc.setText(i == 0 ? "الاختيار المقترح" : "تنزيل فيديو بهذه الجودة");
             desc.setTextColor(muted);
-            desc.setTextSize(11);
+            desc.setTextSize(10);
             LinearLayout.LayoutParams descParams = centeredParams();
             descParams.topMargin = dp(activity, 3);
             labels.addView(desc, descParams);
@@ -1750,7 +1750,7 @@ final class SocialMediaDownloadFlow {
                 currentGridRow = new LinearLayout(activity);
                 currentGridRow.setOrientation(LinearLayout.HORIZONTAL);
                 LinearLayout.LayoutParams gridRowParams = new LinearLayout.LayoutParams(-1, -2);
-                gridRowParams.topMargin = dp(activity, 8);
+                gridRowParams.topMargin = dp(activity, 5);
                 videoResults.addView(currentGridRow, gridRowParams);
                 currentGridCount = 0;
             }
@@ -1797,7 +1797,7 @@ final class SocialMediaDownloadFlow {
 
         root.addView(videoResults, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams selectedDownloadParams = new LinearLayout.LayoutParams(-1, -2);
-        selectedDownloadParams.topMargin = dp(activity, 12);
+        selectedDownloadParams.topMargin = dp(activity, 8);
         root.addView(downloadSelected, selectedDownloadParams);
         LinearLayout.LayoutParams selectedDetailsParams = new LinearLayout.LayoutParams(-1, -2);
         selectedDetailsParams.topMargin = dp(activity, 8);
@@ -1920,16 +1920,16 @@ final class SocialMediaDownloadFlow {
         TextView audio = new TextView(activity);
         audio.setText("♫     تنزيل صوت فقط  •  MP3");
         audio.setTextColor(Color.WHITE);
-        audio.setTextSize(14);
+        audio.setTextSize(13);
         audio.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         audio.setGravity(Gravity.CENTER);
-        audio.setPadding(dp(activity, 12), dp(activity, 14), dp(activity, 12), dp(activity, 14));
+        audio.setPadding(dp(activity, 10), dp(activity, 10), dp(activity, 10), dp(activity, 10));
         GradientDrawable audioBg = new GradientDrawable();
         audioBg.setColor(Color.rgb(29, 111, 130));
         audioBg.setCornerRadius(dp(activity, 14));
         audio.setBackground(audioBg);
         LinearLayout.LayoutParams audioParams = new LinearLayout.LayoutParams(-1, -2);
-        audioParams.topMargin = dp(activity, 13);
+        audioParams.topMargin = dp(activity, 8);
         audioPanel.addView(audio, audioParams);
         root.addView(audioPanel, new LinearLayout.LayoutParams(-1, -2));
         audio.setOnClickListener(v -> {
@@ -1942,7 +1942,7 @@ final class SocialMediaDownloadFlow {
         manage.setTextColor(muted);
         manage.setTextSize(12);
         manage.setGravity(Gravity.CENTER);
-        manage.setPadding(dp(activity, 8), dp(activity, 13), dp(activity, 8), dp(activity, 5));
+        manage.setPadding(dp(activity, 8), dp(activity, 8), dp(activity, 8), dp(activity, 3));
         root.addView(manage, centeredParams());
         manage.setOnClickListener(v -> DownloadManagerDialog.show(activity, "all", referer));
 
@@ -1958,10 +1958,10 @@ final class SocialMediaDownloadFlow {
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawableResource(android.R.color.transparent);
-            window.setLayout(Math.min(dp(activity, 390),
+            window.setLayout(Math.min(dp(activity, 360),
                     activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 28)),
-                    Math.min((int) (activity.getResources().getDisplayMetrics().heightPixels * 0.88f),
-                            dp(activity, 760)));
+                    Math.min((int) (activity.getResources().getDisplayMetrics().heightPixels * 0.72f),
+                            dp(activity, 620)));
         }
     }
 
