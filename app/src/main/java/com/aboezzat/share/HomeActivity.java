@@ -378,18 +378,18 @@ public final class HomeActivity extends Activity {
         brand.setTextSize(24);
         brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         brandRow.addView(brand);
-        page.addView(brandRow, params(-1, dp(54), 0, 0, 0, 24));
+        page.addView(brandRow, params(-1, dp(42), 0, 0, 0, 12));
 
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
-        inputRow.setPadding(dp(10), dp(4), dp(10), dp(4));
+        inputRow.setPadding(dp(8), dp(2), dp(8), dp(2));
         inputRow.setBackground(round(Color.rgb(24, 26, 33), 32, Color.rgb(35, 38, 47)));
 
         TextView menu = text("⋮", 25, MUTED, true);
         menu.setGravity(Gravity.CENTER);
         menu.setContentDescription("القائمة");
-        inputRow.addView(menu, new LinearLayout.LayoutParams(dp(34), dp(46)));
+        inputRow.addView(menu, new LinearLayout.LayoutParams(dp(32), dp(38)));
         menu.setOnClickListener(v -> showDownloaderDrawer());
 
         EditText url = new EditText(this);
@@ -403,14 +403,14 @@ public final class HomeActivity extends Activity {
         url.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         url.setBackgroundColor(Color.TRANSPARENT);
         url.setPadding(dp(8), 0, dp(8), 0);
-        inputRow.addView(url, new LinearLayout.LayoutParams(0, dp(50), 1f));
+        inputRow.addView(url, new LinearLayout.LayoutParams(0, dp(36), 1f));
 
         TextView search = text("⌕", 32, MUTED, true);
         search.setGravity(Gravity.CENTER);
         search.setContentDescription("بحث واستخراج");
-        inputRow.addView(search, new LinearLayout.LayoutParams(dp(42), dp(48)));
+        inputRow.addView(search, new LinearLayout.LayoutParams(dp(38), dp(38)));
         search.setOnClickListener(v -> startDownloadFromInput(url));
-        page.addView(inputRow, params(-1, dp(62), 0, 0, 0, 28));
+        page.addView(inputRow, params(-1, dp(46), 0, 0, 0, 18));
 
         linkPreviewCard = new LinearLayout(this);
         linkPreviewCard.setOrientation(LinearLayout.VERTICAL);
@@ -520,9 +520,17 @@ public final class HomeActivity extends Activity {
         });
         url.setOnEditorActionListener((v, actionId, event) -> {
             boolean enter = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
-                    && event.getAction() == KeyEvent.ACTION_DOWN;
+                    && (event.getAction() == KeyEvent.ACTION_DOWN
+                    || event.getAction() == KeyEvent.ACTION_UP);
             if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_GO
                     || actionId == EditorInfo.IME_ACTION_DONE || enter) {
+                startDownloadFromInput(url);
+                return true;
+            }
+            return false;
+        });
+        url.setOnKeyListener((v, keyCode, event) -> {
+            if (keyCode == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_UP) {
                 startDownloadFromInput(url);
                 return true;
             }
@@ -662,7 +670,8 @@ public final class HomeActivity extends Activity {
     private void loadLinkPreview(String rawUrl) {
         String url = SocialMediaDownloadFlow.findUrl(rawUrl);
         if (url == null || linkPreviewCard == null) return;
-        if (url.equals(previewRequestedUrl)) return;
+        // startDownloadFromInput sets previewRequestedUrl before calling this method.
+        // Do not skip metadata loading for that same URL, or the thumbnail never appears.
         previewRequestedUrl = url;
         // Metadata lookup is silent; only the thumbnail is rendered when ready.
         mediaExecutor.execute(() -> {
