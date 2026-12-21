@@ -117,22 +117,21 @@ final class DownloadManagerDialog {
 
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(14), dp(10), dp(14), dp(8));
+        root.setPadding(dp(12), dp(7), dp(12), dp(5));
         root.setBackgroundColor(BG);
 
-        TextView heading = text("تنزيلاتي", 21, Color.WHITE, true);
-        root.addView(heading);
-        TextView subtitle = text("كل ملفاتك • متابعة مباشرة • إدارة كاملة", 12, MUTED, false);
-        LinearLayout.LayoutParams subParams = params(-1, -2);
-        subParams.topMargin = dp(2);
-        root.addView(subtitle, subParams);
+        TextView heading = text("تنزيلاتي", 19, Color.WHITE, true);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        root.addView(heading, params(-1, dp(27)));
 
         stats = text("", 12, Color.WHITE, false);
-        stats.setPadding(dp(10), dp(10), dp(10), dp(10));
+        stats.setPadding(dp(10), dp(5), dp(10), dp(5));
+        stats.setMaxLines(2);
+        stats.setTextSize(10);
         GradientDrawable statsBg = rounded(Color.rgb(29, 46, 68), dp(12), 0);
         stats.setBackground(statsBg);
         LinearLayout.LayoutParams statsParams = params(-1, -2);
-        statsParams.topMargin = dp(12);
+        statsParams.topMargin = dp(4);
         root.addView(stats, statsParams);
 
         search = new EditText(activity);
@@ -143,8 +142,8 @@ final class DownloadManagerDialog {
         search.setTextSize(14);
         search.setPadding(dp(13), 0, dp(13), 0);
         search.setBackground(rounded(CARD, dp(10), Color.rgb(48, 65, 88)));
-        LinearLayout.LayoutParams searchParams = params(-1, dp(46));
-        searchParams.topMargin = dp(10);
+        LinearLayout.LayoutParams searchParams = params(-1, dp(39));
+        searchParams.topMargin = dp(5);
         root.addView(search, searchParams);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int st, int count, int after) {}
@@ -160,8 +159,8 @@ final class DownloadManagerDialog {
         filters = new LinearLayout(activity);
         filters.setOrientation(LinearLayout.HORIZONTAL);
         filterScroll.addView(filters);
-        LinearLayout.LayoutParams filterParams = params(-1, dp(46));
-        filterParams.topMargin = dp(5);
+        LinearLayout.LayoutParams filterParams = params(-1, dp(36));
+        filterParams.topMargin = dp(2);
         root.addView(filterScroll, filterParams);        buildFilters();
 
         android.widget.HorizontalScrollView statusScroll = new android.widget.HorizontalScrollView(activity);
@@ -169,8 +168,8 @@ final class DownloadManagerDialog {
         statusFilters = new LinearLayout(activity);
         statusFilters.setOrientation(LinearLayout.HORIZONTAL);
         statusScroll.addView(statusFilters);
-        LinearLayout.LayoutParams statusParams = params(-1, dp(44));
-        statusParams.topMargin = dp(2);
+        LinearLayout.LayoutParams statusParams = params(-1, dp(34));
+        statusParams.topMargin = 0;
         root.addView(statusScroll, statusParams);
         buildStatusFilters();
 
@@ -179,15 +178,15 @@ final class DownloadManagerDialog {
         dateFilters = new LinearLayout(activity);
         dateFilters.setOrientation(LinearLayout.HORIZONTAL);
         dateScroll.addView(dateFilters);
-        LinearLayout.LayoutParams dateParams = params(-1, dp(40));
-        dateParams.topMargin = dp(1);
+        LinearLayout.LayoutParams dateParams = params(-1, dp(32));
+        dateParams.topMargin = 0;
         root.addView(dateScroll, dateParams);
         buildDateFilters();
 
         summary = text("", 12, MUTED, false);
         LinearLayout.LayoutParams summaryParams = params(-1, -2);
-        summaryParams.topMargin = dp(5);
-        summaryParams.bottomMargin = dp(3);
+        summaryParams.topMargin = dp(2);
+        summaryParams.bottomMargin = dp(1);
         root.addView(summary, summaryParams);
 
         scroll = new ScrollView(activity);
@@ -200,13 +199,16 @@ final class DownloadManagerDialog {
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         Button clearCompleted = new Button(activity);
-        clearCompleted.setText("مسح التنزيلات المكتملة");
+        clearCompleted.setText("مسح المكتملة");
         clearCompleted.setAllCaps(false);
         clearCompleted.setTextColor(Color.WHITE);
-        clearCompleted.setTextSize(13);
+        clearCompleted.setTextSize(11);
+        clearCompleted.setMinHeight(0);
+        clearCompleted.setMinimumHeight(0);
+        clearCompleted.setPadding(dp(10), 0, dp(10), 0);
         clearCompleted.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(65, 77, 96)));
-        LinearLayout.LayoutParams clearParams = params(-1, dp(44));
-        clearParams.topMargin = dp(6);
+        LinearLayout.LayoutParams clearParams = params(-1, dp(34));
+        clearParams.topMargin = dp(3);
         root.addView(clearCompleted, clearParams);
         clearCompleted.setOnClickListener(v -> clearCompleted());
 
@@ -227,7 +229,7 @@ final class DownloadManagerDialog {
             int screenWidth = activity.getResources().getDisplayMetrics().widthPixels;
             int screenHeight = activity.getResources().getDisplayMetrics().heightPixels;
             int dialogWidth = Math.min(dp(520), screenWidth - dp(28));
-            int dialogHeight = Math.min((int) (screenHeight * 0.80f), dp(680));
+            int dialogHeight = Math.min((int) (screenHeight * 0.92f), dp(760));
             window.setLayout(dialogWidth, dialogHeight);
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams lp = window.getAttributes();
@@ -253,8 +255,8 @@ final class DownloadManagerDialog {
             b.setTextColor(Color.WHITE);
             b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
                     value.equals(category) ? BLUE : Color.rgb(39, 51, 70)));
-            LinearLayout.LayoutParams p = params(-2, dp(36));
-            p.setMargins(dp(2), dp(4), dp(5), dp(3));
+            LinearLayout.LayoutParams p = params(-2, dp(30));
+            p.setMargins(dp(2), dp(2), dp(4), dp(2));
             filters.addView(b, p);
             b.setOnClickListener(v -> {
                 category = value;
@@ -280,8 +282,8 @@ final class DownloadManagerDialog {
             b.setTextColor(Color.WHITE);
             b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
                     value.equals(statusFilter) ? Color.rgb(27, 125, 145) : Color.rgb(39, 51, 70)));
-            LinearLayout.LayoutParams p = params(-2, dp(34));
-            p.setMargins(dp(2), dp(3), dp(5), dp(3));
+            LinearLayout.LayoutParams p = params(-2, dp(29));
+            p.setMargins(dp(2), dp(1), dp(4), dp(1));
             statusFilters.addView(b, p);
             b.setOnClickListener(v -> {
                 statusFilter = value;
@@ -297,8 +299,8 @@ final class DownloadManagerDialog {
         sort.setMinimumHeight(0);
         sort.setTextColor(Color.WHITE);
         sort.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(48, 69, 94)));
-        LinearLayout.LayoutParams sortParams = params(-2, dp(34));
-        sortParams.setMargins(dp(2), dp(3), dp(5), dp(3));
+        LinearLayout.LayoutParams sortParams = params(-2, dp(29));
+        sortParams.setMargins(dp(2), dp(1), dp(4), dp(1));
         statusFilters.addView(sort, sortParams);
         sort.setOnClickListener(v -> {
             newestFirst = !newestFirst;
@@ -322,8 +324,8 @@ final class DownloadManagerDialog {
             b.setTextColor(Color.WHITE);
             b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
                     value.equals(dateFilter) ? Color.rgb(92, 105, 166) : Color.rgb(39, 51, 70)));
-            LinearLayout.LayoutParams p = params(-2, dp(32));
-            p.setMargins(dp(2), dp(2), dp(5), dp(2));
+            LinearLayout.LayoutParams p = params(-2, dp(27));
+            p.setMargins(dp(2), dp(1), dp(4), dp(1));
             dateFilters.addView(b, p);
             b.setOnClickListener(v -> {
                 dateFilter = value;
@@ -420,10 +422,10 @@ final class DownloadManagerDialog {
 
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(12), dp(11), dp(12), dp(11));
+        card.setPadding(dp(9), dp(8), dp(9), dp(8));
         card.setBackground(rounded(CARD, dp(14), Color.rgb(45, 61, 83)));
         LinearLayout.LayoutParams cardP = params(-1, -2);
-        cardP.bottomMargin = dp(9);
+        cardP.bottomMargin = dp(6);
         rows.addView(card, cardP);
 
         LinearLayout top = new LinearLayout(activity);
@@ -434,7 +436,7 @@ final class DownloadManagerDialog {
         ImageView thumb = new ImageView(activity);
         thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
         thumb.setBackground(rounded(Color.rgb(40, 54, 73), dp(10), 0));
-        LinearLayout.LayoutParams thumbP = params(dp(58), dp(58));
+        LinearLayout.LayoutParams thumbP = params(dp(48), dp(48));
         top.addView(thumb, thumbP);
         String poster = item.optString("poster", item.optString("thumbnail", ""));
         if (!poster.isEmpty()) loadThumbnail(poster, thumb);
@@ -447,11 +449,11 @@ final class DownloadManagerDialog {
 
         LinearLayout details = new LinearLayout(activity);
         details.setOrientation(LinearLayout.VERTICAL);
-        details.setPadding(dp(11), 0, dp(5), 0);
+        details.setPadding(dp(9), 0, dp(3), 0);
         top.addView(details, new LinearLayout.LayoutParams(0, -2, 1f));
 
         TextView name = text(item.optString("title", item.optString("file", "ملف بدون اسم")),
-                14, Color.WHITE, true);
+                13, Color.WHITE, true);
         name.setMaxLines(2);
         name.setEllipsize(TextUtils.TruncateAt.END);
         details.addView(name);
@@ -460,14 +462,14 @@ final class DownloadManagerDialog {
         fileName.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         details.addView(fileName);
         TextView kind = text(typeLabel(type) + "  •  " + item.optString("mime", "نوع الملف غير معروف"),
-                10, MUTED, false);
+                9, MUTED, false);
         kind.setMaxLines(1);
         kind.setEllipsize(TextUtils.TruncateAt.END);
         details.addView(kind);
 
         TextView menu = text("⋮", 26, Color.WHITE, false);
         menu.setGravity(Gravity.CENTER);
-        top.addView(menu, params(dp(32), dp(50)));
+        top.addView(menu, params(dp(28), dp(44)));
         menu.setOnClickListener(v -> showActions(item));
 
         String state;
@@ -492,7 +494,7 @@ final class DownloadManagerDialog {
         stateView.setMaxLines(2);
         stateView.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams stateP = params(-1, -2);
-        stateP.topMargin = dp(9);
+        stateP.topMargin = dp(5);
         card.addView(stateView, stateP);
 
         if ("downloading".equals(status)) {
@@ -501,7 +503,7 @@ final class DownloadManagerDialog {
             if (progressValue >= 0) bar.setProgress(Math.min(99, progressValue));
             else bar.setIndeterminate(true);
             LinearLayout.LayoutParams bp = params(-1, dp(5));
-            bp.topMargin = dp(7);
+            bp.topMargin = dp(4);
             card.addView(bar, bp);
         }
 
@@ -517,7 +519,7 @@ final class DownloadManagerDialog {
         }
         TextView bytes = text(progressLine, 11, MUTED, false);
         LinearLayout.LayoutParams bytesP = params(-1, -2);
-        bytesP.topMargin = dp(6);
+        bytesP.topMargin = dp(3);
         card.addView(bytes, bytesP);
 
         if ("downloading".equals(status) && speed > 1) {
@@ -531,43 +533,6 @@ final class DownloadManagerDialog {
         } else if ("complete".equals(status)) {
             TextView done = text("الحجم النهائي: " + formatSize(received), 11, MUTED, false);
             card.addView(done);
-        }
-
-        if ("downloading".equals(status) || "queued".equals(status)) {
-            Button cancel = new Button(activity);
-            cancel.setText("queued".equals(status) ? "إلغاء من الطابور" : "إلغاء التنزيل");
-            cancel.setAllCaps(false);
-            cancel.setTextSize(12);
-            cancel.setTextColor(Color.rgb(255, 190, 175));
-            cancel.setMinHeight(0);
-            cancel.setMinimumHeight(0);
-            cancel.setPadding(dp(12), 0, dp(12), 0);
-            cancel.setBackground(rounded(Color.rgb(75, 35, 47), dp(10), Color.rgb(150, 68, 78)));
-            LinearLayout.LayoutParams cancelParams = params(-1, dp(40));
-            cancelParams.topMargin = dp(9);
-            card.addView(cancel, cancelParams);
-            cancel.setOnClickListener(v -> {
-                BrowserFileDownloader.cancel(activity, item.optLong("id", -1));
-                Toast.makeText(activity, "جارٍ إلغاء التنزيل…", Toast.LENGTH_SHORT).show();
-                render();
-            });
-        } else if ("failed".equals(status)) {
-            Button removeFailed = new Button(activity);
-            removeFailed.setText("إزالة التنزيل الفاشل من السجل");
-            removeFailed.setAllCaps(false);
-            removeFailed.setTextSize(12);
-            removeFailed.setTextColor(Color.WHITE);
-            removeFailed.setMinHeight(0);
-            removeFailed.setMinimumHeight(0);
-            removeFailed.setPadding(dp(12), 0, dp(12), 0);
-            removeFailed.setBackground(rounded(Color.rgb(139, 48, 58), dp(10), Color.rgb(194, 82, 92)));
-            LinearLayout.LayoutParams removeParams = params(-1, dp(42));
-            removeParams.topMargin = dp(9);
-            card.addView(removeFailed, removeParams);
-            removeFailed.setOnClickListener(v -> {
-                remove(item, false);
-                Toast.makeText(activity, "تمت إزالة التنزيل الفاشل من السجل", Toast.LENGTH_SHORT).show();
-            });
         }
 
         TextView date = text(formatDate(item.optLong("created", item.optLong("id", 0))),
@@ -591,6 +556,7 @@ final class DownloadManagerDialog {
             options.add("حذف الملف من الجهاز والقائمة");
             options.add("عرض التفاصيل");
         } else if (active) {
+            options.add("إلغاء التنزيل");
             options.add("عرض التفاصيل");
         } else {
             options.add("إعادة المحاولة");
@@ -620,6 +586,11 @@ final class DownloadManagerDialog {
                 else if ("مشاركة الملف".equals(choice)) shareFile(item);
                 else if ("حذف الملف من الجهاز والقائمة".equals(choice)) remove(item, true);
                 else if ("إزالة من القائمة".equals(choice)) remove(item, false);
+                else if ("إلغاء التنزيل".equals(choice)) {
+                    BrowserFileDownloader.cancel(activity, item.optLong("id", -1L));
+                    Toast.makeText(activity, "جارٍ إلغاء التنزيل…", Toast.LENGTH_SHORT).show();
+                    render();
+                }
                 else if ("إعادة المحاولة".equals(choice)) retry(item);
                 else showDetails(item);
             });

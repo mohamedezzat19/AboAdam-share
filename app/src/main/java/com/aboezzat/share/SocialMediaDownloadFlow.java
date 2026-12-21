@@ -1575,13 +1575,13 @@ final class SocialMediaDownloadFlow {
         audioTab.setBackground(pillBackground(Color.TRANSPARENT, dp(activity, 12)));
         tabs.addView(videoTab, new LinearLayout.LayoutParams(0, -1, 1));
         tabs.addView(audioTab, new LinearLayout.LayoutParams(0, -1, 1));
-        android.widget.HorizontalScrollView qualityScroll = new android.widget.HorizontalScrollView(activity);
-        qualityScroll.setHorizontalScrollBarEnabled(false);
+        android.widget.ScrollView qualityScroll = new android.widget.ScrollView(activity);
+        qualityScroll.setVerticalScrollBarEnabled(false);
         qualityScroll.setFillViewport(false);
         LinearLayout videoResults = new LinearLayout(activity);
-        videoResults.setOrientation(LinearLayout.HORIZONTAL);
-        videoResults.setGravity(Gravity.CENTER_VERTICAL);
-        qualityScroll.addView(videoResults, new android.widget.HorizontalScrollView.LayoutParams(-2, -2));
+        videoResults.setOrientation(LinearLayout.VERTICAL);
+        videoResults.setGravity(Gravity.TOP);
+        qualityScroll.addView(videoResults, new android.widget.ScrollView.LayoutParams(-1, -2));
         LinearLayout audioPanel = new LinearLayout(activity);
         audioPanel.setOrientation(LinearLayout.VERTICAL);
         audioPanel.setVisibility(View.GONE);
@@ -1614,12 +1614,22 @@ final class SocialMediaDownloadFlow {
 
         // Select only a video URL for the video preview; audio-only streams must never reach VideoView.
         Option previewOption = null;
+        int bestPreviewScore = Integer.MIN_VALUE;
         for (Option candidate : options) {
             if (candidate == null || candidate.video == null || candidate.video.trim().isEmpty()) continue;
             String candidateUrl = candidate.video.toLowerCase(Locale.ROOT);
             if (candidateUrl.matches(".*\\.(mp3|m4a|aac|opus|ogg)(\\?.*)?$")) continue;
-            previewOption = candidate;
-            if (candidate.audio != null && !candidate.audio.trim().isEmpty()) break;
+            int score = 0;
+            // Prefer self-contained, commonly supported streams for the inline player.
+            if (candidate.audio != null && !candidate.audio.trim().isEmpty()) score += 100;
+            if (candidateUrl.contains(".mp4")) score += 50;
+            if (candidateUrl.contains(".m3u8")) score += 35;
+            if (candidateUrl.contains(".webm")) score -= 15;
+            if (candidateUrl.contains(".mpd")) score -= 25;
+            if (score > bestPreviewScore) {
+                bestPreviewScore = score;
+                previewOption = candidate;
+            }
         }
         final Option selectedPreviewOption = previewOption;
         if (previewListener != null) {
@@ -1798,7 +1808,7 @@ final class SocialMediaDownloadFlow {
         downloadSelected.setBackground(pillBackground(Color.rgb(91, 72, 151), dp(activity, 14)));
         downloadSelected.setAlpha(0.45f);
         downloadSelected.setEnabled(false);
-        int currentGridCount = 0;
+        LinearLayout currentGridRow = null;
         for (int i = 0; i < options.size(); i++) {
             final Option option = options.get(i);
             LinearLayout item = new LinearLayout(activity);
@@ -1837,10 +1847,18 @@ final class SocialMediaDownloadFlow {
             descParams.topMargin = dp(activity, 3);
             labels.addView(desc, descParams);
             item.addView(labels, new LinearLayout.LayoutParams(-1, -2));
-            LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(dp(activity, 104), dp(activity, 82));
-            itemParams.leftMargin = dp(activity, 4);
-            itemParams.rightMargin = dp(activity, 4);
-            videoResults.addView(item, itemParams);
+            if (i % 3 == 0) {
+                currentGridRow = new LinearLayout(activity);
+                currentGridRow.setOrientation(LinearLayout.HORIZONTAL);
+                currentGridRow.setGravity(Gravity.CENTER_VERTICAL);
+                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
+                rowParams.topMargin = dp(activity, 5);
+                videoResults.addView(currentGridRow, rowParams);
+            }
+            LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(0, dp(activity, 78), 1f);
+            itemParams.leftMargin = dp(activity, 3);
+            itemParams.rightMargin = dp(activity, 3);
+            currentGridRow.addView(item, itemParams);
             item.setOnClickListener(v -> {
                 selectedVideoOption[0] = option;
                 String defaultName = option.title == null ? "" : option.title.trim();
@@ -1875,7 +1893,7 @@ final class SocialMediaDownloadFlow {
             });
         }
 
-        LinearLayout.LayoutParams qualityScrollParams = new LinearLayout.LayoutParams(-1, dp(activity, 92));
+        LinearLayout.LayoutParams qualityScrollParams = new LinearLayout.LayoutParams(-1, dp(activity, 210));
         qualityScrollParams.topMargin = dp(activity, 5);
         root.addView(qualityScroll, qualityScrollParams);
         LinearLayout.LayoutParams selectedDownloadParams = new LinearLayout.LayoutParams(-1, -2);

@@ -114,6 +114,7 @@ public final class HomeActivity extends Activity {
     private boolean downloaderMode;
     private LinearLayout linkPreviewCard;
     private ImageView linkPreviewImage;
+    private TextView linkPreviewPlaceholder;
     private TextView linkPreviewTitle;
     private TextView linkPreviewDuration;
     private LinearLayout extractedPreviewCard;
@@ -378,7 +379,7 @@ public final class HomeActivity extends Activity {
     private void buildDownloaderHome() {
         page.setGravity(Gravity.TOP | Gravity.LEFT);
         page.setMinimumHeight(0);
-        page.setPadding(dp(14), dp(4), dp(14), dp(4));
+        page.setPadding(dp(14), 0, dp(14), dp(4));
         if (pageScroll != null) pageScroll.scrollTo(0, 0);
         page.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
 
@@ -394,7 +395,7 @@ public final class HomeActivity extends Activity {
         brand.setTextSize(22);
         brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         brandRow.addView(brand);
-        page.addView(brandRow, params(-1, dp(28), 0, 0, 0, 2));
+        page.addView(brandRow, params(-1, dp(26), 0, 0, 0, 1));
 
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -410,7 +411,7 @@ public final class HomeActivity extends Activity {
         menu.setContentDescription("فتح القائمة الجانبية");
         menu.setClickable(true);
         menu.setFocusable(true);
-        inputRow.addView(menu, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        inputRow.addView(menu, new LinearLayout.LayoutParams(dp(24), dp(24)));
         menu.setOnClickListener(v -> showDownloaderDrawer());
 
         EditText url = new EditText(this);
@@ -424,13 +425,13 @@ public final class HomeActivity extends Activity {
         url.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         url.setBackgroundColor(Color.TRANSPARENT);
         url.setPadding(dp(8), 0, dp(8), 0);
-        inputRow.addView(url, new LinearLayout.LayoutParams(0, dp(24), 1f));
+        inputRow.addView(url, new LinearLayout.LayoutParams(0, dp(21), 1f));
 
         TextView clear = text("×", 22, MUTED, true);
         clear.setGravity(Gravity.CENTER);
         clear.setContentDescription("مسح رابط البحث");
         clear.setMinWidth(dp(28));
-        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(dp(28), dp(28));
+        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(dp(25), dp(25));
         clearParams.setMargins(dp(7), 0, dp(7), 0);
         inputRow.addView(clear, clearParams);
         clear.setOnClickListener(v -> {
@@ -453,18 +454,23 @@ public final class HomeActivity extends Activity {
         searchParams.setMargins(dp(7), 0, dp(2), 0);
         inputRow.addView(search, searchParams);
         search.setOnClickListener(v -> startDownloadFromInput(url));
-        page.addView(inputRow, params(-1, dp(29), 0, 0, 0, 5));
+        page.addView(inputRow, params(-1, dp(26), 0, 0, 0, 4));
 
         linkPreviewCard = new LinearLayout(this);
         linkPreviewCard.setOrientation(LinearLayout.VERTICAL);
-        linkPreviewCard.setBackground(round(SURFACE, 18, Color.rgb(48, 68, 98)));
+        linkPreviewCard.setBackground(round(SURFACE, 22, Color.rgb(48, 68, 98)));
         FrameLayout previewStage = new FrameLayout(this);
-        previewStage.setBackground(round(Color.rgb(18, 20, 26), 14, Color.TRANSPARENT));
+        previewStage.setBackground(round(Color.rgb(31, 35, 46), 20, Color.TRANSPARENT));
+        previewStage.setClipToOutline(true);
         linkPreviewImage = new ImageView(this);
         linkPreviewImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        linkPreviewImage.setBackgroundColor(Color.BLACK);
+        linkPreviewImage.setBackground(round(Color.rgb(31, 35, 46), 20, Color.TRANSPARENT));
         linkPreviewImage.setContentDescription("صورة مصغرة ثابتة للفيديو");
         previewStage.addView(linkPreviewImage, new FrameLayout.LayoutParams(-1, -1));
+        linkPreviewPlaceholder = text("", 1, Color.TRANSPARENT, false);
+        linkPreviewPlaceholder.setBackground(round(Color.rgb(31, 35, 46), 20, Color.TRANSPARENT));
+        previewStage.addView(linkPreviewPlaceholder, new FrameLayout.LayoutParams(-1, -1));
+        linkPreviewPlaceholder.setClickable(false);
         int previewWidth = Math.max(1, getResources().getDisplayMetrics().widthPixels - dp(36));
         int previewHeight = Math.min(dp(190), Math.max(dp(130), previewWidth * 9 / 16));
 
@@ -487,14 +493,20 @@ public final class HomeActivity extends Activity {
         mediaActions.setOrientation(LinearLayout.HORIZONTAL);
         mediaActions.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
         mediaActions.setPadding(dp(14), dp(8), dp(14), dp(8));
-        TextView videoAction = text("▣", 25, Color.WHITE, true);
-        videoAction.setGravity(Gravity.CENTER);
-        videoAction.setBackground(round(SURFACE_2, 16, Color.rgb(40, 46, 65)));
+        ImageView videoAction = new ImageView(this);
+        videoAction.setImageResource(R.drawable.ic_share_video);
+        videoAction.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        videoAction.setPadding(dp(15), dp(15), dp(15), dp(15));
+        videoAction.setContentDescription("جودات الفيديو");
+        videoAction.setBackground(round(SURFACE_2, 18, Color.rgb(40, 46, 65)));
         mediaActions.addView(videoAction, new LinearLayout.LayoutParams(dp(62), dp(62)));
         videoAction.setOnClickListener(v -> showQualityOptions(videoChoices, audioAvailableForPreview, previewRequestedUrl));
-        TextView audioAction = text("♫", 27, Color.WHITE, true);
-        audioAction.setGravity(Gravity.CENTER);
-        audioAction.setBackground(round(SURFACE_2, 16, Color.rgb(40, 46, 65)));
+        ImageView audioAction = new ImageView(this);
+        audioAction.setImageResource(R.drawable.ic_share_music);
+        audioAction.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        audioAction.setPadding(dp(15), dp(15), dp(15), dp(15));
+        audioAction.setContentDescription("جودات الصوت");
+        audioAction.setBackground(round(SURFACE_2, 18, Color.rgb(40, 46, 65)));
         LinearLayout.LayoutParams audioLp = new LinearLayout.LayoutParams(dp(62), dp(62));
         audioLp.leftMargin = dp(8);
         mediaActions.addView(audioAction, audioLp);
@@ -568,6 +580,8 @@ public final class HomeActivity extends Activity {
                 qualityOptionsPanel.setVisibility(View.GONE);
                 extractedPreviewCard.setVisibility(View.GONE);
                 linkPreviewCard.setVisibility(View.GONE);
+                linkPreviewPlaceholder.setVisibility(View.VISIBLE);
+                linkPreviewImage.setImageDrawable(null);
             }
             @Override public void afterTextChanged(android.text.Editable value) {}
         });
@@ -848,7 +862,7 @@ public final class HomeActivity extends Activity {
                     linkPreviewDuration.setText("");
                     linkPreviewDuration.setVisibility(View.GONE);
                 }
-                if (!foundImage.isEmpty()) loadPreviewImage(foundImage, url);
+                if (!foundImage.isEmpty()) loadPreviewImage(foundImage, url, linkPreviewPlaceholder);
             });
         });
     }
@@ -899,7 +913,7 @@ public final class HomeActivity extends Activity {
         return value;
     }
 
-    private void loadPreviewImage(String imageUrl, String pageUrl) {
+    private void loadPreviewImage(String imageUrl, String pageUrl, TextView placeholder) {
         mediaExecutor.execute(() -> {
             Bitmap bitmap = null;
             java.net.HttpURLConnection connection = null;
@@ -944,7 +958,7 @@ public final class HomeActivity extends Activity {
             final Bitmap result = bitmap;
             main.post(() -> {
                 if (result != null && linkPreviewCard != null && pageUrl.equals(previewRequestedUrl))
-                    linkPreviewImage.setImageBitmap(result);
+                    { linkPreviewImage.setImageBitmap(result); if (placeholder != null) placeholder.setVisibility(View.GONE); }
             });
         });
     }
