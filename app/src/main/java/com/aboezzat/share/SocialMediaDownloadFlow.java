@@ -1615,7 +1615,7 @@ final class SocialMediaDownloadFlow {
             for (int i = 0; i < retained.size(); i++) {
                 Option option = retained.get(i);
                 String label = option.label == null || option.label.trim().isEmpty()
-                        ? "جودة متاحة" : option.label.trim();
+                        ? inferCapturedQuality(option.video, i, retained.size()) : option.label.trim();
                 String extension = mediaExtension(option.video).toUpperCase(Locale.ROOT);
                 String details = label + " • " + (extension.isEmpty() ? "صيغة المصدر" : extension);
                 if (option.sourceDetails != null && !option.sourceDetails.trim().isEmpty())
