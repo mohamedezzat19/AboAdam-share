@@ -78,6 +78,30 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
         tracks = bridge._subtitle_tracks({"subtitles": {"en": [entry, entry]}})
         self.assertEqual(len(tracks), 1)
 
+    def test_format_metadata_is_bounded_and_normalized(self):
+        details = bridge._format_metadata({
+            "format_note": "  1080p HDR  " + ("x" * 200),
+            "fps": "59.94",
+            "dynamic_range": "HDR10+",
+            "audio_channels": "2",
+            "language": "en",
+            "protocol": "https",
+            "abr": "128.5",
+            "asr": "48000",
+        })
+        self.assertEqual(details["format_note"], ("1080p HDR  " + ("x" * 200))[:100])
+        self.assertEqual(details["fps"], 59)
+        self.assertEqual(details["dynamic_range"], "HDR10+")
+        self.assertEqual(details["audio_channels"], 2)
+        self.assertEqual(details["abr"], 128)
+        self.assertEqual(details["asr"], 48000)
+
+    def test_format_metadata_handles_invalid_values(self):
+        details = bridge._format_metadata({"fps": "bad", "audio_channels": None})
+        self.assertEqual(details["fps"], 0)
+        self.assertEqual(details["audio_channels"], 0)
+        self.assertEqual(details["protocol"], "")
+
     def test_chapters_are_normalized_and_bounded(self):
         chapters = bridge._chapters({"chapters": [
             {"start_time": 0, "end_time": 12.9, "title": "Intro"},
