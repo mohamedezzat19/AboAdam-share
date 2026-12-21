@@ -1489,9 +1489,9 @@ final class SocialMediaDownloadFlow {
         root.addView(brand, centeredParams());
 
         TextView heading = new TextView(activity);
-        heading.setText("اختر جودة الفيديو");
+        heading.setText("اختيار التنسيق والجودة");
         heading.setTextColor(ink);
-        heading.setTextSize(20);
+        heading.setTextSize(18);
         heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         heading.setGravity(Gravity.RIGHT);
         LinearLayout.LayoutParams headingParams = centeredParams();
@@ -1499,7 +1499,7 @@ final class SocialMediaDownloadFlow {
         root.addView(heading, headingParams);
 
         TextView hint = new TextView(activity);
-        hint.setText("شاهد معاينة الفيديو أولاً، ثم اختر الجودة أو نزّل الصوت فقط");
+        hint.setText("راجع بيانات الوسائط، ثم اختر صيغة الفيديو أو الصوت والجودة المناسبة");
         hint.setTextColor(muted);
         hint.setTextSize(12);
         hint.setGravity(Gravity.RIGHT);
@@ -1511,11 +1511,12 @@ final class SocialMediaDownloadFlow {
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         tabs.setPadding(dp(activity, 3), dp(activity, 3), dp(activity, 3), dp(activity, 3));
         tabs.setBackgroundColor(Color.rgb(43, 43, 57));
-        LinearLayout.LayoutParams tabsParams = new LinearLayout.LayoutParams(-1, dp(activity, 40));
+        LinearLayout.LayoutParams tabsParams = new LinearLayout.LayoutParams(-1, dp(activity, 44));
         tabsParams.topMargin = dp(activity, 12);
         root.addView(tabs, tabsParams);
         TextView videoTab = new TextView(activity);
         videoTab.setText("فيديو");
+        videoTab.setContentDescription("عرض صيغ وجودات الفيديو");
         videoTab.setGravity(Gravity.CENTER);
         videoTab.setTextColor(Color.WHITE);
         videoTab.setTextSize(13);
@@ -1523,6 +1524,7 @@ final class SocialMediaDownloadFlow {
         videoTab.setBackground(pillBackground(Color.rgb(18, 139, 170), dp(activity, 12)));
         TextView audioTab = new TextView(activity);
         audioTab.setText("صوت MP3");
+        audioTab.setContentDescription("عرض خيارات تنزيل الصوت");
         audioTab.setGravity(Gravity.CENTER);
         audioTab.setTextColor(ink);
         audioTab.setTextSize(13);
@@ -1536,7 +1538,8 @@ final class SocialMediaDownloadFlow {
         audioPanel.setOrientation(LinearLayout.VERTICAL);
         audioPanel.setVisibility(View.GONE);
         TextView audioInfo = new TextView(activity);
-        audioInfo.setText("استخراج مسارات الصوت المتاحة من الرابط، ثم اختيار الجودة قبل بدء التنزيل.");
+        audioInfo.setText("اختر تنزيل الصوت فقط. سيُستخرج أفضل مسار صوت متاح من المصدر.");
+        audioInfo.setMaxLines(3);
         audioInfo.setTextColor(muted);
         audioInfo.setTextSize(12);
         audioInfo.setGravity(Gravity.RIGHT);
@@ -1581,7 +1584,7 @@ final class SocialMediaDownloadFlow {
             }
             LinearLayout previewCard = new LinearLayout(activity);
             previewCard.setOrientation(LinearLayout.VERTICAL);
-            previewCard.setPadding(dp(activity, 9), dp(activity, 9), dp(activity, 9), dp(activity, 9));
+            previewCard.setPadding(dp(activity, 10), dp(activity, 10), dp(activity, 10), dp(activity, 10));
             GradientDrawable previewBg = new GradientDrawable();
             previewBg.setColor(Color.rgb(39, 39, 52));
             previewBg.setCornerRadius(dp(activity, 16));
@@ -1591,7 +1594,8 @@ final class SocialMediaDownloadFlow {
             root.addView(previewCard, previewCardParams);
 
             TextView previewTitle = new TextView(activity);
-            previewTitle.setText("معاينة الفيديو");
+            previewTitle.setText("معاينة الوسائط");
+            previewTitle.setContentDescription("اضغط على المعاينة لفتح المشغل الكامل");
             previewTitle.setTextColor(ink);
             previewTitle.setTextSize(13);
             previewTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -1599,7 +1603,7 @@ final class SocialMediaDownloadFlow {
 
             FrameLayout videoFrame = new FrameLayout(activity);
             videoFrame.setBackgroundColor(Color.BLACK);
-            LinearLayout.LayoutParams videoFrameParams = new LinearLayout.LayoutParams(-1, dp(activity, 148));
+            LinearLayout.LayoutParams videoFrameParams = new LinearLayout.LayoutParams(-1, dp(activity, 156));
             videoFrameParams.topMargin = dp(activity, 7);
             previewCard.addView(videoFrame, videoFrameParams);
             videoFrame.setFocusable(true);
@@ -1671,7 +1675,7 @@ final class SocialMediaDownloadFlow {
             LinearLayout.LayoutParams previewNameParams = new LinearLayout.LayoutParams(-1, -2);
             previewNameParams.topMargin = dp(activity, 7);
             previewCard.addView(previewName, previewNameParams);
-            videoFrame.setOnClickListener(v -> showFullscreenPreviewPlayer(activity, previewOption, referer, mediaMetadataFor(referer)));
+            videoFrame.setOnClickListener(v -> showFullscreenPreviewPlayer(activity, selectedPreviewOption, referer, mediaMetadataFor(referer)));
             if (previewOption.audio != null && !previewOption.audio.trim().isEmpty()) {
                 TextView silentHint = new TextView(activity);
                 silentHint.setText("قد تعمل المعاينة بدون صوت لأن الصوت يُنزّل كمسار منفصل.");
@@ -1688,10 +1692,12 @@ final class SocialMediaDownloadFlow {
         final View[] selectedVideoView = {null};
         EditText outputName = new EditText(activity);
         outputName.setSingleLine(true);
+        outputName.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         outputName.setTextColor(ink);
         outputName.setHintTextColor(muted);
         outputName.setTextSize(13);
-        outputName.setHint("اسم الملف أو قالب: {title}_{uploader}_{date}_{id}_{resolution}");
+        outputName.setHint("اسم الملف: {title}_{uploader}_{date}_{id}_{resolution}");
+        outputName.setContentDescription("اسم الملف الناتج أو قالب التسمية");
         outputName.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
         outputName.setBackground(pillBackground(Color.rgb(35, 39, 54), dp(activity, 12)));
         LinearLayout.LayoutParams outputNameParams = new LinearLayout.LayoutParams(-1, -2);
@@ -1699,14 +1705,15 @@ final class SocialMediaDownloadFlow {
         root.addView(outputName, outputNameParams);
 
         TextView selectedDetails = new TextView(activity);
-        selectedDetails.setText("اختر جودة لعرض تفاصيل الصيغة المتاحة من المصدر.");
+        selectedDetails.setText("لم يتم اختيار صيغة بعد. اضغط على إحدى الجودات لعرض التفاصيل.");
         selectedDetails.setTextColor(muted);
         selectedDetails.setTextSize(12);
         selectedDetails.setGravity(Gravity.RIGHT);
         selectedDetails.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
         selectedDetails.setBackground(pillBackground(Color.rgb(35, 39, 54), dp(activity, 12)));
         TextView downloadSelected = new TextView(activity);
-        downloadSelected.setText("تنزيل الجودة المحددة");
+        downloadSelected.setText("تنزيل الفيديو بالجودة المحددة");
+        downloadSelected.setContentDescription("بدء تنزيل الفيديو بعد اختيار الجودة");
         downloadSelected.setTextColor(Color.WHITE);
         downloadSelected.setTextSize(14);
         downloadSelected.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -1721,7 +1728,8 @@ final class SocialMediaDownloadFlow {
             LinearLayout item = new LinearLayout(activity);
             item.setOrientation(LinearLayout.HORIZONTAL);
             item.setGravity(Gravity.CENTER_VERTICAL);
-            item.setPadding(dp(activity, 10), dp(activity, 8), dp(activity, 10), dp(activity, 8));
+            item.setPadding(dp(activity, 12), dp(activity, 9), dp(activity, 12), dp(activity, 9));
+            item.setMinimumHeight(dp(activity, 58));
             GradientDrawable itemBg = new GradientDrawable();
             itemBg.setColor(Color.rgb(43, 43, 57));
             itemBg.setCornerRadius(dp(activity, 14));
@@ -1734,11 +1742,13 @@ final class SocialMediaDownloadFlow {
             quality.setText(option.label == null || option.label.trim().isEmpty()
                     ? "جودة متاحة" : option.label);
             quality.setTextColor(ink);
-            quality.setTextSize(13);
+            quality.setTextSize(14);
+            quality.setMaxLines(1);
             quality.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             labels.addView(quality);
             TextView desc = new TextView(activity);
-            desc.setText(i == 0 ? "الاختيار المقترح" : "تنزيل فيديو بهذه الجودة");
+            desc.setText(i == 0 ? "الصيغة المقترحة من المصدر" : "اضغط لاختيار هذه الجودة");
+            desc.setMaxLines(1);
             desc.setTextColor(muted);
             desc.setTextSize(10);
             LinearLayout.LayoutParams descParams = centeredParams();
@@ -1747,7 +1757,8 @@ final class SocialMediaDownloadFlow {
             item.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
 
             TextView arrow = new TextView(activity);
-            arrow.setText("تنزيل  ›");
+            arrow.setText("اختيار  ›");
+            arrow.setContentDescription("اختيار هذه الجودة");
             arrow.setTextColor(accent);
             arrow.setTextSize(12);
             arrow.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -1782,6 +1793,7 @@ final class SocialMediaDownloadFlow {
                                 ? "غير متاح" : option.title)
                         + (option.sourceDetails.isEmpty() ? "" : "\nتفاصيل المصدر: " + option.sourceDetails);
                 selectedDetails.setText(formatDetails);
+                selectedDetails.setContentDescription("تفاصيل الصيغة المختارة: " + formatDetails);
                 if (selectedVideoView[0] != null) {
                     GradientDrawable oldBg = new GradientDrawable();
                     oldBg.setColor(Color.rgb(43, 43, 57));
@@ -1945,7 +1957,8 @@ final class SocialMediaDownloadFlow {
         });
 
         TextView manage = new TextView(activity);
-        manage.setText("إدارة التنزيلات");
+        manage.setText("فتح إدارة التنزيلات");
+        manage.setContentDescription("عرض التنزيلات الحالية والسابقة");
         manage.setTextColor(muted);
         manage.setTextSize(12);
         manage.setGravity(Gravity.CENTER);
