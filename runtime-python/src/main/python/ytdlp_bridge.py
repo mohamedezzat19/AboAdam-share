@@ -112,6 +112,22 @@ def _subtitle_tracks(info):
                     return tracks
     return tracks
 
+def _chapters(info):
+    chapters = info.get("chapters")
+    if not isinstance(chapters, list):
+        return []
+    result = []
+    for chapter in chapters[:80]:
+        if not isinstance(chapter, dict):
+            continue
+        start = max(0, _safe_int(chapter.get("start_time"), 0))
+        end = max(start, _safe_int(chapter.get("end_time"), start))
+        title = _safe_text(chapter.get("title"), "فصل بدون عنوان")[:160]
+        if end > start:
+            result.append({"start": start, "end": end, "title": title})
+    return result
+
+
 def extract(url, cookie_file=''):
     if not isinstance(url, str) or not _valid_http_url(url):
         raise ValueError("الرابط غير صالح. استخدم رابطًا يبدأ بـ http أو https.")
@@ -255,5 +271,11 @@ def extract(url, cookie_file=''):
         "duration": max(0, _safe_int(info.get("duration"), 0)),
         "formats": formats,
         "subtitles": _subtitle_tracks(info),
+        "chapters": _chapters(info),
+        "uploader": _safe_text(info.get("uploader") or info.get("channel")),
+        "upload_date": _safe_text(info.get("upload_date")),
+        "view_count": max(0, _safe_int(info.get("view_count"), 0)),
+        "description": _safe_text(info.get("description"))[:4000],
+        "media_id": _safe_text(info.get("id"))[:128],
     }
     return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
