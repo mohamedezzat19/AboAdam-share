@@ -151,8 +151,23 @@ final class YtDlpPackageEngine {
                         item.optString("name", ""), extension, subtitleUrl, item.optBoolean("automatic", false)));
             }
         }
+        List<ExtractionResult.Chapter> chapters = new ArrayList<>();
+        JSONArray sourceChapters = root.optJSONArray("chapters");
+        if (sourceChapters != null) {
+            for (int i = 0; i < Math.min(sourceChapters.length(), 80); i++) {
+                JSONObject item = sourceChapters.optJSONObject(i);
+                if (item == null) continue;
+                long start = Math.max(0L, item.optLong("start", 0L));
+                long end = Math.max(start, item.optLong("end", start));
+                if (end > start) chapters.add(new ExtractionResult.Chapter(
+                        start, end, item.optString("title", "فصل بدون عنوان")));
+            }
+        }
         if (formats.isEmpty()) throw new IllegalStateException("لم يُرجع yt-dlp أي صيغ قابلة للتنزيل.");
-        return new ExtractionResult(sourceUrl, title, thumbnail, duration, formats, subtitles);
+        return new ExtractionResult(sourceUrl, title, thumbnail, duration, formats, subtitles,
+                root.optString("uploader", ""), root.optString("upload_date", ""),
+                root.optLong("view_count", 0L), root.optString("description", ""),
+                root.optString("media_id", ""), chapters);
     }
 
     private static String safeMessage(String value) {
