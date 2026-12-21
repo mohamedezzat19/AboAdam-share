@@ -2005,6 +2005,7 @@ final class SocialMediaDownloadFlow {
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(Color.rgb(29, 29, 39));
         page.setPadding(dp(activity, 10), dp(activity, 12), dp(activity, 10), dp(activity, 10));
+        page.setKeepScreenOn(true);
 
         TextView title = new TextView(activity);
         title.setText(option.title == null || option.title.trim().isEmpty()
@@ -2023,11 +2024,13 @@ final class SocialMediaDownloadFlow {
         page.addView(videoStage, stageParams);
         VideoView video = new VideoView(activity);
         videoStage.addView(video, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        videoStage.setContentDescription("منطقة تشغيل الفيديو");
 
         LinearLayout controls = new LinearLayout(activity);
         controls.setOrientation(LinearLayout.VERTICAL);
         controls.setPadding(dp(activity, 8), dp(activity, 8), dp(activity, 8), dp(activity, 8));
         controls.setBackgroundColor(Color.rgb(18, 18, 23));
+        controls.setFocusable(true);
         FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(-1, -2,
                 Gravity.BOTTOM);
         videoStage.addView(controls, controlsParams);
@@ -2048,6 +2051,8 @@ final class SocialMediaDownloadFlow {
         TextView next = playerControl(activity, "▶Ⅰ", "التالي");
         TextView settings = playerControl(activity, "⚙", "إعدادات المشغل");
         TextView[] actions = {previous, back15, playPause, forward15, next, settings};
+        previous.setContentDescription("العودة إلى بداية الفيديو");
+        next.setContentDescription("الانتقال إلى نهاية الفيديو");
         for (TextView action : actions) {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1f);
             p.leftMargin = dp(activity, 2);
@@ -2081,6 +2086,7 @@ final class SocialMediaDownloadFlow {
 
         playerDialog.setContentView(page);
         playerDialog.setCancelable(true);
+        playerDialog.setCanceledOnTouchOutside(false);
         playerDialog.show();
         Window window = playerDialog.getWindow();
         if (window != null) {
@@ -2091,6 +2097,7 @@ final class SocialMediaDownloadFlow {
             window.setNavigationBarColor(Color.rgb(12, 12, 16));
         }
 
+        final boolean[] repeatEnabled = {false};
         final Runnable[] updater = new Runnable[1];
         updater[0] = new Runnable() {
             @Override public void run() {
@@ -2099,7 +2106,7 @@ final class SocialMediaDownloadFlow {
                     int total = video.getDuration();
                     int current = video.getCurrentPosition();
                     if (total > 0) {
-                        seek.setProgress((int) ((current * 1000L) / total));
+                        seek.setProgress(Math.max(0, Math.min(1000, (int) ((current * 1000L) / total))));
                         duration.setText(formatPlayerTime(total));
                         elapsed.setText(formatPlayerTime(current));
                     }
@@ -2115,7 +2122,10 @@ final class SocialMediaDownloadFlow {
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) {
                 int total = video.getDuration();
-                if (total > 0) video.seekTo((int) (total * (bar.getProgress() / 1000f)));
+                if (total > 0) {
+                    int target = (int) (total * (bar.getProgress() / 1000f));
+                    video.seekTo(Math.max(0, Math.min(total, target)));
+                }
             }
         });
         playPause.setOnClickListener(v -> {
@@ -2130,16 +2140,25 @@ final class SocialMediaDownloadFlow {
             }
         });
         back15.setOnClickListener(v -> video.seekTo(Math.max(0, video.getCurrentPosition() - 15000)));
-        forward15.setOnClickListener(v -> video.seekTo(Math.min(video.getDuration(),
-                video.getCurrentPosition() + 15000)));
+        forward15.setOnClickListener(v -> {
+            int total = video.getDuration();
+            if (total > 0) video.seekTo(Math.min(total, video.getCurrentPosition() + 15000));
+        });
         previous.setOnClickListener(v -> video.seekTo(0));
-        next.setOnClickListener(v -> video.seekTo(0));
+        next.setOnClickListener(v -> {
+            int total = video.getDuration();
+            if (total > 0) video.seekTo(total);
+        });
         settings.setOnClickListener(v -> new AlertDialog.Builder(activity)
                 .setTitle("إعدادات المشغل")
-                .setItems(new String[]{"إعادة تشغيل الفيديو", "إيقاف المعاينة", "معلومات الصيغة"}, (d, which) -> {
+                 .setItems(new String[]{"إعادة تشغيل الفيديو", "إيقاف المعاينة",
+                        repeatEnabled[0] ? "إلغاء التكرار" : "تكرار الفيديو", "معلومات الصيغة"}, (d, which) -> {
                     if (which == 0) { video.seekTo(0); video.start(); playPause.setText("Ⅱ"); }
                     else if (which == 1) { video.pause(); playPause.setText("▶"); }
-                    else new AlertDialog.Builder(activity).setTitle("معلومات الصيغة")
+                    else if (which == 2) {
+                        repeatEnabled[0] = !repeatEnabled[0];
+                        Toast.makeText(activity, repeatEnabled[0] ? "تم تفعيل تكرار الفيديو" : "تم إيقاف تكرار الفيديو", Toast.LENGTH_SHORT).show();
+                    } else new AlertDialog.Builder(activity).setTitle("معلومات الصيغة")
                             .setMessage((option.label == null ? "صيغة المصدر" : option.label)
                                     + "\n" + mediaExtension(option.video).toUpperCase(Locale.ROOT))
                             .setPositiveButton("إغلاق", null).show();
@@ -2155,13 +2174,27 @@ final class SocialMediaDownloadFlow {
         });
         video.setOnPreparedListener(mp -> {
             mp.setLooping(false);
+            if (!playerDialog.isShowing()) return;
             video.start();
             playPause.setText("Ⅱ");
             MAIN.removeCallbacks(updater[0]);
             MAIN.post(updater[0]);
         });
-        video.setOnCompletionListener(mp -> playPause.setText("↻"));
+        video.setOnCompletionListener(mp -> {
+            if (repeatEnabled[0] && playerDialog.isShowing()) {
+                video.seekTo(0);
+                video.start();
+                playPause.setText("Ⅱ");
+            } else {
+                playPause.setText("↻");
+                playPause.setContentDescription("إعادة تشغيل الفيديو");
+                seek.setProgress(1000);
+            }
+        });
         video.setOnErrorListener((mp, what, extra) -> {
+            MAIN.removeCallbacks(updater[0]);
+            playPause.setText("▶");
+            playPause.setEnabled(false);
             Toast.makeText(activity, "تعذّر تشغيل المعاينة بهذا المسار.", Toast.LENGTH_LONG).show();
             return true;
         });
@@ -2195,7 +2228,11 @@ final class SocialMediaDownloadFlow {
     private static String formatPlayerTime(int milliseconds) {
         if (milliseconds < 0) milliseconds = 0;
         int seconds = milliseconds / 1000;
-        return String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60);
+        int hours = seconds / 3600;
+        int minutes = (seconds / 60) % 60;
+        int remainder = seconds % 60;
+        return hours > 0 ? String.format(Locale.ROOT, "%02d:%02d:%02d", hours, minutes, remainder)
+                : String.format(Locale.ROOT, "%02d:%02d", minutes, remainder);
     }
 
     private static String mediaExtension(String rawUrl) {
