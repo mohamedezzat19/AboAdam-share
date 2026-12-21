@@ -137,8 +137,22 @@ final class YtDlpPackageEngine {
                         height, bitrate, audioOnly, videoOnly, headers));
             }
         }
+        List<ExtractionResult.Subtitle> subtitles = new ArrayList<>();
+        JSONArray sourceSubtitles = root.optJSONArray("subtitles");
+        if (sourceSubtitles != null) {
+            for (int i = 0; i < sourceSubtitles.length(); i++) {
+                JSONObject item = sourceSubtitles.optJSONObject(i);
+                if (item == null) continue;
+                String subtitleUrl = item.optString("url", "");
+                if (!(subtitleUrl.startsWith("http://") || subtitleUrl.startsWith("https://"))) continue;
+                String extension = item.optString("ext", "").toLowerCase(java.util.Locale.ROOT);
+                if (!java.util.Arrays.asList("vtt", "srt", "ass", "ssa", "ttml", "srv3", "json3").contains(extension)) continue;
+                subtitles.add(new ExtractionResult.Subtitle(item.optString("language", "und"),
+                        item.optString("name", ""), extension, subtitleUrl, item.optBoolean("automatic", false)));
+            }
+        }
         if (formats.isEmpty()) throw new IllegalStateException("لم يُرجع yt-dlp أي صيغ قابلة للتنزيل.");
-        return new ExtractionResult(sourceUrl, title, thumbnail, duration, formats);
+        return new ExtractionResult(sourceUrl, title, thumbnail, duration, formats, subtitles);
     }
 
     private static String safeMessage(String value) {
