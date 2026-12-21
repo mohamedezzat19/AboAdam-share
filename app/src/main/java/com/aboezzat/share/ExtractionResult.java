@@ -97,10 +97,20 @@ final class ExtractionResult {
         final boolean audioOnly;
         final boolean videoOnly;
         final Map<String, String> headers;
+        final String formatNote;
+        final int fps;
+        final String dynamicRange;
+        final int audioChannels;
+        final String language;
+        final String protocol;
+        final int audioBitrate;
+        final int audioSampleRate;
 
         Format(String formatId, String label, String url, String audioUrl, String extension,
                String mimeType, long fileSize, int height, int bitrate,
-               boolean audioOnly, boolean videoOnly, Map<String, String> headers) {
+               boolean audioOnly, boolean videoOnly, Map<String, String> headers,
+               String formatNote, int fps, String dynamicRange, int audioChannels,
+               String language, String protocol, int audioBitrate, int audioSampleRate) {
             this.formatId = safe(formatId);
             this.label = safe(label);
             this.url = safe(url);
@@ -114,6 +124,14 @@ final class ExtractionResult {
             this.videoOnly = videoOnly;
             this.headers = headers == null ? Collections.emptyMap()
                     : Collections.unmodifiableMap(new LinkedHashMap<>(headers));
+            this.formatNote = safe(formatNote);
+            this.fps = Math.max(0, fps);
+            this.dynamicRange = safe(dynamicRange);
+            this.audioChannels = Math.max(0, audioChannels);
+            this.language = safe(language);
+            this.protocol = safe(protocol);
+            this.audioBitrate = Math.max(0, audioBitrate);
+            this.audioSampleRate = Math.max(0, audioSampleRate);
         }
 
         private static String safe(String value) { return value == null ? "" : value; }
