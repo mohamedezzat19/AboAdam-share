@@ -613,9 +613,24 @@ final class SocialMediaDownloadFlow {
     private static void completeParallelEngine(OrderedExtraction child) {
         OrderedExtraction parent = child.parallelParent;
         if (parent == null || child.remainingEngines == null) return;
-        if (child.successfulEngine != null && !child.successfulEngine.trim().isEmpty())
-            parent.successfulEngines.add(child.successfulEngine);
-        if (child.remainingEngines.decrementAndGet() == 0) {
+        boolean succeeded = child.successfulEngine != null && !child.successfulEngine.trim().isEmpty();
+        if (succeeded) parent.successfulEngines.add(child.successfulEngine);
+
+        // The first engine that returns usable formats is enough to show the chooser.
+        // Do not keep the user waiting for a slower parallel WebView/native fallback.
+        if (succeeded && parent.loading != null && parent.loading.isShowing()) {
+            String names;
+            synchronized (parent.successfulEngines) {
+                names = android.text.TextUtils.join("، ", parent.successfulEngines);
+            }
+            finishPendingOptions(parent.activity, parent.pageUrl, parent.loading,
+                    "وسائط", names, parent.previewListener);
+            child.remainingEngines.decrementAndGet();
+            return;
+        }
+
+        if (child.remainingEngines.decrementAndGet() == 0
+                && parent.loading != null && parent.loading.isShowing()) {
             String names;
             synchronized (parent.successfulEngines) {
                 names = parent.successfulEngines.isEmpty() ? null
