@@ -1625,7 +1625,7 @@ final class SocialMediaDownloadFlow {
                 choices.add(new FormatChoice(i, details));
                 if (option.audio != null && !option.audio.trim().isEmpty()) audioAvailable = true;
             }
-            previewListener.onOptionsReady(choices, true);
+            previewListener.onOptionsReady(choices, audioAvailable);
             return;
         }
         if (previewOption != null) {
