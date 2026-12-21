@@ -65,7 +65,7 @@ def _valid_http_url(value):
 
 def _safe_upload_date(value):
     """Keep only yt-dlp's compact YYYYMMDD upload-date representation."""
-    date = _safe_text(value)[:8]
+    date = _safe_text(value)
     return date if re.fullmatch(r"[0-9]{8}", date) else ""
 
 
