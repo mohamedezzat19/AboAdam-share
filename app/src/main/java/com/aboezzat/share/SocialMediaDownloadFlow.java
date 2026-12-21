@@ -871,6 +871,28 @@ final class SocialMediaDownloadFlow {
                                 }
                             }
                         } else if (!media.isEmpty()) {
+                            boolean audioOnlyFormat = format.audioOnly
+                                    || (("none".equalsIgnoreCase(format.videoCodec)
+                                            || format.videoCodec.trim().isEmpty())
+                                        && !format.audioCodec.trim().isEmpty());
+                            if (audioOnlyFormat) {
+                                ArrayList<YoutubeDirectExtractor.QualityOption> captured =
+                                        PENDING_CAPTURED_AUDIO.computeIfAbsent(state.pageUrl,
+                                                key -> new ArrayList<>());
+                                synchronized (captured) {
+                                    captured.add(new YoutubeDirectExtractor.QualityOption(
+                                            media, null, result.title, "yt-dlp • " + format.label));
+                                }
+                                if (format.headers != null && !format.headers.isEmpty()) {
+                                    Map<String, Map<String, String>> audioHeaderMap =
+                                            PENDING_AUDIO_HEADERS.computeIfAbsent(state.pageUrl,
+                                                    key -> new LinkedHashMap<>());
+                                    synchronized (audioHeaderMap) {
+                                        audioHeaderMap.put(media, new LinkedHashMap<>(format.headers));
+                                    }
+                                }
+                                continue;
+                            }
                             StringBuilder technical = new StringBuilder();
                             if (!format.formatNote.isEmpty()) technical.append(format.formatNote);
                             if (!format.videoCodec.isEmpty() && !"none".equals(format.videoCodec)) technical.append(" • فيديو: ").append(format.videoCodec);
@@ -1668,6 +1690,8 @@ final class SocialMediaDownloadFlow {
                 try {
                     previewListener.onPreviewReady(
                             previewOption.title == null ? "" : previewOption.title,
+                            PENDING_METADATA.containsKey(referer)
+                                    ? PENDING_METADATA.get(referer).thumbnailUrl : "",
                             previewOption.video, previewOption.headers);
                 } catch (Exception ignored) { }
             }
@@ -1857,7 +1881,11 @@ final class SocialMediaDownloadFlow {
                 rowParams.topMargin = dp(activity, 5);
                 videoResults.addView(currentGridRow, rowParams);
             }
-            LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(0, dp(activity, 78), 1f);
+            float tileWeight = 1f;
+            int remaining = options.size() % 3;
+            if (remaining != 0 && i >= options.size() - remaining)
+                tileWeight = 3f / remaining;
+            LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(0, dp(activity, 78), tileWeight);
             itemParams.leftMargin = dp(activity, 3);
             itemParams.rightMargin = dp(activity, 3);
             currentGridRow.addView(item, itemParams);
