@@ -37,6 +37,18 @@ final class DownloadScheduler {
 
     private DownloadScheduler() {}
 
+    static boolean isValidScheduledUrl(String value) {
+        if (value == null || value.length() > 8192) return false;
+        try {
+            android.net.Uri uri = android.net.Uri.parse(value.trim());
+            String scheme = uri.getScheme();
+            return uri.getHost() != null && uri.getUserInfo() == null
+                    && ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme));
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
     static void show(Activity activity) {
         if (activity == null || activity.isFinishing()) return;
         if (Build.VERSION.SDK_INT >= 33
@@ -99,8 +111,8 @@ final class DownloadScheduler {
                 .setPositiveButton("اختيار الموعد", null).create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String value = url.getText().toString().trim();
-            if (!(value.startsWith("https://") || value.startsWith("http://"))) {
-                url.setError("أدخل رابطًا صحيحًا يبدأ بـ http أو https");
+            if (!isValidScheduledUrl(value)) {
+                url.setError("أدخل رابطًا صحيحًا يبدأ بـ http أو https ويحتوي على مضيف صالح");
                 return;
             }
             Calendar initial = Calendar.getInstance();
@@ -132,6 +144,8 @@ final class DownloadScheduler {
     }
 
     private static void save(Context context, String url, long at) {
+        if (!isValidScheduledUrl(url) || at <= System.currentTimeMillis()) return;
+        url = url.trim();
         long id = System.currentTimeMillis();
         JSONObject item = new JSONObject();
         try {
@@ -179,7 +193,7 @@ final class DownloadScheduler {
             long at = item.optLong("at", -1L);
             long id = item.optLong("id", -1L);
             String url = item.optString("url", "");
-            if (at > now && id > 0 && (url.startsWith("https://") || url.startsWith("http://"))) {
+            if (at > now && id > 0 && isValidScheduledUrl(url)) {
                 alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, alarmIntent(context, id, url));
             }
         }
