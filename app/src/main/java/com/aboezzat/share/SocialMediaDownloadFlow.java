@@ -2669,8 +2669,8 @@ final class SocialMediaDownloadFlow {
                         () -> extractAudioWithYoutube(activity, referer, loading, found, seen,
                                 () -> extractAudioWithFastMedia(activity, referer, loading, found, seen,
                                         audioHeadersForFallback, () -> {
-                                            if (found.isEmpty() && videoOptions != null && !videoOptions.isEmpty()) {
-                                                appendVideoAudioConversionFallback(videoOptions, found, seen,
+                                            if (found.isEmpty() && audioVideoOptions != null && !audioVideoOptions.isEmpty()) {
+                                                appendVideoAudioConversionFallback(audioVideoOptions, found, seen,
                                                         audioHeadersForFallback);
                                             }
                                             PENDING_AUDIO_HEADERS.put(referer, audioHeadersForFallback);
