@@ -760,8 +760,12 @@ final class SocialMediaDownloadFlow {
             List<String> configured = ExtractorSettingsDialog.enabledOrderForUrl(a, url);
             ArrayList<String> supported = new ArrayList<>();
             for (String id : configured) {
-                if (("newpipe".equals(id) || "youtube_native".equals(id))
-                        && !NewPipeDirectExtractor.supportsUrl(url)) {
+                if ("newpipe".equals(id) && !NewPipeDirectExtractor.supportsUrl(url)) {
+                    // NewPipe's generic service registry does not advertise YouTube;
+                    // the dedicated YouTube extractor is invoked by youtube_native below.
+                    skipped.add(id);
+                } else if ("youtube_native".equals(id) && !isYoutubeUrl(url)) {
+                    // The dedicated native extractor is YouTube-only.
                     skipped.add(id);
                 } else if ("yt_dlp".equals(id) && isThreadsPage(url)) {
                     // The reported Threads share redirect resolves to an Instagram-style
@@ -1193,46 +1197,46 @@ final class SocialMediaDownloadFlow {
             return;
         }
         if ("youtube_native".equals(engine)) {
-            WORKER.execute(() -> YoutubeQuickJsFallback.extract(activity, state.pageUrl,
-                    new YoutubeQuickJsFallback.Callback() {
-                @Override public void onProgress(String stage) {
-                    DownloadDiagnostics.recordExtraction(activity, state.pageUrl, "YouTube QuickJS: " + stage);
-                }
-                @Override public void onSuccess(ExtractionResult result) {
+            // The generic QuickJS bridge does not expose a trustworthy audio-language
+            // field. Use the dedicated NewPipe-backed YouTube extractor instead so
+            // English and unknown-language tracks can never leak into viewing/downloads.
+            final java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean(false);
+            final Runnable timeout = () -> {
+                if (!done.compareAndSet(false, true)) return;
+                DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                        "انتهت مهلة مستخرج YouTube الأصلي؛ الانتقال للمحرك التالي.");
+                runNextOrderedEngine(state);
+            };
+            MAIN.postDelayed(timeout, 18000L);
+            YoutubeDirectExtractor.extractAvailableQualities(state.pageUrl,
+                    new YoutubeDirectExtractor.QualityCallback() {
+                @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> qualities) {
+                    if (!done.compareAndSet(false, true)) return;
+                    MAIN.removeCallbacks(timeout);
                     ArrayList<Option> options = new ArrayList<>();
-                    for (ExtractionResult.Format format : result.formats) {
-                        if (format == null) continue;
-                        if (format.audioOnly) {
-                            options.add(new Option("MP3 / صوت • " + format.label, format.url, null,
-                                    result.title, format.headers));
-                        } else if (!format.url.isEmpty()) {
-                            options.add(new Option(format.label, format.url,
-                                    format.audioUrl.isEmpty() ? null : format.audioUrl,
-                                    result.title, format.headers));
-                        }
+                    if (qualities != null) for (YoutubeDirectExtractor.QualityOption quality : qualities) {
+                        if (quality == null || quality.videoUrl == null
+                                || quality.videoUrl.trim().isEmpty()) continue;
+                        options.add(new Option(quality.quality, quality.videoUrl,
+                                quality.audioUrl, quality.title));
                     }
-                    MAIN.post(() -> {
-                        if (state.activity.isFinishing() || !state.loading.isShowing()) return;
-                        if (!options.isEmpty()) {
-                            if (state.successfulEngine == null) state.successfulEngine = "YouTube QuickJS";
-                            DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
-                                    "نجح YouTube QuickJS وأعاد " + options.size() + " صيغة.");
-                            addPendingOptions(state.pageUrl, options, engineDisplayName(state.order.get(state.index - 1), state.index));
-                        } else {
-                            DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
-                                    "YouTube QuickJS لم يُرجع صيغًا قابلة للاستخدام.");
-                        }
-                        runNextOrderedEngine(state);
-                    });
+                    if (!options.isEmpty() && state.successfulEngine == null)
+                        state.successfulEngine = "YouTube Arabic Native";
+                    addPendingOptions(state.pageUrl, options,
+                            engineDisplayName(engine, attempt));
+                    DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                            "مستخرج YouTube الأصلي أعاد " + options.size()
+                                    + " جودة بعد التحقق من الصوت العربي فقط.");
+                    MAIN.post(() -> runNextOrderedEngine(state));
                 }
-                @Override public void onFailure(String reason) {
-                    MAIN.post(() -> {
-                        DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
-                                "فشل YouTube QuickJS: " + reason);
-                        runNextOrderedEngine(state);
-                    });
+                @Override public void onError(String reason) {
+                    if (!done.compareAndSet(false, true)) return;
+                    MAIN.removeCallbacks(timeout);
+                    DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                            "فشل مستخرج YouTube الأصلي: " + reason);
+                    MAIN.post(() -> runNextOrderedEngine(state));
                 }
-            }));
+            });
             return;
         }
         if ("web_android".equals(engine) || "web_windows".equals(engine)) {
