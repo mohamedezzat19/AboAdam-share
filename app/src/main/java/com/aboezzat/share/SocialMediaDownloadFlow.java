@@ -50,6 +50,10 @@ final class SocialMediaDownloadFlow {
             new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<String, ArrayList<YoutubeDirectExtractor.QualityOption>> PENDING_CAPTURED_AUDIO =
             new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, ArrayList<YoutubeDirectExtractor.QualityOption>> PENDING_AUDIO_OPTIONS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Set<String> AUDIO_EXTRACTION_ACTIVE =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final Map<String, Map<String, Map<String, String>>> PENDING_AUDIO_HEADERS =
             new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<String, List<ExtractionResult.Subtitle>> PENDING_SUBTITLES =
@@ -167,7 +171,15 @@ final class SocialMediaDownloadFlow {
                 Toast.makeText(activity, "رابط المنصة غير مدعوم", Toast.LENGTH_LONG).show();
             return;
         }
-        startAudioExtraction(activity, pageUrl, java.util.Collections.emptyList());
+        startAudioExtraction(activity, pageUrl, java.util.Collections.emptyList(), true);
+    }
+
+    static void preloadAudio(Activity activity, String pageUrl) {
+        if (activity == null || activity.isFinishing() || !isSupportedPage(pageUrl)) return;
+        ArrayList<YoutubeDirectExtractor.QualityOption> cached = PENDING_AUDIO_OPTIONS.get(pageUrl);
+        if (cached != null && !cached.isEmpty()) return;
+        if (!AUDIO_EXTRACTION_ACTIVE.add(pageUrl)) return;
+        startAudioExtraction(activity, pageUrl, java.util.Collections.emptyList(), false);
     }
 
     static void downloadOption(Activity activity, String referer, int index) {
@@ -2628,7 +2640,8 @@ final class SocialMediaDownloadFlow {
         } catch (Exception ignored) { return false; }
     }
 
-    private static void startAudioExtraction(Activity activity, String referer, List<Option> videoOptions) {
+    private static void startAudioExtraction(Activity activity, String referer, List<Option> videoOptions,
+                                              boolean showChooser) {
         if (activity == null || activity.isFinishing()) return;
         // A direct "audio only" entry point may not pass the chooser's local
         // video list. Threads WebView capture stores its streams in PENDING_OPTIONS;
@@ -2696,7 +2709,7 @@ final class SocialMediaDownloadFlow {
                 appendVideoAudioConversionFallback(audioVideoOptions, found, seen, audioHeadersForFallback);
             }
             PENDING_AUDIO_HEADERS.put(referer, audioHeadersForFallback);
-            finishAudioExtraction(activity, referer, loading, found, audioHeadersForFallback);
+            finishAudioExtraction(activity, referer, loading, found, audioHeadersForFallback, showChooser);
             return;
         }
         java.util.concurrent.atomic.AtomicInteger remaining =
@@ -2718,7 +2731,7 @@ final class SocialMediaDownloadFlow {
                         PENDING_AUDIO_HEADERS.put(referer, audioHeadersForFallback);
                         DownloadDiagnostics.recordExtraction(activity, referer,
                                 "اكتمل تشغيل محركات الصوت بالتوازي؛ عدد المسارات الفريدة: " + found.size());
-                        finishAudioExtraction(activity, referer, loading, found, audioHeadersForFallback);
+                        finishAudioExtraction(activity, referer, loading, found, audioHeadersForFallback, showChooser);
                     });
                 }
             };
@@ -2911,7 +2924,8 @@ final class SocialMediaDownloadFlow {
 
     private static void finishAudioExtraction(Activity activity, String referer, AlertDialog loading,
             ArrayList<YoutubeDirectExtractor.QualityOption> found,
-            Map<String, Map<String, String>> capturedHeaders) {
+            Map<String, Map<String, String>> capturedHeaders, boolean showChooser) {
+        AUDIO_EXTRACTION_ACTIVE.remove(referer);
         if (activity == null || activity.isFinishing()) return;
         if (loading != null && loading.isShowing()) loading.dismiss();
         if (found.isEmpty()) {
@@ -2920,7 +2934,9 @@ final class SocialMediaDownloadFlow {
             Toast.makeText(activity, "لم يتم العثور على مسار صوت مستقل قابل للتنزيل", Toast.LENGTH_LONG).show();
             return;
         }
-        showAudioQualityChooser(activity, referer, found, capturedHeaders);
+        ArrayList<YoutubeDirectExtractor.QualityOption> cached = new ArrayList<>(found);
+        PENDING_AUDIO_OPTIONS.put(referer, cached);
+        if (showChooser) showAudioQualityChooser(activity, referer, cached, capturedHeaders);
     }
 
     private static void showAudioQualityChooser(Activity activity, String referer,
