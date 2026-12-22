@@ -166,13 +166,61 @@ final class SocialMediaDownloadFlow {
         if (activity == null || activity.isFinishing() || referer == null) return;
         ArrayList<Option> options = PENDING_OPTIONS.get(referer);
         if (options == null) return;
-        Option selected;
+        final Option selected;
         synchronized (options) {
             if (index < 0 || index >= options.size()) return;
             selected = options.get(index);
         }
-        downloadVideo(activity, referer, selected,
-                resolveOutputTemplate("", selected, PENDING_METADATA.get(referer)));
+        // CDN media URLs are frequently short-lived. Refresh the selected quality
+        // at the moment the user taps it so an expired URL does not become HTTP 403.
+        Toast.makeText(activity, "جاري تحديث رابط الجودة قبل التنزيل…", Toast.LENGTH_SHORT).show();
+        WORKER.execute(() -> YtDlpPackageEngine.extract(activity.getApplicationContext(), referer,
+                new YtDlpPackageEngine.Callback() {
+            private final java.util.concurrent.atomic.AtomicBoolean delivered =
+                    new java.util.concurrent.atomic.AtomicBoolean(false);
+            private void finish(Option option, ExtractionResult metadata) {
+                if (!delivered.compareAndSet(false, true)) return;
+                MAIN.post(() -> {
+                    if (activity.isFinishing()) return;
+                    if (metadata != null) PENDING_METADATA.put(referer, metadata);
+                    Option chosen = option == null ? selected : option;
+                    String name = resolveOutputTemplate("", chosen,
+                            metadata == null ? PENDING_METADATA.get(referer) : metadata);
+                    downloadVideo(activity, referer, chosen, name);
+                });
+            }
+            @Override public void onProgress(String stage) { }
+            @Override public void onSuccess(ExtractionResult result) {
+                Option refreshed = null;
+                if (result != null && result.formats != null) {
+                    int wantedHeight = 0;
+                    java.util.regex.Matcher wanted = java.util.regex.Pattern
+                            .compile("(?i)(\\d{3,4})p").matcher(selected.label == null ? "" : selected.label);
+                    if (wanted.find()) try { wantedHeight = Integer.parseInt(wanted.group(1)); }
+                    catch (Exception ignored) { }
+                    int bestDistance = Integer.MAX_VALUE;
+                    for (ExtractionResult.Format format : result.formats) {
+                        if (format == null || format.audioOnly || format.url == null
+                                || !format.url.startsWith("http")) continue;
+                        int distance = wantedHeight > 0 && format.height > 0
+                                ? Math.abs(format.height - wantedHeight)
+                                : (format.height > 0 ? 0 : Integer.MAX_VALUE - 1);
+                        if (wantedHeight == 0 && format.height == 0) distance = 0;
+                        if (distance < bestDistance) {
+                            bestDistance = distance;
+                            refreshed = new Option(format.label, format.url,
+                                    format.audioUrl == null || format.audioUrl.isEmpty() ? null : format.audioUrl,
+                                    result.title, format.headers, "رابط محدّث من yt-dlp");
+                        }
+                        if (wantedHeight > 0 && format.height == wantedHeight) break;
+                    }
+                }
+                finish(refreshed, result);
+            }
+            @Override public void onPlaylist(String title, List<YtDlpPackageEngine.PlaylistEntry> entries,
+                    boolean limited) { finish(null, null); }
+            @Override public void onFailure(String reason) { finish(null, null); }
+        }));
     }
 
     static void start(Activity activity, String pageUrl, PreviewListener previewListener) {
@@ -1747,7 +1795,13 @@ final class SocialMediaDownloadFlow {
                     videoPreview.pause();
                     previewControl.setText("▶  استكمال المعاينة");
                 } else {
-                    videoPreview.start();
+                    // Audio is enabled only after an explicit tap on the preview control.
+                    videoPreview.setOnPreparedListener(player -> {
+                        player.setVolume(1.0f, 1.0f);
+                        player.setLooping(false);
+                        videoPreview.start();
+                    });
+                    if (videoPreview.isPlaying()) videoPreview.start();
                     previewControl.setText("Ⅱ  إيقاف المعاينة");
                 }
             });
@@ -1757,16 +1811,11 @@ final class SocialMediaDownloadFlow {
                 else videoPreview.setVideoURI(Uri.parse(previewOption.video));
                 videoPreview.setOnPreparedListener(player -> {
                     player.setLooping(false);
+                    // Never autoplay a hidden/chooser preview: it caused a short,
+                    // unexplained audio burst when the quality list appeared.
+                    player.setVolume(0.0f, 0.0f);
                     previewControl.setVisibility(View.VISIBLE);
-                    // Render an actual frame for the chooser thumbnail instead of
-                    // leaving a successful Windows/WebView capture as a black box.
-                    previewControl.setText("Ⅱ  إيقاف المعاينة");
-                    videoPreview.start();
-                    MAIN.postDelayed(() -> {
-                        if (!videoPreview.isPlaying()) return;
-                        videoPreview.pause();
-                        previewControl.setText("▶  تشغيل المعاينة");
-                    }, 650);
+                    previewControl.setText("▶  تشغيل المعاينة");
                 });
                 videoPreview.setOnCompletionListener(player ->
                         previewControl.setText("↻  إعادة المعاينة"));
