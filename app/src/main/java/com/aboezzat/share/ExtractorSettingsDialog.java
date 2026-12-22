@@ -372,10 +372,14 @@ final class ExtractorSettingsDialog {
     }
 
     private static boolean isEngineEnabled(SharedPreferences prefs, String platform, String engine) {
+        // Browser capture is opt-in. This prevents a hidden WebView from opening
+        // just because the user disabled the other WebView profile/engine.
+        boolean defaultEnabled = !"web_android".equals(engine) && !"web_windows".equals(engine);
         String key = enabledKey(platform, engine);
-        if (prefs.contains(key)) return prefs.getBoolean(key, true);
-        if (!"global".equals(platform)) return prefs.getBoolean(enabledKey("global", engine), true);
-        return true;
+        if (prefs.contains(key)) return prefs.getBoolean(key, defaultEnabled);
+        if (!"global".equals(platform))
+            return prefs.getBoolean(enabledKey("global", engine), defaultEnabled);
+        return defaultEnabled;
     }
 
     private static ArrayList<String> readOrder(String raw) {
