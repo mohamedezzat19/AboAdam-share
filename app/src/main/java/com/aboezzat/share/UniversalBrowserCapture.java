@@ -56,9 +56,12 @@ final class UniversalBrowserCapture {
         if (activity == null || activity.isFinishing() || callback == null
                 || pageUrl == null || pageUrl.trim().isEmpty()) return;
         List<String> enabledBrowserEngines = ExtractorSettingsDialog.enabledOrderForUrl(activity, pageUrl);
-        if (!enabledBrowserEngines.contains("web_android")
-                && !enabledBrowserEngines.contains("web_windows")) {
-            callback.onFailed("تم إيقاف محركي WebView Android وWebView Windows من إعدادات المحركات.");
+        String requestedBrowserEngine = userAgentOverride != null
+                && userAgentOverride.equals(ExtractorPreferences.windowsUserAgent())
+                ? "web_windows" : "web_android";
+        if (!enabledBrowserEngines.contains(requestedBrowserEngine)) {
+            callback.onFailed("تم إيقاف " + requestedBrowserEngine
+                    + " من إعدادات المحركات؛ لن يتم تشغيل WebView بديلًا عنه.");
             return;
         }
 
