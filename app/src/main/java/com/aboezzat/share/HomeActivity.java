@@ -536,7 +536,7 @@ public final class HomeActivity extends Activity {
         previewStage.addView(linkPreviewPlaceholder, new FrameLayout.LayoutParams(-1, -1));
         linkPreviewPlaceholder.setClickable(false);
         int previewWidth = Math.max(1, getResources().getDisplayMetrics().widthPixels - dp(36));
-        int previewHeight = Math.min(dp(164), Math.max(dp(116), previewWidth * 9 / 16));
+        int previewHeight = Math.min(dp(190), Math.max(dp(136), previewWidth * 9 / 16));
         int previewPlayerHeight = Math.min(dp(226), Math.max(dp(180), previewWidth * 9 / 16));
 
         linkPreviewTitle = text("", 15, Color.WHITE, true);
