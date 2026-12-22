@@ -767,13 +767,22 @@ final class SocialMediaDownloadFlow {
             DownloadDiagnostics.recordExtraction(activity, pageUrl,
                     "تم تجاوز " + skipped + " لأنه لا يدعم رابط المنصة؛ لم يدخل في الترقيم أو عدد المحاولات.");
         }
-        // Execute in the exact user-configured order. No WebView mode is
-        // promoted or silently dropped by a parallel dispatcher.
+        // The order list is retained only for compatibility. Every enabled,
+        // supported engine starts immediately and contributes all of its formats.
         if (state.order.isEmpty()) {
             finishPendingOptions(activity, pageUrl, state.loading, "وسائط", null, previewListener);
             return;
         }
-        runNextOrderedEngine(state);
+        DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                "بدء تشغيل " + state.order.size() + " محرك/محركات مفعّلة بالتوازي لجمع كل الجودات.");
+        java.util.concurrent.atomic.AtomicInteger remaining =
+                new java.util.concurrent.atomic.AtomicInteger(state.order.size());
+        for (int i = 0; i < state.order.size(); i++) {
+            String engine = state.order.get(i);
+            OrderedExtraction child = new OrderedExtraction(activity, pageUrl, state.loading,
+                    previewListener, java.util.Collections.singletonList(engine), state, i, remaining);
+            runNextOrderedEngine(child);
+        }
     }
 
     private static void completeParallelEngine(OrderedExtraction child) {
@@ -983,6 +992,8 @@ final class SocialMediaDownloadFlow {
                 details += " • " + option.sourceDetails.trim();
             else if (!label.matches("(?i).*\\d+(?:\\.\\d+)?\\s*(?:KB|MB|GB).*"))
                 details += " • الحجم غير محدد";
+            if (option.sourceEngine != null && !option.sourceEngine.trim().isEmpty())
+                details += " • المحرك: " + option.sourceEngine.trim();
             choices.add(new FormatChoice(i, details));
             if (option.audio != null && !option.audio.trim().isEmpty()) audioAvailable = true;
         }
@@ -1006,7 +1017,9 @@ final class SocialMediaDownloadFlow {
         int attempt = state.index + state.attemptOffset;
         updateExtractionAttempt(state.loading, attempt, state.totalEngines > 0 ? state.totalEngines : state.order.size(), engine);
         DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
-                "بدء المحرك " + attempt + "/" + state.order.size() + ": " + engine);
+                "بدء المحرك بالتوازي " + attempt + "/"
+                        + (state.totalEngines > 0 ? state.totalEngines : state.order.size())
+                        + ": " + engine);
         if ("yt_dlp".equals(engine)) {
             // yt-dlp is embedded in this APK; no companion package installation is required.
             WORKER.execute(() -> YtDlpPackageEngine.extract(activity, state.pageUrl,
@@ -2636,13 +2649,16 @@ final class SocialMediaDownloadFlow {
         updateExtractionAttempt(loading, 1, isYoutubeUrl(referer) ? 4 : 3,
                 "الطريقة 1: الصوت الملتقط من جلسة المتصفح");
         final ArrayList<YoutubeDirectExtractor.QualityOption> found = new ArrayList<>();
-        // Always keep a writable header map: captured video/audio URLs often require
-        // the exact WebView User-Agent, Referer, Origin and Cookie when downloaded.
-        Map<String, Map<String, String>> capturedHeaders = PENDING_AUDIO_HEADERS.get(referer);
-        if (capturedHeaders == null) capturedHeaders = new LinkedHashMap<>();
+        // Audio engines run concurrently; share only thread-safe URL/header collections.
+        Map<String, Map<String, String>> previousHeaders = PENDING_AUDIO_HEADERS.get(referer);
+        Map<String, Map<String, String>> capturedHeaders =
+                java.util.Collections.synchronizedMap(new LinkedHashMap<>());
+        if (previousHeaders != null) synchronized (previousHeaders) {
+            capturedHeaders.putAll(previousHeaders);
+        }
         ArrayList<YoutubeDirectExtractor.QualityOption> capturedAudio = PENDING_CAPTURED_AUDIO.get(referer);
-        if (capturedAudio != null) found.addAll(capturedAudio);
-        final java.util.HashSet<String> seen = new java.util.HashSet<>();
+        if (capturedAudio != null) synchronized (capturedAudio) { found.addAll(capturedAudio); }
+        final java.util.Set<String> seen = java.util.concurrent.ConcurrentHashMap.newKeySet();
         for (YoutubeDirectExtractor.QualityOption option : found)
             if (option != null && option.videoUrl != null) seen.add(option.videoUrl);
         if (videoOptions != null) for (Option option : videoOptions) {
@@ -2664,26 +2680,65 @@ final class SocialMediaDownloadFlow {
         }
         final List<Option> audioVideoOptions = videoOptions;
         final Map<String, Map<String, String>> audioHeadersForFallback = capturedHeaders;
-        Runnable collectRemainingAudioEngines = () ->
-                extractAudioWithNewPipe(activity, referer, loading, found, seen,
-                        () -> extractAudioWithYoutube(activity, referer, loading, found, seen,
-                                () -> extractAudioWithFastMedia(activity, referer, loading, found, seen,
-                                        audioHeadersForFallback, () -> {
-                                            if (found.isEmpty() && audioVideoOptions != null && !audioVideoOptions.isEmpty()) {
-                                                appendVideoAudioConversionFallback(audioVideoOptions, found, seen,
-                                                        audioHeadersForFallback);
-                                            }
-                                            PENDING_AUDIO_HEADERS.put(referer, audioHeadersForFallback);
-                                            finishAudioExtraction(activity, referer, loading, found,
-                                                    audioHeadersForFallback);
-                                        })));
-        if (!found.isEmpty()) {
-            DownloadDiagnostics.recordExtraction(activity, referer,
-                    "تم العثور على مسارات صوت ملتقطة؛ استكمال فحص المحركات الأخرى لإضافة الجودات غير المكررة.");
-            collectRemainingAudioEngines.run();
-        } else {
-            extractAudioWithYtDlp(activity, referer, loading, found, seen,
-                    audioHeadersForFallback, collectRemainingAudioEngines);
+        ArrayList<String> audioEngines = new ArrayList<>();
+        List<String> enabledEngines = ExtractorSettingsDialog.enabledOrderForUrl(activity, referer);
+        for (String engine : enabledEngines) {
+            if ("yt_dlp".equals(engine) || "newpipe".equals(engine)
+                    || "youtube_native".equals(engine) || "fast".equals(engine)) {
+                audioEngines.add(engine);
+            }
+        }
+        DownloadDiagnostics.recordExtraction(activity, referer,
+                "تشغيل محركات الصوت المفعّلة بالتوازي: " + audioEngines
+                        + "؛ دمج النتائج وإزالة الروابط المكررة قبل العرض.");
+        if (audioEngines.isEmpty()) {
+            if (found.isEmpty() && audioVideoOptions != null && !audioVideoOptions.isEmpty()) {
+                appendVideoAudioConversionFallback(audioVideoOptions, found, seen, audioHeadersForFallback);
+            }
+            PENDING_AUDIO_HEADERS.put(referer, audioHeadersForFallback);
+            finishAudioExtraction(activity, referer, loading, found, audioHeadersForFallback);
+            return;
+        }
+        java.util.concurrent.atomic.AtomicInteger remaining =
+                new java.util.concurrent.atomic.AtomicInteger(audioEngines.size());
+        for (String engine : audioEngines) {
+            final java.util.concurrent.atomic.AtomicBoolean engineFinished =
+                    new java.util.concurrent.atomic.AtomicBoolean(false);
+            final Runnable[] timeout = new Runnable[1];
+            Runnable engineDone = () -> {
+                if (!engineFinished.compareAndSet(false, true)) return;
+                MAIN.removeCallbacks(timeout[0]);
+                if (remaining.decrementAndGet() == 0) {
+                    MAIN.post(() -> {
+                        if (activity.isFinishing() || !loading.isShowing()) return;
+                        if (found.isEmpty() && audioVideoOptions != null && !audioVideoOptions.isEmpty()) {
+                            appendVideoAudioConversionFallback(audioVideoOptions, found, seen,
+                                    audioHeadersForFallback);
+                        }
+                        PENDING_AUDIO_HEADERS.put(referer, audioHeadersForFallback);
+                        DownloadDiagnostics.recordExtraction(activity, referer,
+                                "اكتمل تشغيل محركات الصوت بالتوازي؛ عدد المسارات الفريدة: " + found.size());
+                        finishAudioExtraction(activity, referer, loading, found, audioHeadersForFallback);
+                    });
+                }
+            };
+            timeout[0] = () -> {
+                DownloadDiagnostics.recordExtraction(activity, referer,
+                        "انتهت مهلة المحرك الصوتي " + engine + "؛ بقية المحركات مستمرة.");
+                engineDone.run();
+            };
+            MAIN.postDelayed(timeout[0], "yt_dlp".equals(engine) ? 18000L : 14000L);
+            if ("yt_dlp".equals(engine)) {
+                extractAudioWithYtDlp(activity, referer, loading, found, seen,
+                        audioHeadersForFallback, engineDone);
+            } else if ("newpipe".equals(engine)) {
+                extractAudioWithNewPipe(activity, referer, loading, found, seen, engineDone);
+            } else if ("youtube_native".equals(engine)) {
+                extractAudioWithYoutube(activity, referer, loading, found, seen, engineDone);
+            } else if ("fast".equals(engine)) {
+                extractAudioWithFastMedia(activity, referer, loading, found, seen,
+                        audioHeadersForFallback, engineDone);
+            }
         }
     }
 
@@ -2714,8 +2769,7 @@ final class SocialMediaDownloadFlow {
             ArrayList<YoutubeDirectExtractor.QualityOption> found, java.util.Set<String> seen,
             Map<String, Map<String, String>> capturedHeaders, Runnable next) {
         if (activity == null || activity.isFinishing() || loading == null || !loading.isShowing()) return;
-        updateExtractionAttempt(loading, 1, isYoutubeUrl(referer) ? 4 : 3,
-                "yt-dlp Audio Extractor");
+        // This engine is launched concurrently with the other enabled audio extractors.
         WORKER.execute(() -> YtDlpPackageEngine.extract(activity, referer,
                 new YtDlpPackageEngine.Callback() {
             @Override public void onProgress(String stage) {
@@ -2727,8 +2781,10 @@ final class SocialMediaDownloadFlow {
                     if (format == null) continue;
                     String audioUrl = format.audioOnly ? format.url : format.audioUrl;
                     if (audioUrl == null || audioUrl.trim().isEmpty() || !seen.add(audioUrl)) continue;
-                    found.add(new YoutubeDirectExtractor.QualityOption(audioUrl, null,
-                            result.title, "yt-dlp • " + format.label));
+                    synchronized (found) {
+                        found.add(new YoutubeDirectExtractor.QualityOption(audioUrl, null,
+                                result.title, "yt-dlp • " + format.label));
+                    }
                     if (capturedHeaders != null && format.headers != null && !format.headers.isEmpty())
                         capturedHeaders.put(audioUrl, new LinkedHashMap<>(format.headers));
                     added++;
@@ -2762,8 +2818,7 @@ final class SocialMediaDownloadFlow {
     private static void extractAudioWithNewPipe(Activity activity, String referer, AlertDialog loading,
             ArrayList<YoutubeDirectExtractor.QualityOption> found, java.util.Set<String> seen, Runnable next) {
         if (!NewPipeDirectExtractor.supportsUrl(referer)) { next.run(); return; }
-        updateExtractionAttempt(loading, 2, isYoutubeUrl(referer) ? 4 : 3,
-                "الطريقة 2: NewPipe Audio Extractor");
+        // This engine is launched concurrently with the other enabled audio extractors.
         final java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean(false);
         final Runnable timeout = () -> {
             if (done.compareAndSet(false, true)) next.run();
@@ -2776,7 +2831,7 @@ final class SocialMediaDownloadFlow {
                 MAIN.removeCallbacks(timeout);
                 if (options != null) for (YoutubeDirectExtractor.QualityOption option : options)
                     if (option != null && option.videoUrl != null && seen.add(option.videoUrl))
-                        found.add(option);
+                        synchronized (found) { found.add(option); }
                 MAIN.post(next);
             }
             @Override public void onError(String reason) {
@@ -2792,7 +2847,7 @@ final class SocialMediaDownloadFlow {
     private static void extractAudioWithYoutube(Activity activity, String referer, AlertDialog loading,
             ArrayList<YoutubeDirectExtractor.QualityOption> found, java.util.Set<String> seen, Runnable next) {
         if (!isYoutubeUrl(referer)) { next.run(); return; }
-        updateExtractionAttempt(loading, 3, 4, "الطريقة 3: YouTube Direct Audio Extractor");
+        // This engine is launched concurrently with the other enabled audio extractors.
         final java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean(false);
         final Runnable timeout = () -> {
             if (done.compareAndSet(false, true)) next.run();
@@ -2823,8 +2878,7 @@ final class SocialMediaDownloadFlow {
             ArrayList<YoutubeDirectExtractor.QualityOption> found, java.util.Set<String> seen,
             Map<String, Map<String, String>> capturedHeaders, Runnable next) {
         if (activity.isFinishing() || !loading.isShowing()) { next.run(); return; }
-        updateExtractionAttempt(loading, isYoutubeUrl(referer) ? 4 : 3,
-                isYoutubeUrl(referer) ? 4 : 3, "FastMediaExtractor Audio");
+        // This engine is launched concurrently with the other enabled audio extractors.
         final java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean(false);
         final Runnable timeout = () -> {
             if (done.compareAndSet(false, true)) {
@@ -2839,8 +2893,10 @@ final class SocialMediaDownloadFlow {
                 if (!done.compareAndSet(false, true)) return;
                 MAIN.removeCallbacks(timeout);
                 if (audioUrl != null && !audioUrl.trim().isEmpty() && seen.add(audioUrl))
-                    found.add(new YoutubeDirectExtractor.QualityOption(audioUrl, null,
-                            platform == null ? "صوت المصدر" : platform, "صوت المصدر"));
+                    synchronized (found) {
+                        found.add(new YoutubeDirectExtractor.QualityOption(audioUrl, null,
+                                platform == null ? "صوت المصدر" : platform, "صوت المصدر"));
+                    }
                 MAIN.post(next);
             }
             @Override public void onError(String reason) {
