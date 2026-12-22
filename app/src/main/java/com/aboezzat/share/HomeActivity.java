@@ -433,7 +433,7 @@ public final class HomeActivity extends Activity {
     private void buildDownloaderHome() {
         page.setGravity(Gravity.TOP | Gravity.LEFT);
         page.setMinimumHeight(0);
-        page.setPadding(dp(14), 0, dp(14), dp(4));
+        page.setPadding(dp(8), 0, dp(8), dp(2));
         if (pageScroll != null) pageScroll.scrollTo(0, 0);
         page.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
 
@@ -446,7 +446,7 @@ public final class HomeActivity extends Activity {
         brandText.setSpan(new android.text.style.ForegroundColorSpan(Color.WHITE),
                 "AboAdam ".length(), brandText.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         brand.setText(brandText);
-        brand.setTextSize(22);
+        brand.setTextSize(20);
         brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         brandRow.addView(brand);
         View brandSpacer = new View(this);
@@ -470,15 +470,15 @@ public final class HomeActivity extends Activity {
             }
             return true;
         });
-        LinearLayout.LayoutParams menuParams = new LinearLayout.LayoutParams(dp(38), dp(32));
+        LinearLayout.LayoutParams menuParams = new LinearLayout.LayoutParams(dp(28), dp(26));
         menuParams.leftMargin = dp(4);
         brandRow.addView(menu, menuParams);
-        page.addView(brandRow, params(-1, dp(30), 0, 0, 0, 0));
+        page.addView(brandRow, params(-1, dp(26), 0, 0, 0, 0));
 
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
-        inputRow.setPadding(dp(4), 0, dp(4), 0);
+        inputRow.setPadding(dp(2), 0, dp(2), 0);
         inputRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         inputRow.setBackground(round(Color.rgb(24, 26, 33), 16, Color.rgb(48, 54, 68)));
 
@@ -494,19 +494,19 @@ public final class HomeActivity extends Activity {
         url.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         url.setBackgroundColor(Color.TRANSPARENT);
         url.setPadding(dp(7), 0, dp(7), 0);
-        inputRow.addView(url, new LinearLayout.LayoutParams(0, dp(22), 1f));
+        inputRow.addView(url, new LinearLayout.LayoutParams(0, dp(18), 1f));
 
         ImageView clear = new ImageView(this);
         clear.setImageResource(android.R.drawable.ic_menu_close_clear_cancel);
         clear.setColorFilter(Color.rgb(224, 229, 238));
         clear.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        clear.setPadding(dp(6), dp(5), dp(6), dp(5));
+        clear.setPadding(dp(4), dp(3), dp(4), dp(3));
         clear.setContentDescription("مسح رابط البحث");
         clear.setFocusable(true);
         clear.setClickable(true);
         clear.setBackground(round(Color.rgb(43, 47, 59), 9, Color.rgb(76, 83, 101)));
-        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(dp(28), dp(26));
-        clearParams.setMargins(dp(5), 0, dp(4), 0);
+        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(dp(20), dp(20));
+        clearParams.setMargins(dp(3), 0, dp(3), 0);
         inputRow.addView(clear, clearParams);
         clear.setOnClickListener(v -> {
             url.setText("");
@@ -525,17 +525,17 @@ public final class HomeActivity extends Activity {
         search.setImageResource(android.R.drawable.ic_menu_search);
         search.setColorFilter(Color.WHITE);
         search.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        search.setPadding(dp(5), dp(4), dp(5), dp(4));
+        search.setPadding(dp(3), dp(2), dp(3), dp(2));
         search.setContentDescription("بحث واستخراج");
         search.setFocusable(true);
         search.setClickable(true);
         search.setBackground(round(Color.rgb(169, 39, 53), 9, Color.rgb(210, 65, 78)));
-        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(dp(30), dp(26));
-        searchParams.setMargins(dp(4), 0, dp(1), 0);
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(dp(22), dp(20));
+        searchParams.setMargins(dp(2), 0, dp(1), 0);
         inputRow.addView(search, searchParams);
         search.setOnClickListener(v -> startDownloadFromInput(url));
         inputRow.setTranslationY(-dp(2));
-        page.addView(inputRow, params(-1, dp(27), 0, 0, 0, 0));
+        page.addView(inputRow, params(-1, dp(21), 0, 0, 0, 0));
 
         linkPreviewCard = new LinearLayout(this);
         linkPreviewCard.setOrientation(LinearLayout.VERTICAL);
@@ -970,40 +970,50 @@ public final class HomeActivity extends Activity {
             return;
         }
         if (choices == null || choices.isEmpty()) {
-            new AlertDialog.Builder(this).setTitle("جودات الفيديو")
-                    .setMessage("لم تكتمل قراءة الجودات لهذا الرابط بعد. انتظر لحظات ثم اضغط زر الفيديو مرة أخرى، أو أرسل تقرير التشخيص إذا استمرت المشكلة.")
-                    .setPositiveButton("حسنًا", null).show();
+            toast("لسه المحركات بتجمع جودات الفيديو؛ انتظر لحظة واضغط فيديو مرة ثانية.");
             return;
         }
         qualityOptionsSourceUrl = sourceUrl;
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16), dp(14), dp(16), dp(10));
-        content.setBackground(round(SURFACE, 18, Color.rgb(56, 62, 79)));
-        TextView heading = text("اختر جودة الفيديو", 17, TEXT, true);
-        content.addView(heading, params(-1, -2, 0, 0, 0, 5));
-        TextView hint = text("الأعلى جودة أولًا • ستظهر أي جودات جديدة فور التقاطها", 11, MUTED, false);
-        content.addView(hint, params(-1, -2, 0, 0, 0, 10));
-        qualityOptionsScroll = new android.widget.HorizontalScrollView(this);
-        qualityOptionsScroll.setHorizontalScrollBarEnabled(false);
-        qualityOptionsTiles = new LinearLayout(this);
-        qualityOptionsTiles.setOrientation(LinearLayout.HORIZONTAL);
-        qualityOptionsTiles.setGravity(Gravity.CENTER_VERTICAL);
-        qualityOptionsScroll.addView(qualityOptionsTiles,
-                new android.widget.HorizontalScrollView.LayoutParams(-2, -2));
-        content.addView(qualityOptionsScroll, params(-1, dp(92), 0, 0, 0, 8));
-        rebuildQualityTiles(choices, sourceUrl);
-        TextView close = text("إغلاق", 13, TEXT, true);
+        content.setPadding(dp(10), dp(8), dp(10), dp(8));
+        content.setBackground(round(SURFACE, 16, Color.rgb(56, 62, 79)));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView heading = text("جودات الفيديو", 15, TEXT, true);
+        header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView close = text("×", 22, MUTED, true);
         close.setGravity(Gravity.CENTER);
-        close.setBackground(round(SURFACE_2, 12, Color.rgb(65, 72, 91)));
-        content.addView(close, params(-1, dp(42), 0, 0, 0, 0));
+        close.setBackground(round(SURFACE_2, 9, Color.rgb(65, 72, 91)));
+        header.addView(close, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        content.addView(header, params(-1, dp(30), 0, 0, 0, 2));
+
+        TextView hint = text("الأعلى جودة أولًا • اسم المحرك والحجم داخل كل بطاقة", 10, MUTED, false);
+        content.addView(hint, params(-1, -2, 0, 0, 0, 5));
+
+        qualityOptionsScroll = new ScrollView(this);
+        qualityOptionsScroll.setFillViewport(false);
+        qualityOptionsScroll.setVerticalScrollBarEnabled(true);
+        qualityOptionsTiles = new GridLayout(this);
+        qualityOptionsTiles.setColumnCount(2);
+        qualityOptionsTiles.setUseDefaultMargins(false);
+        qualityOptionsTiles.setAlignmentMode(GridLayout.ALIGN_BOUNDS);
+        qualityOptionsTiles.setPadding(0, dp(2), 0, dp(2));
+        qualityOptionsScroll.addView(qualityOptionsTiles,
+                new ScrollView.LayoutParams(-1, -2));
+        content.addView(qualityOptionsScroll, params(-1, dp(88), 0, 0, 0, 0));
+        rebuildQualityTiles(choices, sourceUrl);
+
         qualityOptionsDialog = new AlertDialog.Builder(this).setView(content).create();
-        close.setOnClickListener(v -> qualityOptionsDialog.dismiss());
+        close.setOnClickListener(v -> {
+            if (qualityOptionsDialog != null) qualityOptionsDialog.dismiss();
+        });
         qualityOptionsDialog.show();
         if (qualityOptionsDialog.getWindow() != null) {
             qualityOptionsDialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            qualityOptionsDialog.getWindow().setLayout(Math.min(dp(380),
-                    getResources().getDisplayMetrics().widthPixels - dp(28)),
+            qualityOptionsDialog.getWindow().setLayout(Math.min(dp(360),
+                    getResources().getDisplayMetrics().widthPixels - dp(20)),
                     android.view.WindowManager.LayoutParams.WRAP_CONTENT);
         }
     }
@@ -1011,34 +1021,47 @@ public final class HomeActivity extends Activity {
     private void rebuildQualityTiles(java.util.List<SocialMediaDownloadFlow.FormatChoice> choices,
                                      String sourceUrl) {
         if (qualityOptionsTiles == null || choices == null) return;
-        int oldScroll = qualityOptionsScroll == null ? 0 : qualityOptionsScroll.getScrollX();
         qualityOptionsTiles.removeAllViews();
-        for (SocialMediaDownloadFlow.FormatChoice choice : choices) {
+        for (int i = 0; i < choices.size(); i++) {
+            SocialMediaDownloadFlow.FormatChoice choice = choices.get(i);
             String details = choice.details == null ? "" : choice.details;
-            String quality = details.split(" • ")[0];
+            String[] parts = details.split(" • ");
+            String quality = parts.length == 0 ? "جودة متاحة" : parts[0];
             String size = "الحجم غير محدد";
             java.util.regex.Matcher sizeMatch = java.util.regex.Pattern
                     .compile("الحجم:\\s*[^•]+").matcher(details);
             if (sizeMatch.find()) size = sizeMatch.group().trim();
+            String source = "مصدر الفيديو";
+            java.util.regex.Matcher engineMatch = java.util.regex.Pattern
+                    .compile("المحرك:\\s*([^•]+)").matcher(details);
+            if (engineMatch.find()) source = engineMatch.group(1).trim();
+            else if (details.contains("MP4")) source = "MP4";
+
             LinearLayout tile = new LinearLayout(this);
             tile.setOrientation(LinearLayout.VERTICAL);
             tile.setGravity(Gravity.CENTER);
-            tile.setPadding(dp(7), dp(9), dp(7), dp(9));
-            tile.setBackground(round(SURFACE_2, 13, Color.rgb(68, 78, 101)));
-            TextView qualityText = text(quality, 14, TEXT, true);
+            tile.setPadding(dp(5), dp(5), dp(5), dp(5));
+            tile.setBackground(round(SURFACE_2, 11, Color.rgb(68, 78, 101)));
+            TextView qualityText = text(quality, 13, TEXT, true);
             qualityText.setGravity(Gravity.CENTER);
-            qualityText.setMaxLines(2);
-            tile.addView(qualityText, params(-1, -2, 0, 0, 0, 5));
-            TextView sizeText = text(size, 10, MUTED, false);
+            qualityText.setMaxLines(1);
+            tile.addView(qualityText, params(-1, -2, 0, 0, 0, 2));
+            TextView sizeText = text(size, 9, MUTED, false);
             sizeText.setGravity(Gravity.CENTER);
-            sizeText.setMaxLines(2);
-            tile.addView(sizeText, params(-1, -2, 0, 0, 0, 3));
-            TextView sourceText = text(details.contains("MP4") ? "MP4" : "مصدر فيديو", 10, MUTED, false);
+            sizeText.setMaxLines(1);
+            tile.addView(sizeText, params(-1, -2, 0, 0, 0, 1));
+            TextView sourceText = text(source, 9, MUTED, false);
             sourceText.setGravity(Gravity.CENTER);
+            sourceText.setMaxLines(1);
+            sourceText.setEllipsize(android.text.TextUtils.TruncateAt.END);
             tile.addView(sourceText, params(-1, -2, 0, 0, 0, 0));
-            LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(dp(104), dp(82));
-            tileParams.leftMargin = dp(4);
-            tileParams.rightMargin = dp(4);
+
+            GridLayout.LayoutParams tileParams = new GridLayout.LayoutParams();
+            tileParams.rowSpec = GridLayout.spec(i / 2);
+            tileParams.columnSpec = GridLayout.spec(i % 2, 1f);
+            tileParams.width = 0;
+            tileParams.height = dp(70);
+            tileParams.setMargins(dp(3), dp(3), dp(3), dp(3));
             qualityOptionsTiles.addView(tile, tileParams);
             tile.setOnClickListener(v -> {
                 SocialMediaDownloadFlow.downloadOption(this, sourceUrl, choice.index);
@@ -1046,13 +1069,20 @@ public final class HomeActivity extends Activity {
             });
         }
         if (qualityOptionsScroll != null) {
-            qualityOptionsScroll.post(() -> qualityOptionsScroll.scrollTo(oldScroll, 0));
+            int rows = Math.max(1, (choices.size() + 1) / 2);
+            int desiredHeight = Math.min(dp(220), dp(rows * 76 + 4));
+            ViewGroup.LayoutParams scrollParams = qualityOptionsScroll.getLayoutParams();
+            if (scrollParams != null) {
+                scrollParams.height = desiredHeight;
+                qualityOptionsScroll.setLayoutParams(scrollParams);
+            }
+            qualityOptionsScroll.post(() -> qualityOptionsScroll.scrollTo(0, 0));
         }
     }
 
     private AlertDialog qualityOptionsDialog;
-    private android.widget.HorizontalScrollView qualityOptionsScroll;
-    private LinearLayout qualityOptionsTiles;
+    private ScrollView qualityOptionsScroll;
+    private GridLayout qualityOptionsTiles;
     private String qualityOptionsSourceUrl = "";
 
     private android.widget.PopupWindow downloaderDrawer;
