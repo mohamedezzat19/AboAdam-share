@@ -2662,6 +2662,7 @@ final class SocialMediaDownloadFlow {
                         "Threads: تم تجهيز المسارات الملتقطة؛ استكمال FastMediaExtractor قبل عرض جميع خيارات الصوت.");
             }
         }
+        final List<Option> audioVideoOptions = videoOptions;
         final Map<String, Map<String, String>> audioHeadersForFallback = capturedHeaders;
         Runnable collectRemainingAudioEngines = () ->
                 extractAudioWithNewPipe(activity, referer, loading, found, seen,
