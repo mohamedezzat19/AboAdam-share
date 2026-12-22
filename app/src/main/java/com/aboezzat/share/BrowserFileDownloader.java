@@ -597,6 +597,21 @@ final class BrowserFileDownloader {
         });
     }
 
+    private static String mp3InputSuffix(String sourceUrl) {
+        try {
+            String mime = Uri.parse(sourceUrl).getQueryParameter("mime");
+            if (mime != null) {
+                mime = mime.toLowerCase(Locale.ROOT);
+                if (mime.contains("webm")) return ".webm";
+                if (mime.contains("mp4") || mime.contains("m4a")) return ".m4a";
+                if (mime.contains("ogg")) return ".ogg";
+                if (mime.contains("mpeg")) return ".mp3";
+                if (mime.contains("opus")) return ".opus";
+            }
+        } catch (Exception ignored) { }
+        return ".media";
+    }
+
     /** Extracts audio from either a muxed video file or a standalone audio rendition and saves MP3. */
     static void startMp3(Activity activity, String sourceUrl, String referer, String title) {
         startMp3(activity, sourceUrl, referer, title, null);
@@ -642,7 +657,9 @@ final class BrowserFileDownloader {
             boolean published = false;
             try {
                 File work = new File(app.getCacheDir(), "media_downloads");
-                if (!work.exists() && !work.mkdirs()) throw new java.io.IOException("تعذر إنشاء مجلد العمل");                input = File.createTempFile("mp3_source_", ".media", work);
+                if (!work.exists() && !work.mkdirs()) throw new java.io.IOException("تعذر إنشاء مجلد العمل");
+                // Preserve the media container suffix from YouTube's signed MIME hint.
+                input = File.createTempFile("mp3_source_", mp3InputSuffix(source), work);
                 output = File.createTempFile("mp3_output_", ".mp3", work);
                 long bytes = 0L;
                 String inputArgument;
@@ -677,9 +694,18 @@ final class BrowserFileDownloader {
                 com.arthenica.ffmpegkit.FFmpegSession session = FFmpegKit.execute(command);
                 if (!ReturnCode.isSuccess(session.getReturnCode()) || !output.isFile() || output.length() <= 0) {
                     String details = session.getFailStackTrace();
-                    throw new java.io.IOException("تعذر استخراج المسار الصوتي: "
-                            + (details == null || details.trim().isEmpty()
-                            ? String.valueOf(session.getReturnCode()) : details));
+                    String logs = session.getAllLogsAsString();
+                    if (logs != null && !logs.trim().isEmpty()) {
+                        String cleanLogs = logs.trim();
+                        details = cleanLogs.length() > 7000
+                                ? cleanLogs.substring(cleanLogs.length() - 7000) : cleanLogs;
+                    }
+                    if (details == null || details.trim().isEmpty())
+                        details = "FFmpeg return code " + session.getReturnCode();
+                    android.util.Log.e("AboAdamMP3", "MP3 conversion failed. input="
+                            + input.getAbsolutePath() + ", bytes=" + input.length()
+                            + ", command=" + command + ", details=" + details);
+                    throw new java.io.IOException("تعذر تحويل مسار الصوت إلى MP3: " + details);
                 }
                 long outputBytes = output.length();
                 destination = createDestination(app, fileName, "audio/mpeg");
