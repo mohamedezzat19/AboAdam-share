@@ -207,6 +207,8 @@ final class TikTokBrowserCapture {
                     }
                     if (header(headers, "user-agent") == null) headers.put("User-Agent", fallbackAgent);
                     if (header(headers, "referer") == null) headers.put("Referer", pageUrl);
+                    if (header(headers, "accept-language") == null)
+                        headers.put("Accept-Language", "ar,en-US;q=0.9,en;q=0.8");
                     if (header(headers, "origin") == null) headers.put("Origin", "https://www.tiktok.com");
                     String cookie = CookieManager.getInstance().getCookie(candidate);
                     if (cookie != null && !cookie.isEmpty()) headers.put("Cookie", cookie);
@@ -221,7 +223,9 @@ final class TikTokBrowserCapture {
         });
 
         MAIN.postDelayed(timeout, 30000L);
-        webView.loadUrl(pageUrl);
+        LinkedHashMap<String, String> languageHeaders = new LinkedHashMap<>();
+        languageHeaders.put("Accept-Language", "ar,en-US;q=0.9,en;q=0.8");
+        webView.loadUrl(pageUrl, languageHeaders);
     }
 
     private static void cleanupHiddenWebView(android.view.ViewGroup parent, WebView webView) {
