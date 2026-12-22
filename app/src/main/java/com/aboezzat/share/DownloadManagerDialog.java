@@ -131,7 +131,7 @@ final class DownloadManagerDialog {
         GradientDrawable statsBg = rounded(Color.rgb(29, 46, 68), dp(12), 0);
         stats.setBackground(statsBg);
         LinearLayout.LayoutParams statsParams = params(-1, -2);
-        statsParams.topMargin = dp(4);
+        statsParams.topMargin = dp(2);
         root.addView(stats, statsParams);
 
         search = new EditText(activity);
