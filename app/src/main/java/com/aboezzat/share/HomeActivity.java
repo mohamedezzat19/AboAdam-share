@@ -884,15 +884,17 @@ public final class HomeActivity extends Activity {
             DefaultDataSource.Factory dataFactory = new DefaultDataSource.Factory(this, httpFactory);
             DefaultMediaSourceFactory mediaFactory = new DefaultMediaSourceFactory(dataFactory);
             MediaSource videoSource = mediaFactory.createMediaSource(
-                    MediaItem.fromUri(Uri.parse(previewMediaUrl)));
+                    buildPreviewMediaItem(previewMediaUrl, false));
             MediaSource playbackSource = videoSource;
             if (previewAudioUrl != null && !previewAudioUrl.trim().isEmpty()
                     && !previewAudioUrl.equals(previewMediaUrl)) {
                 MediaSource audioSource = mediaFactory.createMediaSource(
-                        MediaItem.fromUri(Uri.parse(previewAudioUrl)));
+                        buildPreviewMediaItem(previewAudioUrl, true));
                 playbackSource = new MergingMediaSource(true, true, videoSource, audioSource);
             }
             previewPlayer = new ExoPlayer.Builder(this).build();
+            previewPlayer.setTrackSelectionParameters(previewPlayer.getTrackSelectionParameters()
+                    .buildUpon().setPreferredAudioLanguages("ar").build());
             extractedPreviewPlayerView.setPlayer(previewPlayer);
             // Keep the prepared preview muted until the user taps Play.
             previewPlayer.setVolume(0f);
@@ -932,6 +934,28 @@ public final class HomeActivity extends Activity {
             toast("تعذّر تجهيز مشغل الفيديو لهذا الرابط.");
             android.util.Log.e("AboAdamPreview", "Media3 preview prepare failed", error);
         }
+    }
+
+    private MediaItem buildPreviewMediaItem(String rawUrl, boolean audio) {
+        Uri uri = Uri.parse(rawUrl);
+        String lower = rawUrl == null ? "" : rawUrl.toLowerCase(Locale.ROOT);
+        String mime = null;
+        if (lower.contains(".m3u8") || lower.contains("manifest/hls_playlist")) {
+            mime = androidx.media3.common.MimeTypes.APPLICATION_M3U8;
+        } else if (lower.contains(".mpd") || lower.contains("manifest/dash")) {
+            mime = androidx.media3.common.MimeTypes.APPLICATION_MPD;
+        } else if (lower.contains("mime=audio%2fwebm") || lower.contains("mime=audio/webm")) {
+            mime = androidx.media3.common.MimeTypes.AUDIO_WEBM;
+        } else if (lower.contains("mime=audio%2fmp4") || lower.contains("mime=audio/mp4")) {
+            mime = androidx.media3.common.MimeTypes.AUDIO_MP4;
+        } else if (lower.contains("mime=video%2fwebm") || lower.contains("mime=video/webm")) {
+            mime = androidx.media3.common.MimeTypes.VIDEO_WEBM;
+        } else if (lower.contains("mime=video%2fmp4") || lower.contains("mime=video/mp4")) {
+            mime = androidx.media3.common.MimeTypes.VIDEO_MP4;
+        }
+        MediaItem.Builder item = new MediaItem.Builder().setUri(uri);
+        if (mime != null) item.setMimeType(mime);
+        return item.build();
     }
 
     private void releasePreviewPlayer() {
