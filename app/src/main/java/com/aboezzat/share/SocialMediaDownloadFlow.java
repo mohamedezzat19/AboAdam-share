@@ -23,6 +23,18 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.widget.Toast;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.datasource.DefaultDataSource;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.DashMediaSource;
+import androidx.media3.exoplayer.source.HlsMediaSource;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.MergingMediaSource;
+import androidx.media3.exoplayer.source.ProgressiveMediaSource;
+import androidx.media3.ui.PlayerView;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -2362,6 +2374,48 @@ final class SocialMediaDownloadFlow {
      * Uses the selected source stream and its request headers; all controls operate on
      * the actual VideoView rather than being decorative.
      */
+    @androidx.media3.common.util.UnstableApi
+    private static MediaSource createPreviewMediaSource(Activity activity, String url,
+            Map<String, String> headers) {
+        LinkedHashMap<String, String> safeHeaders = new LinkedHashMap<>();
+        if (headers != null) for (Map.Entry<String, String> entry : headers.entrySet()) {
+            String key = entry.getKey(), value = entry.getValue();
+            if (key == null || value == null || value.isEmpty()
+                    || value.indexOf('\\r') >= 0 || value.indexOf('\\n') >= 0) continue;
+            String lower = key.toLowerCase(Locale.ROOT);
+            if ("user-agent".equals(lower) || "referer".equals(lower)
+                    || "origin".equals(lower) || "cookie".equals(lower)
+                    || "accept".equals(lower) || "accept-language".equals(lower)) {
+                safeHeaders.put(key, value);
+            }
+        }
+        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
+                .setUserAgent(safeHeaders.containsKey("User-Agent")
+                        ? safeHeaders.get("User-Agent") : "AboAdam Share")
+                .setAllowCrossProtocolRedirects(true)
+                .setDefaultRequestProperties(safeHeaders);
+        DefaultDataSource.Factory data = new DefaultDataSource.Factory(activity, http);
+        MediaItem item = MediaItem.fromUri(url);
+        String lower = url.toLowerCase(Locale.ROOT);
+        if (lower.contains(".m3u8") || lower.contains("/manifest/hls_playlist/")) {
+            return new HlsMediaSource.Factory(data).createMediaSource(item);
+        }
+        if (lower.contains(".mpd")) {
+            return new DashMediaSource.Factory(data).createMediaSource(item);
+        }
+        return new ProgressiveMediaSource.Factory(data).createMediaSource(item);
+    }
+
+    @androidx.media3.common.util.UnstableApi
+    private static MediaSource createPreviewMediaSource(Activity activity, Option option) {
+        MediaSource video = createPreviewMediaSource(activity, option.video, option.headers);
+        if (option.audio == null || option.audio.trim().isEmpty()) return video;
+        MediaSource audio = createPreviewMediaSource(activity, option.audio, option.headers);
+        // YouTube adaptive renditions are separate video/audio URLs. Merge them in
+        // Media3 so the preview never tries to decode a video-only stream by itself.
+        return new MergingMediaSource(video, audio);
+    }
+
     private static void showFullscreenPreviewPlayer(Activity activity, Option option,
             String referer, ExtractionResult metadata) {
         if (activity == null || activity.isFinishing() || option == null
