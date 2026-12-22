@@ -1280,13 +1280,6 @@ final class SocialMediaDownloadFlow {
                 if (state.activity.isFinishing() || !state.loading.isShowing()) return;
                 if (!matched.isEmpty() && state.successfulEngine == null) state.successfulEngine = engineDisplayName(state.order.get(state.index - 1), state.index);
                 addPendingOptions(state.pageUrl, matched, engineDisplayName(state.order.get(state.index - 1), state.index));
-                if (isThreadsPage(state.pageUrl) && !matched.isEmpty() && state.parallelParent == null) {
-                    DownloadDiagnostics.recordExtraction(state.activity, state.pageUrl,
-                            "نجح WebView في التقاط وسائط Threads؛ إيقاف بقية المحركات لتجنب التأخير.");
-                    finishPendingOptions(state.activity, state.pageUrl, state.loading,
-                            "وسائط", state.successfulEngine, state.previewListener);
-                    return;
-                }
                 runNextOrderedEngine(state);
             });
         });

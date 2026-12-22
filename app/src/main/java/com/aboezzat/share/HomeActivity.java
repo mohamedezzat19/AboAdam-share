@@ -163,6 +163,12 @@ public final class HomeActivity extends Activity {
     private TextView extractedPreviewSource;
     private String activePreviewKey = "";
     private TextView previewPlayButton;
+    private View previewTransportControls;
+    private View previewBottomControls;
+    private final Runnable previewControlsHide = () -> {
+        if (previewTransportControls != null) previewTransportControls.setVisibility(View.GONE);
+        if (previewBottomControls != null) previewBottomControls.setVisibility(View.GONE);
+    };
     private LinearLayout qualityOptionsPanel;
     private EditText downloaderUrlInput;
     private android.animation.ValueAnimator previewPulseAnimator;
@@ -671,28 +677,10 @@ public final class HomeActivity extends Activity {
         FrameLayout.LayoutParams bottomOverlayLp = new FrameLayout.LayoutParams(-1, -2,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         playerSurface.addView(playerBottomOverlay, bottomOverlayLp);
-        final Runnable[] hidePreviewControls = new Runnable[1];
-        final Runnable showPreviewControls = () -> {
-            transportButtons.setVisibility(View.VISIBLE);
-            playerBottomOverlay.setVisibility(View.VISIBLE);
-            previewHandler.removeCallbacks(hidePreviewControls[0]);
-            previewHandler.postDelayed(hidePreviewControls[0], 3000L);
-        };
-        hidePreviewControls[0] = () -> {
-            if (previewPlayer != null && previewPlayer.isPlaying()) {
-                transportButtons.setVisibility(View.GONE);
-                playerBottomOverlay.setVisibility(View.GONE);
-            }
-        };
-        playerSurface.setOnClickListener(v -> {
-            boolean visible = transportButtons.getVisibility() == View.VISIBLE
-                    || playerBottomOverlay.getVisibility() == View.VISIBLE;
-            if (visible) {
-                previewHandler.removeCallbacks(hidePreviewControls[0]);
-                transportButtons.setVisibility(View.GONE);
-                playerBottomOverlay.setVisibility(View.GONE);
-            } else showPreviewControls.run();
-        });
+        previewTransportControls = transportButtons;
+        previewBottomControls = playerBottomOverlay;
+        playerSurface.setOnClickListener(v -> togglePreviewControls());
+        extractedPreviewPlayerView.setOnClickListener(v -> togglePreviewControls());
         extractedPreviewCard.addView(playerSurface,
                 new LinearLayout.LayoutParams(-1, previewPlayerHeight));
 
@@ -743,7 +731,7 @@ public final class HomeActivity extends Activity {
                 toast("لا يوجد فيديو تالٍ في قائمة التشغيل الحالية."));
         previewPlayPauseButton.setOnClickListener(v -> {
             if (previewPlayer == null) return;
-            showPreviewControls.run();
+            showPreviewControls();
             if (previewPlayer.isPlaying()) {
                 previewPlayer.pause();
                 previewPlayPauseButton.setText("▶");
@@ -752,7 +740,7 @@ public final class HomeActivity extends Activity {
             } else {
                 previewPlayer.setVolume(previewMuted ? 0f : 1f);
                 previewPlayer.play();
-                showPreviewControls.run();
+                showPreviewControls();
                 previewPlayPauseButton.setText("Ⅱ");
                 previewPlayPauseButton.setTextColor(Color.BLACK);
                 previewHandler.removeCallbacks(previewProgressUpdater);
@@ -760,7 +748,7 @@ public final class HomeActivity extends Activity {
             }
         });
         settingsButton.setOnClickListener(v -> {
-            showPreviewControls.run();
+            showPreviewControls();
             final float[] speeds = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
             String[] labels = {"0.5×", "0.75×", "عادي 1×", "1.25×", "1.5×", "1.75×", "2×"};
             new AlertDialog.Builder(this).setTitle("سرعة التشغيل").setItems(labels, (dialog, which) -> {
@@ -830,12 +818,31 @@ public final class HomeActivity extends Activity {
         return String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60);
     }
 
+    private void showPreviewControls() {
+        if (previewTransportControls == null || previewBottomControls == null) return;
+        previewTransportControls.setVisibility(View.VISIBLE);
+        previewBottomControls.setVisibility(View.VISIBLE);
+        previewHandler.removeCallbacks(previewControlsHide);
+        previewHandler.postDelayed(previewControlsHide, 3000L);
+    }
+
+    private void togglePreviewControls() {
+        if (previewTransportControls == null || previewBottomControls == null) return;
+        boolean visible = previewTransportControls.getVisibility() == View.VISIBLE
+                || previewBottomControls.getVisibility() == View.VISIBLE;
+        if (visible) {
+            previewHandler.removeCallbacks(previewControlsHide);
+            previewControlsHide.run();
+        } else showPreviewControls();
+    }
+
     private void revealPreviewPlayer() {
         if (previewMediaUrl == null || previewMediaUrl.trim().isEmpty()) {
             toast("انتظر حتى يكتمل استخراج معاينة الفيديو.");
             return;
         }
         extractedPreviewCard.setVisibility(View.VISIBLE);
+        showPreviewControls();
         String key = previewMediaUrl + "|" + previewAudioUrl;
         if (previewPlayer == null || !key.equals(activePreviewKey)) {
             activePreviewKey = key;
@@ -919,6 +926,7 @@ public final class HomeActivity extends Activity {
 
     private void releasePreviewPlayer() {
         previewHandler.removeCallbacks(previewProgressUpdater);
+        previewHandler.removeCallbacks(previewControlsHide);
         if (previewPlayer != null) {
             try { previewPlayer.stop(); } catch (Exception ignored) { }
             try { previewPlayer.release(); } catch (Exception ignored) { }
