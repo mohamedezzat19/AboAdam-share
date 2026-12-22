@@ -244,6 +244,28 @@ def _safe_sample_rate(value):
     return _bounded_int(value, 0, 768000)
 
 
+def _audio_track_language(item):
+    """Return a normalized language when yt-dlp exposes it only in track metadata."""
+    if not isinstance(item, dict):
+        return ""
+    track = item.get("audio_track")
+    hints = []
+    if isinstance(track, dict):
+        for key in ("language", "display_name", "displayName", "name", "id"):
+            value = track.get(key)
+            if value is not None:
+                hints.append(_safe_text(value))
+    elif track is not None:
+        hints.append(_safe_text(track))
+    text = " ".join(hints).lower().replace("_", "-")
+    if ("arabic" in text or "العربية" in text or "عربي" in text
+            or re.search(r"(?:^|[^a-z0-9])ar(?:-[a-z0-9]+)?(?:$|[^a-z0-9])", text)):
+        return "ar"
+    if "english" in text or re.search(r"(?:^|[^a-z0-9])en(?:-[a-z0-9]+)?(?:$|[^a-z0-9])", text):
+        return "en"
+    return _safe_language(item.get("language"))
+
+
 def _format_metadata(item):
     """Expose concise, bounded technical details for the format chooser."""
     return {
@@ -253,7 +275,7 @@ def _format_metadata(item):
         "fps": _safe_fps(item.get("fps")),
         "dynamic_range": _safe_dynamic_range(item.get("dynamic_range")),
         "audio_channels": _safe_audio_channels(item.get("audio_channels")),
-        "language": _safe_language(item.get("language")),
+        "language": _audio_track_language(item),
         "protocol": _safe_protocol(item.get("protocol")),
         "abr": min(1000000, _safe_bitrate(item.get("abr"))),
         "asr": _safe_sample_rate(item.get("asr")),
@@ -370,7 +392,7 @@ def extract(url, cookie_file=''):
     for item in raw_formats:
         if not isinstance(item, dict) or _is_drm(item) or not _valid_http_url(item.get("url")):
             continue
-        if item.get("vcodec") == "none" and item.get("acodec") not in (None, "none"):
+        if item.get("vcodec") in (None, "none") and item.get("acodec") not in (None, "none"):
             if best_audio is None:
                 best_audio = item
             else:
@@ -397,7 +419,7 @@ def extract(url, cookie_file=''):
         vcodec = item.get("vcodec")
         acodec = item.get("acodec")
         video_only = vcodec not in (None, "none") and acodec in (None, "none")
-        audio_only = vcodec == "none" and acodec not in (None, "none")
+        audio_only = vcodec in (None, "none") and acodec not in (None, "none")
         audio_url = best_audio.get("url", "") if video_only and best_audio else ""
         headers = _clean_headers(item.get("http_headers"))
         if video_only and best_audio:

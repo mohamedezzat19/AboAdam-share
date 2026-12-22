@@ -55,6 +55,15 @@ final class UniversalBrowserCapture {
     static void show(Activity activity, String pageUrl, Callback callback, String userAgentOverride) {
         if (activity == null || activity.isFinishing() || callback == null
                 || pageUrl == null || pageUrl.trim().isEmpty()) return;
+        List<String> enabledBrowserEngines = ExtractorSettingsDialog.enabledOrderForUrl(activity, pageUrl);
+        String requestedBrowserEngine = userAgentOverride != null
+                && userAgentOverride.equals(ExtractorPreferences.windowsUserAgent())
+                ? "web_windows" : "web_android";
+        if (!enabledBrowserEngines.contains(requestedBrowserEngine)) {
+            callback.onFailed("تم إيقاف " + requestedBrowserEngine
+                    + " من إعدادات المحركات؛ لن يتم تشغيل WebView بديلًا عنه.");
+            return;
+        }
 
         final LinkedHashMap<String, Map<String, String>> candidates = new LinkedHashMap<>();
         final Set<String> checked = new HashSet<>();
@@ -73,8 +82,13 @@ final class UniversalBrowserCapture {
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        // Do not let hidden capture pages autoplay audible media before the
+        // JavaScript mute guard is installed.
         settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setSupportMultipleWindows(false);
         settings.setLoadsImagesAutomatically(true);
+        webView.setSoundEffectsEnabled(false);
         ExtractorPreferences.configure(activity, webView, userAgentOverride);
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
@@ -200,7 +214,7 @@ final class UniversalBrowserCapture {
                 if (finished.get() || activity.isFinishing()) return;
                 // The platform often inserts its player after the initial page-finished event.
                 // Re-run muted autoplay and bring the player into the viewport on every poll.
-                webView.evaluateJavascript("(function(){try{var p=HTMLMediaElement.prototype;if(!p.__aboSilentPlay){var original=p.play;p.play=function(){this.muted=true;this.defaultMuted=true;this.volume=0;if(this.tagName==='AUDIO'){try{this.pause();}catch(e){}return Promise.resolve();}this.playsInline=true;return original.apply(this,arguments);};p.__aboSilentPlay=true;}if(!document.__aboAudioGuard){document.addEventListener('play',function(e){var m=e.target;if(m&&m.tagName==='AUDIO'){m.muted=true;m.defaultMuted=true;m.volume=0;try{m.pause();}catch(x){}}else if(m&&m.tagName==='VIDEO'){m.muted=true;m.defaultMuted=true;m.volume=0;}},true);document.__aboAudioGuard=true;}function silence(){document.querySelectorAll('audio,video').forEach(function(m){try{m.muted=true;m.defaultMuted=true;m.volume=0;m.setAttribute('muted','');if(!m.__aboMuteHook){m.addEventListener('volumechange',function(){m.muted=true;m.volume=0;},{passive:true});m.__aboMuteHook=true;}m.pause();}catch(e){}});if(window.AudioContext&&!window.__aboAudioContextGuard){var C=window.AudioContext;window.AudioContext=function(){var c=new C(...arguments);try{c.suspend();}catch(e){}c.resume=function(){return Promise.resolve();};return c;};window.AudioContext.prototype=C.prototype;window.__aboAudioContextGuard=true;}}silence();if(!window.__aboSilentTimer){window.__aboSilentTimer=setInterval(silence,250);}}catch(e){}})();", null);
+                webView.evaluateJavascript("(function(){try{var p=HTMLMediaElement.prototype;if(!p.__aboSilentPlay){var original=p.play;p.play=function(){this.muted=true;this.defaultMuted=true;this.volume=0;if(this.tagName==='AUDIO'){try{this.pause();}catch(e){}return Promise.resolve();}this.playsInline=true;return original.apply(this,arguments);};p.__aboSilentPlay=true;}if(!document.__aboAudioGuard){document.addEventListener('play',function(e){var m=e.target;if(m&&m.tagName==='AUDIO'){m.muted=true;m.defaultMuted=true;m.volume=0;try{m.pause();}catch(x){}}else if(m&&m.tagName==='VIDEO'){m.muted=true;m.defaultMuted=true;m.volume=0;}},true);document.__aboAudioGuard=true;}function silence(){document.querySelectorAll('audio,video').forEach(function(m){try{m.muted=true;m.defaultMuted=true;m.volume=0;m.setAttribute('muted','');if(!m.__aboMuteHook){m.addEventListener('volumechange',function(){m.muted=true;m.volume=0;},{passive:true});m.__aboMuteHook=true;}if(m.tagName==='AUDIO')m.pause();}catch(e){}});var C=window.AudioContext||window.webkitAudioContext;if(C&&!window.__aboAudioContextGuard){var SilentAudioContext=function(){var c=new C(...arguments);try{c.suspend();}catch(e){}c.resume=function(){try{return c.suspend();}catch(e){return Promise.resolve();}};return c;};SilentAudioContext.prototype=C.prototype;window.AudioContext=SilentAudioContext;window.webkitAudioContext=SilentAudioContext;window.__aboAudioContextGuard=true;}}silence();if(!window.__aboSilentTimer){window.__aboSilentTimer=setInterval(silence,100);}}catch(e){}})();", null);
                 webView.evaluateJavascript(BrowserOverlayDismissal.script(), null);
                 validate.run();
                 MAIN.postDelayed(this, 900L);
@@ -212,7 +226,7 @@ final class UniversalBrowserCapture {
                 super.onPageStarted(view, url, favicon);
                 // Install the mute guard as soon as navigation begins, before the
                 // site's player scripts can start audible HTML media or WebAudio.
-                webView.evaluateJavascript("(function(){try{var p=HTMLMediaElement.prototype;if(!p.__aboEarlyMute){var original=p.play;p.play=function(){this.muted=true;this.defaultMuted=true;this.volume=0;if(this.tagName==='AUDIO'){try{this.pause();}catch(e){}return Promise.resolve();}return original.apply(this,arguments);};p.__aboEarlyMute=true;}document.addEventListener('play',function(e){var m=e.target;if(m&&m.tagName==='AUDIO'){m.muted=true;m.defaultMuted=true;m.volume=0;try{m.pause();}catch(x){}}else if(m&&m.tagName==='VIDEO'){m.muted=true;m.defaultMuted=true;m.volume=0;}},true);if(window.AudioContext&&!window.__aboEarlyAudioGuard){var C=window.AudioContext;window.AudioContext=function(){var c=new C(...arguments);try{c.suspend();}catch(e){}c.resume=function(){return Promise.resolve();};return c;};window.AudioContext.prototype=C.prototype;window.__aboEarlyAudioGuard=true;}}catch(e){}})();", null);
+                webView.evaluateJavascript("(function(){try{var p=HTMLMediaElement.prototype;if(!p.__aboEarlyMute){var original=p.play;p.play=function(){this.muted=true;this.defaultMuted=true;this.volume=0;if(this.tagName==='AUDIO'){try{this.pause();}catch(e){}return Promise.resolve();}return original.apply(this,arguments);};p.__aboEarlyMute=true;}document.addEventListener('play',function(e){var m=e.target;if(m&&m.tagName==='AUDIO'){m.muted=true;m.defaultMuted=true;m.volume=0;try{m.pause();}catch(x){}}else if(m&&m.tagName==='VIDEO'){m.muted=true;m.defaultMuted=true;m.volume=0;}},true);var C=window.AudioContext||window.webkitAudioContext;if(C&&!window.__aboEarlyAudioGuard){var SilentAudioContext=function(){var c=new C(...arguments);try{c.suspend();}catch(e){}c.resume=function(){try{return c.suspend();}catch(e){return Promise.resolve();}};return c;};window.AudioContext=SilentAudioContext;window.webkitAudioContext=SilentAudioContext;window.__aboEarlyAudioGuard=true;}}catch(e){}})();", null);
             }
 
             @Override public void onPageFinished(WebView view, String url) {

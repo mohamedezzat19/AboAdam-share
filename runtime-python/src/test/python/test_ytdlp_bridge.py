@@ -46,6 +46,11 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
         ):
             self.assertEqual(bridge._audio_language_priority(item), 0)
 
+    def test_arabic_track_metadata_overrides_misleading_language_field(self):
+        item = {"language": "en", "audio_track": {"display_name": "Arabic"}}
+        self.assertEqual(bridge._audio_language_priority(item), 0)
+        self.assertEqual(bridge._format_metadata(item)["language"], "ar")
+
     def test_english_audio_does_not_override_arabic_track(self):
         arabic = {"audio_track": {"name": "Arabic"}, "language": "en"}
         english = {"audio_track": {"name": "English"}, "language": "en"}
