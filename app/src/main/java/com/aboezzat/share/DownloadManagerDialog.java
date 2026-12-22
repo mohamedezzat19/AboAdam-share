@@ -81,7 +81,7 @@ final class DownloadManagerDialog {
         @Override public void run() {
             if (!dialog.isShowing()) return;
             render();
-            HANDLER.postDelayed(this, 1000L);
+            HANDLER.postDelayed(this, 2500L);
         }
     };
 
@@ -236,7 +236,7 @@ final class DownloadManagerDialog {
         }
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Color.WHITE);
         render();
-        HANDLER.postDelayed(refreshTask, 1000L);
+        HANDLER.postDelayed(refreshTask, 2500L);
     }
 
     private void buildFilters() {
