@@ -200,7 +200,8 @@ final class ExtractorSettingsDialog {
 
         final TextView[] tabs = new TextView[KEYS.length];
         final Switch[] toggles = new Switch[IDS.length];
-        Runnable refresh = () -> {
+        final Runnable[] refresh = new Runnable[1];
+        refresh[0] = () -> {
             for (int i = 0; i < tabs.length; i++) {
                 boolean selected = KEYS[i].equals(currentKey[0]);
                 tabs[i].setBackground(shape(selected ? Color.rgb(25, 105, 125) : CARD, 18,
@@ -228,7 +229,7 @@ final class ExtractorSettingsDialog {
                             prefs.edit().putBoolean(key, value).apply();
                         }
                     }
-                    refresh.run();
+                    refresh[0].run();
                 });
             }
         };
@@ -244,7 +245,7 @@ final class ExtractorSettingsDialog {
             tabs[i] = tab;
             tab.setOnClickListener(v -> {
                 currentKey[0] = KEYS[tabIndex];
-                refresh.run();
+                refresh[0].run();
             });
         }
 
@@ -279,7 +280,7 @@ final class ExtractorSettingsDialog {
             row.addView(toggle);
             toggles[i] = toggle;
         }
-        refresh.run();
+        refresh[0].run();
 
         new AlertDialog.Builder(a).setTitle("محركات الاستخراج")
                 .setView(panel)
