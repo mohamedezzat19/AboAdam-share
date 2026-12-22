@@ -216,6 +216,12 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onPause() {
         unregisterTransferEvents();
+        // Do not leave the inline preview audio session playing behind another screen.
+        if (extractedPreviewVideo != null) {
+            try {
+                if (extractedPreviewVideo.isPlaying()) extractedPreviewVideo.pause();
+            } catch (Exception ignored) { }
+        }
         super.onPause();
     }
 
