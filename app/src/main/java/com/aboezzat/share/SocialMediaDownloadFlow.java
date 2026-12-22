@@ -1790,18 +1790,14 @@ final class SocialMediaDownloadFlow {
                     Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
             controlParams.bottomMargin = dp(activity, 12);
             videoFrame.addView(previewControl, controlParams);
+            final android.media.MediaPlayer[] previewPlayer = {null};
             previewControl.setOnClickListener(v -> {
                 if (videoPreview.isPlaying()) {
                     videoPreview.pause();
                     previewControl.setText("▶  استكمال المعاينة");
                 } else {
-                    // Audio is enabled only after an explicit tap on the preview control.
-                    videoPreview.setOnPreparedListener(player -> {
-                        player.setVolume(1.0f, 1.0f);
-                        player.setLooping(false);
-                        videoPreview.start();
-                    });
-                    if (videoPreview.isPlaying()) videoPreview.start();
+                    if (previewPlayer[0] != null) previewPlayer[0].setVolume(1.0f, 1.0f);
+                    videoPreview.start();
                     previewControl.setText("Ⅱ  إيقاف المعاينة");
                 }
             });
@@ -1810,6 +1806,7 @@ final class SocialMediaDownloadFlow {
                     videoPreview.setVideoURI(Uri.parse(previewOption.video), previewOption.headers);
                 else videoPreview.setVideoURI(Uri.parse(previewOption.video));
                 videoPreview.setOnPreparedListener(player -> {
+                    previewPlayer[0] = player;
                     player.setLooping(false);
                     // Never autoplay a hidden/chooser preview: it caused a short,
                     // unexplained audio burst when the quality list appeared.
