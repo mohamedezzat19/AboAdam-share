@@ -1074,11 +1074,17 @@ public final class HomeActivity extends Activity {
             main.post(() -> {
                 if (isFinishing() || linkPreviewCard == null || !url.equals(previewRequestedUrl)) return;
                 if (!foundTitle.isEmpty()) {
-                    linkPreviewTitle.setText(foundTitle);
+                    previewTitleValue = foundTitle.trim();
+                    linkPreviewTitle.setText(previewTitleValue);
                     linkPreviewTitle.setVisibility(View.VISIBLE);
-                } else {
-                    linkPreviewTitle.setText("");
-                    linkPreviewTitle.setVisibility(View.GONE);
+                    if (previewVideoTitleBelow != null)
+                        previewVideoTitleBelow.setText(previewTitleValue);
+                } else if (previewTitleValue.isEmpty()) {
+                    linkPreviewTitle.setText("فيديو من " + (Uri.parse(url).getHost() == null ? "المصدر" : Uri.parse(url).getHost()));
+                    linkPreviewTitle.setVisibility(View.VISIBLE);
+                    previewTitleValue = linkPreviewTitle.getText().toString();
+                    if (previewVideoTitleBelow != null)
+                        previewVideoTitleBelow.setText(previewTitleValue);
                 }
                 String formattedDuration = formatPreviewDuration(foundDuration);
                 if (!formattedDuration.isEmpty()) {
@@ -1993,26 +1999,44 @@ public final class HomeActivity extends Activity {
         if (linkPreviewPlaceholder != null) linkPreviewPlaceholder.setAlpha(1f);
     }
 
-    private void showExtractedPreview(String sourceUrl, String title, String mediaUrl,
+    private void showExtractedPreview(String sourceUrl, String title, String mediaUrl, String audioUrl,
                                       java.util.Map<String, String> headers) {
         if (isFinishing() || !sourceUrl.equals(previewRequestedUrl)
                 || mediaUrl == null || mediaUrl.trim().isEmpty()
-                || extractedPreviewVideo == null) return;
+                || extractedPreviewPlayerView == null) return;
+        String oldKey = previewMediaUrl + "|" + previewAudioUrl;
+        String newAudio = audioUrl == null ? "" : audioUrl.trim();
+        String newKey = mediaUrl + "|" + newAudio;
+        boolean changed = !oldKey.equals(newKey);
         previewMediaUrl = mediaUrl;
+        previewAudioUrl = newAudio;
+        previewSourceUrl = sourceUrl;
         previewMediaHeaders = headers == null
                 ? java.util.Collections.emptyMap() : new java.util.LinkedHashMap<>(headers);
-        extractedPreviewVideo.setVisibility(View.GONE);
-        extractedPreviewVideo.setTag(null);
-        activePreviewPlayer = null;
-        previewHandler.removeCallbacks(previewProgressUpdater);
-        extractedPreviewCard.setVisibility(View.GONE);
-        linkPreviewImage.setVisibility(View.VISIBLE);
         if (title != null && !title.trim().isEmpty()) {
-            linkPreviewTitle.setText(title.trim());
+            previewTitleValue = title.trim();
+            linkPreviewTitle.setText(previewTitleValue);
+            linkPreviewTitle.setVisibility(View.VISIBLE);
+        } else if (previewTitleValue.isEmpty()) {
+            previewTitleValue = "فيديو من " + Uri.parse(sourceUrl).getHost();
+            linkPreviewTitle.setText(previewTitleValue);
             linkPreviewTitle.setVisibility(View.VISIBLE);
         }
-        linkPreviewImage.setContentDescription((title == null || title.trim().isEmpty()
-                ? "معاينة الفيديو" : title.trim()) + "؛ اضغط لفتح المشغّل");
+        if (previewVideoTitleBelow != null)
+            previewVideoTitleBelow.setText(previewTitleValue);
+        if (previewSourceBelow != null) {
+            String host = Uri.parse(sourceUrl).getHost();
+            previewSourceBelow.setText("المصدر: " + (host == null ? sourceUrl : host) + "  •  فتح الرابط ↗");
+        }
+        if (changed) {
+            releasePreviewPlayer();
+            if (extractedPreviewCard.getVisibility() == View.VISIBLE) {
+                activePreviewKey = newKey;
+                preparePreviewPlayer();
+            }
+        }
+        linkPreviewImage.setVisibility(View.VISIBLE);
+        linkPreviewImage.setContentDescription(previewTitleValue + "؛ اضغط لفتح المشغّل أسفل الصورة");
         linkPreviewCard.setContentDescription("صورة الفيديو؛ اضغط عليها لفتح المشغل أسفلها");
     }
 
