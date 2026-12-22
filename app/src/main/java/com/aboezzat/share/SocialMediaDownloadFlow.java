@@ -2735,6 +2735,11 @@ final class SocialMediaDownloadFlow {
     private static void startAudioExtraction(Activity activity, String referer, List<Option> videoOptions,
                                               boolean showChooser) {
         if (activity == null || activity.isFinishing()) return;
+        if (isYoutubeUrl(referer)) {
+            // Never reuse cached tracks from a previous extractor run; rebuild the list
+            // exclusively from the language-verified YouTube extractor.
+            PENDING_AUDIO_OPTIONS.remove(referer);
+        }
         // A direct "audio only" entry point may not pass the chooser's local
         // video list. Threads WebView capture stores its streams in PENDING_OPTIONS;
         // recover them here before attempting page-level extractors (yt-dlp does not
