@@ -381,7 +381,6 @@ final class ExtractorSettingsDialog {
     private static ArrayList<String> readOrder(String raw) {
         ArrayList<String> out = new ArrayList<>();
         if (raw != null && !raw.trim().isEmpty()) for (String id : raw.split(",")) if (Arrays.asList(IDS).contains(id) && !out.contains(id)) out.add(id);
-        if (!out.contains("yt_dlp")) out.add(0, "yt_dlp");
         for (String id : IDS) if (!out.contains(id)) out.add(id);
         return out;
     }
