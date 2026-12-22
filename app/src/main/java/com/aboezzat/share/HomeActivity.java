@@ -559,6 +559,7 @@ public final class HomeActivity extends Activity {
         extractedPreviewVideo.setBackgroundColor(Color.BLACK);
         extractedPreviewCard.addView(extractedPreviewVideo,
                 new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        extractedPreviewTitle.bringToFront();
         extractedPreviewControls = new MediaController(this);
         extractedPreviewControls.setAnchorView(extractedPreviewVideo);
         extractedPreviewVideo.setMediaController(extractedPreviewControls);
@@ -643,8 +644,9 @@ public final class HomeActivity extends Activity {
                 || !previewMediaUrl.equals(extractedPreviewVideo.getTag())) {
             extractedPreviewVideo.setTag(previewMediaUrl);
             preparePreviewPlayer();
-        } else if (extractedPreviewControls != null) {
-            extractedPreviewControls.show(0);
+        } else {
+            try { extractedPreviewVideo.start(); } catch (Exception ignored) { }
+            if (extractedPreviewControls != null) extractedPreviewControls.show(0);
         }
     }
 
