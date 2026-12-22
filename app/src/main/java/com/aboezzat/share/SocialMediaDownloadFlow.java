@@ -2682,6 +2682,21 @@ final class SocialMediaDownloadFlow {
 
     private static void startAudioExtraction(Activity activity, String referer, List<Option> videoOptions) {
         if (activity == null || activity.isFinishing()) return;
+        // A direct "audio only" entry point may not pass the chooser's local
+        // video list. Threads WebView capture stores its streams in PENDING_OPTIONS;
+        // recover them here before attempting page-level extractors (yt-dlp does not
+        // support Threads URLs and cannot discover audio from the share wrapper).
+        if (isThreadsPage(referer) && (videoOptions == null || videoOptions.isEmpty())) {
+            ArrayList<Option> pendingVideo = PENDING_OPTIONS.get(referer);
+            if (pendingVideo != null) {
+                synchronized (pendingVideo) {
+                    videoOptions = new ArrayList<>(pendingVideo);
+                }
+                DownloadDiagnostics.recordExtraction(activity, referer,
+                        "Threads audio: استعادة " + videoOptions.size()
+                                + " مسار فيديو ملتقط من جلسة WebView لاستخدامه كمدخل لاستخراج الصوت.");
+            }
+        }
         final AlertDialog loading = showExtractionLoading(activity);
         updateExtractionAttempt(loading, 1, isYoutubeUrl(referer) ? 4 : 3,
                 "الطريقة 1: الصوت الملتقط من جلسة المتصفح");
