@@ -876,7 +876,17 @@ public final class HomeActivity extends Activity {
         try {
             releasePreviewPlayer();
             activePreviewKey = previewMediaUrl + "|" + previewAudioUrl;
+            String previewUserAgent = "";
+            if (previewMediaHeaders != null) for (java.util.Map.Entry<String, String> entry : previewMediaHeaders.entrySet()) {
+                if (entry.getKey() != null && "user-agent".equalsIgnoreCase(entry.getKey())) {
+                    previewUserAgent = entry.getValue() == null ? "" : entry.getValue();
+                    break;
+                }
+            }
+            if (previewUserAgent.trim().isEmpty())
+                previewUserAgent = android.webkit.WebSettings.getDefaultUserAgent(this);
             DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
+                    .setUserAgent(previewUserAgent)
                     .setAllowCrossProtocolRedirects(true)
                     .setConnectTimeoutMs(7000)
                     .setReadTimeoutMs(12000)
@@ -921,7 +931,8 @@ public final class HomeActivity extends Activity {
                     previewPlayPauseButton.setText("▶");
                     previewHandler.removeCallbacks(previewProgressUpdater);
                     DownloadDiagnostics.recordExtraction(HomeActivity.this, previewSourceUrl,
-                            "فشل تشغيل المعاينة داخل Media3: " + error.getErrorCodeName());
+                            "فشل تشغيل المعاينة داخل Media3: " + error.getErrorCodeName()
+                                    + " • " + (error.getMessage() == null ? "no details" : error.getMessage()));
                     toast("تعذّر تشغيل المعاينة. أعد استخراج الرابط للحصول على جلسة تشغيل جديدة.");
                 }
             });
@@ -2188,11 +2199,30 @@ public final class HomeActivity extends Activity {
         });
     }
 
+    private static boolean isYouTubePageUrl(String value) {
+        try {
+            String host = Uri.parse(value == null ? "" : value).getHost();
+            if (host == null) return false;
+            host = host.toLowerCase(Locale.ROOT);
+            return host.equals("youtube.com") || host.endsWith(".youtube.com")
+                    || host.equals("youtu.be") || host.equals("youtube-nocookie.com")
+                    || host.endsWith(".youtube-nocookie.com");
+        } catch (Exception ignored) { return false; }
+    }
+
     private void showExtractedPreview(String sourceUrl, String title, String mediaUrl, String audioUrl,
                                       java.util.Map<String, String> headers) {
         if (isFinishing() || !sourceUrl.equals(previewRequestedUrl)
                 || mediaUrl == null || mediaUrl.trim().isEmpty()
                 || extractedPreviewPlayerView == null) return;
+        if (isYouTubePageUrl(sourceUrl) && (audioUrl == null || audioUrl.trim().isEmpty())) {
+            // Never preview a YouTube muxed/default-language stream when Arabic audio
+            // was not explicitly resolved by the language-aware extractor.
+            DownloadDiagnostics.recordExtraction(this, sourceUrl,
+                    "تم رفض معاينة YouTube: لا يوجد رابط صوت عربي مستقل ومؤكد؛ لن يتم تشغيل المسار الافتراضي.");
+            toast("لم يتم تأكيد الصوت العربي لهذا الفيديو؛ تم إيقاف المعاينة بدل تشغيل صوت بلغة أخرى.");
+            return;
+        }
         String oldKey = previewMediaUrl + "|" + previewAudioUrl;
         String newAudio = audioUrl == null ? "" : audioUrl.trim();
         String newKey = mediaUrl + "|" + newAudio;

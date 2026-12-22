@@ -23,6 +23,18 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.widget.Toast;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.datasource.DefaultDataSource;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.dash.DashMediaSource;
+import androidx.media3.exoplayer.hls.HlsMediaSource;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.MergingMediaSource;
+import androidx.media3.exoplayer.source.ProgressiveMediaSource;
+import androidx.media3.ui.PlayerView;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -760,8 +772,12 @@ final class SocialMediaDownloadFlow {
             List<String> configured = ExtractorSettingsDialog.enabledOrderForUrl(a, url);
             ArrayList<String> supported = new ArrayList<>();
             for (String id : configured) {
-                if (("newpipe".equals(id) || "youtube_native".equals(id))
-                        && !NewPipeDirectExtractor.supportsUrl(url)) {
+                if ("newpipe".equals(id) && !NewPipeDirectExtractor.supportsUrl(url)) {
+                    // NewPipe's generic service registry does not advertise YouTube;
+                    // the dedicated YouTube extractor is invoked by youtube_native below.
+                    skipped.add(id);
+                } else if ("youtube_native".equals(id) && !isYoutubeUrl(url)) {
+                    // The dedicated native extractor is YouTube-only.
                     skipped.add(id);
                 } else if ("yt_dlp".equals(id) && isThreadsPage(url)) {
                     // The reported Threads share redirect resolves to an Instagram-style
@@ -1193,46 +1209,46 @@ final class SocialMediaDownloadFlow {
             return;
         }
         if ("youtube_native".equals(engine)) {
-            WORKER.execute(() -> YoutubeQuickJsFallback.extract(activity, state.pageUrl,
-                    new YoutubeQuickJsFallback.Callback() {
-                @Override public void onProgress(String stage) {
-                    DownloadDiagnostics.recordExtraction(activity, state.pageUrl, "YouTube QuickJS: " + stage);
-                }
-                @Override public void onSuccess(ExtractionResult result) {
+            // The generic QuickJS bridge does not expose a trustworthy audio-language
+            // field. Use the dedicated NewPipe-backed YouTube extractor instead so
+            // English and unknown-language tracks can never leak into viewing/downloads.
+            final java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean(false);
+            final Runnable timeout = () -> {
+                if (!done.compareAndSet(false, true)) return;
+                DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                        "انتهت مهلة مستخرج YouTube الأصلي؛ الانتقال للمحرك التالي.");
+                runNextOrderedEngine(state);
+            };
+            MAIN.postDelayed(timeout, 18000L);
+            YoutubeDirectExtractor.extractAvailableQualities(state.pageUrl,
+                    new YoutubeDirectExtractor.QualityCallback() {
+                @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> qualities) {
+                    if (!done.compareAndSet(false, true)) return;
+                    MAIN.removeCallbacks(timeout);
                     ArrayList<Option> options = new ArrayList<>();
-                    for (ExtractionResult.Format format : result.formats) {
-                        if (format == null) continue;
-                        if (format.audioOnly) {
-                            options.add(new Option("MP3 / صوت • " + format.label, format.url, null,
-                                    result.title, format.headers));
-                        } else if (!format.url.isEmpty()) {
-                            options.add(new Option(format.label, format.url,
-                                    format.audioUrl.isEmpty() ? null : format.audioUrl,
-                                    result.title, format.headers));
-                        }
+                    if (qualities != null) for (YoutubeDirectExtractor.QualityOption quality : qualities) {
+                        if (quality == null || quality.videoUrl == null
+                                || quality.videoUrl.trim().isEmpty()) continue;
+                        options.add(new Option(quality.quality, quality.videoUrl,
+                                quality.audioUrl, quality.title));
                     }
-                    MAIN.post(() -> {
-                        if (state.activity.isFinishing() || !state.loading.isShowing()) return;
-                        if (!options.isEmpty()) {
-                            if (state.successfulEngine == null) state.successfulEngine = "YouTube QuickJS";
-                            DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
-                                    "نجح YouTube QuickJS وأعاد " + options.size() + " صيغة.");
-                            addPendingOptions(state.pageUrl, options, engineDisplayName(state.order.get(state.index - 1), state.index));
-                        } else {
-                            DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
-                                    "YouTube QuickJS لم يُرجع صيغًا قابلة للاستخدام.");
-                        }
-                        runNextOrderedEngine(state);
-                    });
+                    if (!options.isEmpty() && state.successfulEngine == null)
+                        state.successfulEngine = "YouTube Arabic Native";
+                    addPendingOptions(state.pageUrl, options,
+                            engineDisplayName(engine, attempt));
+                    DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                            "مستخرج YouTube الأصلي أعاد " + options.size()
+                                    + " جودة بعد التحقق من الصوت العربي فقط.");
+                    MAIN.post(() -> runNextOrderedEngine(state));
                 }
-                @Override public void onFailure(String reason) {
-                    MAIN.post(() -> {
-                        DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
-                                "فشل YouTube QuickJS: " + reason);
-                        runNextOrderedEngine(state);
-                    });
+                @Override public void onError(String reason) {
+                    if (!done.compareAndSet(false, true)) return;
+                    MAIN.removeCallbacks(timeout);
+                    DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                            "فشل مستخرج YouTube الأصلي: " + reason);
+                    MAIN.post(() -> runNextOrderedEngine(state));
                 }
-            }));
+            });
             return;
         }
         if ("web_android".equals(engine) || "web_windows".equals(engine)) {
@@ -2358,6 +2374,48 @@ final class SocialMediaDownloadFlow {
      * Uses the selected source stream and its request headers; all controls operate on
      * the actual VideoView rather than being decorative.
      */
+    @androidx.media3.common.util.UnstableApi
+    private static MediaSource createPreviewMediaSource(Activity activity, String url,
+            Map<String, String> headers) {
+        LinkedHashMap<String, String> safeHeaders = new LinkedHashMap<>();
+        if (headers != null) for (Map.Entry<String, String> entry : headers.entrySet()) {
+            String key = entry.getKey(), value = entry.getValue();
+            if (key == null || value == null || value.isEmpty()
+                    || value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0) continue;
+            String lower = key.toLowerCase(Locale.ROOT);
+            if ("user-agent".equals(lower) || "referer".equals(lower)
+                    || "origin".equals(lower) || "cookie".equals(lower)
+                    || "accept".equals(lower) || "accept-language".equals(lower)) {
+                safeHeaders.put(key, value);
+            }
+        }
+        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
+                .setUserAgent(safeHeaders.containsKey("User-Agent")
+                        ? safeHeaders.get("User-Agent") : "AboAdam Share")
+                .setAllowCrossProtocolRedirects(true)
+                .setDefaultRequestProperties(safeHeaders);
+        DefaultDataSource.Factory data = new DefaultDataSource.Factory(activity, http);
+        MediaItem item = MediaItem.fromUri(url);
+        String lower = url.toLowerCase(Locale.ROOT);
+        if (lower.contains(".m3u8") || lower.contains("/manifest/hls_playlist/")) {
+            return new HlsMediaSource.Factory(data).createMediaSource(item);
+        }
+        if (lower.contains(".mpd")) {
+            return new DashMediaSource.Factory(data).createMediaSource(item);
+        }
+        return new ProgressiveMediaSource.Factory(data).createMediaSource(item);
+    }
+
+    @androidx.media3.common.util.UnstableApi
+    private static MediaSource createPreviewMediaSource(Activity activity, Option option) {
+        MediaSource video = createPreviewMediaSource(activity, option.video, option.headers);
+        if (option.audio == null || option.audio.trim().isEmpty()) return video;
+        MediaSource audio = createPreviewMediaSource(activity, option.audio, option.headers);
+        // YouTube adaptive renditions are separate video/audio URLs. Merge them in
+        // Media3 so the preview never tries to decode a video-only stream by itself.
+        return new MergingMediaSource(video, audio);
+    }
+
     private static void showFullscreenPreviewPlayer(Activity activity, Option option,
             String referer, ExtractionResult metadata) {
         if (activity == null || activity.isFinishing() || option == null
@@ -2385,8 +2443,12 @@ final class SocialMediaDownloadFlow {
         LinearLayout.LayoutParams stageParams = new LinearLayout.LayoutParams(-1, 0, 1f);
         stageParams.topMargin = dp(activity, 8);
         page.addView(videoStage, stageParams);
-        VideoView video = new VideoView(activity);
+        PlayerView video = new PlayerView(activity);
+        video.setUseController(false);
+        video.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
         videoStage.addView(video, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        ExoPlayer player = new ExoPlayer.Builder(activity).build();
+        video.setPlayer(player);
         videoStage.setContentDescription("منطقة تشغيل الفيديو");
 
         LinearLayout controls = new LinearLayout(activity);
@@ -2466,12 +2528,12 @@ final class SocialMediaDownloadFlow {
             @Override public void run() {
                 if (!playerDialog.isShowing()) return;
                 try {
-                    int total = video.getDuration();
-                    int current = video.getCurrentPosition();
+                    long total = player.getDuration();
+                    long current = player.getCurrentPosition();
                     if (total > 0) {
                         seek.setProgress(Math.max(0, Math.min(1000, (int) ((current * 1000L) / total))));
-                        duration.setText(formatPlayerTime(total));
-                        elapsed.setText(formatPlayerTime(current));
+                        duration.setText(formatPlayerTime((int) Math.min(Integer.MAX_VALUE, total)));
+                        elapsed.setText(formatPlayerTime((int) Math.min(Integer.MAX_VALUE, current)));
                     }
                 } catch (Exception ignored) { }
                 MAIN.postDelayed(this, 450L);
@@ -2480,57 +2542,47 @@ final class SocialMediaDownloadFlow {
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 if (fromUser) elapsed.setText(formatPlayerTime(
-                        (int) (video.getDuration() * (progress / 1000f))));
+                        (int) Math.min(Integer.MAX_VALUE, player.getDuration() * (progress / 1000f))));
             }
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) {
-                int total = video.getDuration();
+                long total = player.getDuration();
                 if (total > 0) {
-                    int target = (int) (total * (bar.getProgress() / 1000f));
-                    video.seekTo(Math.max(0, Math.min(total, target)));
+                    long target = (long) (total * (bar.getProgress() / 1000f));
+                    player.seekTo(Math.max(0L, Math.min(total, target)));
                 }
             }
         });
         playPause.setOnClickListener(v -> {
-            if (video.isPlaying()) {
-                video.pause();
+            if (player.isPlaying()) {
+                player.pause();
                 playPause.setText("▶");
                 playPause.setContentDescription("تشغيل");
             } else {
-                video.start();
+                player.play();
                 playPause.setText("Ⅱ");
                 playPause.setContentDescription("إيقاف مؤقت");
             }
         });
-        back15.setOnClickListener(v -> video.seekTo(Math.max(0, video.getCurrentPosition() - 15000)));
+        back15.setOnClickListener(v -> player.seekTo(Math.max(0L, player.getCurrentPosition() - 15000L)));
         forward15.setOnClickListener(v -> {
-            int total = video.getDuration();
-            if (total > 0) video.seekTo(Math.min(total, video.getCurrentPosition() + 15000));
+            long total = player.getDuration();
+            if (total > 0) player.seekTo(Math.min(total, player.getCurrentPosition() + 15000L));
         });
-        previous.setOnClickListener(v -> video.seekTo(0));
+        previous.setOnClickListener(v -> player.seekTo(0L));
         next.setOnClickListener(v -> {
-            int total = video.getDuration();
-            if (total > 0) video.seekTo(total);
+            long total = player.getDuration();
+            if (total > 0) player.seekTo(total);
         });
         settings.setOnClickListener(v -> new AlertDialog.Builder(activity)
                 .setTitle("إعدادات المشغل")
                  .setItems(new String[]{"إعادة تشغيل الفيديو", "إيقاف المعاينة",
                         repeatEnabled[0] ? "إلغاء التكرار" : "تكرار الفيديو", "معلومات الصيغة"}, (d, which) -> {
-                    if (which == 0) { video.seekTo(0); video.start(); playPause.setText("Ⅱ"); }
-                    else if (which == 1) { video.pause(); playPause.setText("▶"); }
+                    if (which == 0) { player.seekTo(0L); player.play(); playPause.setText("Ⅱ"); }
+                    else if (which == 1) { player.pause(); playPause.setText("▶"); }
                     else if (which == 2) {
                         repeatEnabled[0] = !repeatEnabled[0];
-                        video.setOnCompletionListener(mp -> {
-                            if (repeatEnabled[0] && playerDialog.isShowing()) {
-                                video.seekTo(0);
-                                video.start();
-                                playPause.setText("Ⅱ");
-                            } else {
-                                playPause.setText("↻");
-                                playPause.setContentDescription("إعادة تشغيل الفيديو");
-                                seek.setProgress(1000);
-                            }
-                        });
+                        player.setRepeatMode(repeatEnabled[0] ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
                         Toast.makeText(activity, repeatEnabled[0] ? "تم تفعيل تكرار الفيديو" : "تم إيقاف تكرار الفيديو", Toast.LENGTH_SHORT).show();
                     } else {
                         StringBuilder info = new StringBuilder();
@@ -2559,43 +2611,44 @@ final class SocialMediaDownloadFlow {
             playerDialog.dismiss();
             startAudioExtraction(activity, referer, PENDING_OPTIONS.get(referer));
         });
-        video.setOnPreparedListener(mp -> {
-            mp.setLooping(false);
-            if (!playerDialog.isShowing()) return;
-            video.start();
-            playPause.setText("Ⅱ");
-            MAIN.removeCallbacks(updater[0]);
-            MAIN.post(updater[0]);
-        });
-        video.setOnCompletionListener(mp -> {
-            if (repeatEnabled[0] && playerDialog.isShowing()) {
-                video.seekTo(0);
-                video.start();
-                playPause.setText("Ⅱ");
-            } else {
-                playPause.setText("↻");
-                playPause.setContentDescription("إعادة تشغيل الفيديو");
-                seek.setProgress(1000);
+        player.addListener(new Player.Listener() {
+            @Override public void onPlaybackStateChanged(int playbackState) {
+                if (!playerDialog.isShowing()) return;
+                if (playbackState == Player.STATE_READY) {
+                    playPause.setEnabled(true);
+                    playPause.setText("Ⅱ");
+                    MAIN.removeCallbacks(updater[0]);
+                    MAIN.post(updater[0]);
+                } else if (playbackState == Player.STATE_ENDED) {
+                    playPause.setText("↻");
+                    playPause.setContentDescription("إعادة تشغيل الفيديو");
+                    seek.setProgress(1000);
+                }
+            }
+            @Override public void onPlayerError(PlaybackException error) {
+                DownloadDiagnostics.recordExtraction(activity, referer,
+                        "فشل تشغيل معاينة YouTube عبر Media3: " + error.getErrorCodeName()
+                                + " • " + (error.getMessage() == null ? "no details" : error.getMessage()));
+                playPause.setText("▶");
+                playPause.setEnabled(false);
+                Toast.makeText(activity, "تعذّر تشغيل المعاينة بهذا المسار؛ تم تسجيل تفاصيل المشغل.", Toast.LENGTH_LONG).show();
             }
         });
-        video.setOnErrorListener((mp, what, extra) -> {
-            MAIN.removeCallbacks(updater[0]);
-            playPause.setText("▶");
-            playPause.setEnabled(false);
-            Toast.makeText(activity, "تعذّر تشغيل المعاينة بهذا المسار.", Toast.LENGTH_LONG).show();
-            return true;
-        });
         try {
-            if (option.headers != null && !option.headers.isEmpty())
-                video.setVideoURI(Uri.parse(option.video), option.headers);
-            else video.setVideoURI(Uri.parse(option.video));
+            player.setMediaSource(createPreviewMediaSource(activity, option));
+            player.setVolume(1.0f);
+            player.prepare();
+            player.play();
         } catch (Exception error) {
+            DownloadDiagnostics.recordExtraction(activity, referer,
+                    "تعذر تجهيز مصدر معاينة Media3: " + error.getClass().getSimpleName()
+                            + " • " + (error.getMessage() == null ? "" : error.getMessage()));
             Toast.makeText(activity, "رابط المعاينة غير صالح.", Toast.LENGTH_LONG).show();
             playerDialog.dismiss();
         }
         playerDialog.setOnDismissListener(d -> {
             MAIN.removeCallbacks(updater[0]);
-            try { video.stopPlayback(); } catch (Exception ignored) { }
+            try { player.release(); } catch (Exception ignored) { }
         });
     }
 
