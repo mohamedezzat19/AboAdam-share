@@ -235,9 +235,42 @@ final class SocialMediaDownloadFlow {
         PENDING_AUDIO_HEADERS.remove(pageUrl);
         PENDING_SUBTITLES.remove(pageUrl);
         PENDING_METADATA.remove(pageUrl);
-        // Every supported platform now uses the same configurable extraction pipeline.
-        // The saved global order is the fallback; a platform-specific order overrides it.
-        startUniversalBrowserCapture(activity, pageUrl, previewListener);
+        // Preview has its own fast lane: grab the first usable playback URL without
+        // waiting for the full quality/download extractor pipeline to finish.
+        PreviewListener combinedListener = previewListener;
+        if (previewListener != null) {
+            final java.util.concurrent.atomic.AtomicBoolean previewDelivered =
+                    new java.util.concurrent.atomic.AtomicBoolean(false);
+            combinedListener = new PreviewListener() {
+                @Override public void onPreviewReady(String title, String thumbnailUrl,
+                        String mediaUrl, Map<String, String> headers) {
+                    if (mediaUrl == null || mediaUrl.trim().isEmpty()
+                            || !previewDelivered.compareAndSet(false, true)) return;
+                    previewListener.onPreviewReady(title, thumbnailUrl, mediaUrl, headers);
+                }
+                @Override public void onOptionsReady(List<FormatChoice> choices, boolean audioAvailable) {
+                    previewListener.onOptionsReady(choices, audioAvailable);
+                }
+            };
+            final PreviewListener fastListener = combinedListener;
+            FastMediaExtractor.extractDirectMedia(pageUrl, new FastMediaExtractor.ExtractorCallback() {
+                @Override public void onSuccess(String videoUrl, String audioUrl, String platform) {
+                    if (activity.isFinishing() || videoUrl == null || videoUrl.trim().isEmpty()) return;
+                    java.util.LinkedHashMap<String, String> headers = new java.util.LinkedHashMap<>();
+                    headers.put("Referer", pageUrl);
+                    MAIN.post(() -> {
+                        if (!activity.isFinishing()) fastListener.onPreviewReady(
+                                "", "", videoUrl, headers);
+                    });
+                }
+                @Override public void onError(String reason) {
+                    DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                            "محرك المعاينة السريع لم يجد رابط تشغيل مستقلًا؛ سيستخدم أول رابط من محركات الاستخراج.");
+                }
+            });
+        }
+        // Download extraction continues independently and still collects all qualities.
+        startUniversalBrowserCapture(activity, pageUrl, combinedListener);
     }
 
     // Extraction overlay with live phase, attempt counter and active extractor.
