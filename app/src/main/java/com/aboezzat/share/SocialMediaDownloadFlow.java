@@ -2641,6 +2641,11 @@ final class SocialMediaDownloadFlow {
     }
 
     private static void startAudioExtraction(Activity activity, String referer, List<Option> videoOptions) {
+        if (activity == null || activity.isFinishing()) return;
+        if (!AUDIO_EXTRACTION_ACTIVE.add(referer)) {
+            Toast.makeText(activity, "جاري جمع جودات الصوت بالفعل…", Toast.LENGTH_SHORT).show();
+            return;
+        }
         startAudioExtraction(activity, referer, videoOptions, true);
     }
 
@@ -2935,12 +2940,24 @@ final class SocialMediaDownloadFlow {
         if (found.isEmpty()) {
             DownloadDiagnostics.recordExtraction(activity, referer,
                     "لم تعثر طرق استخراج الصوت الثلاث على مسار صوت مستقل صالح.");
-            Toast.makeText(activity, "لم يتم العثور على مسار صوت مستقل قابل للتنزيل", Toast.LENGTH_LONG).show();
+            if (showChooser)
+                Toast.makeText(activity, "لم يتم العثور على مسار صوت مستقل قابل للتنزيل", Toast.LENGTH_LONG).show();
             return;
         }
         ArrayList<YoutubeDirectExtractor.QualityOption> cached = new ArrayList<>(found);
+        cached.sort((left, right) -> Integer.compare(
+                audioBitrate(right == null ? "" : right.quality),
+                audioBitrate(left == null ? "" : left.quality)));
         PENDING_AUDIO_OPTIONS.put(referer, cached);
         if (showChooser) showAudioQualityChooser(activity, referer, cached, capturedHeaders);
+    }
+
+    private static int audioBitrate(String quality) {
+        if (quality == null) return 0;
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(\\d{2,5})\\s*(?:kbps|kbit)", java.util.regex.Pattern.CASE_INSENSITIVE)
+                .matcher(quality);
+        return matcher.find() ? Integer.parseInt(matcher.group(1)) : 0;
     }
 
     private static void showAudioQualityChooser(Activity activity, String referer,
