@@ -927,6 +927,10 @@ final class SocialMediaDownloadFlow {
         ArrayList<Option> snapshot = new ArrayList<>(unique.values());
         snapshot.sort((left, right) -> Integer.compare(
                 qualityRank(right.label), qualityRank(left.label)));
+        synchronized (bucket) {
+            bucket.clear();
+            bucket.addAll(snapshot);
+        }
         ArrayList<FormatChoice> choices = new ArrayList<>();
         boolean audioAvailable = PENDING_CAPTURED_AUDIO.containsKey(state.pageUrl)
                 && !PENDING_CAPTURED_AUDIO.get(state.pageUrl).isEmpty();
