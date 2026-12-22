@@ -670,7 +670,7 @@ public final class HomeActivity extends Activity {
             control.setGravity(Gravity.CENTER);
             control.setIncludeFontPadding(false);
             control.setBackgroundColor(Color.TRANSPARENT);
-            LinearLayout.LayoutParams controlLp = new LinearLayout.LayoutParams(dp(20), dp(36));
+            LinearLayout.LayoutParams controlLp = new LinearLayout.LayoutParams(dp(18), dp(36));
             controlLp.setMargins(dp(1), 0, dp(1), 0);
             utilityButtons.addView(control, controlLp);
         }
