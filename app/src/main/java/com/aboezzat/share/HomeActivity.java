@@ -1274,9 +1274,11 @@ public final class HomeActivity extends Activity {
                 java.net.URL resolvedImage = new java.net.URL(new java.net.URL(pageUrl), imageUrl);
                 connection = (java.net.HttpURLConnection) resolvedImage.openConnection();
                 connection.setConnectTimeout(6000);
-                connection.setReadTimeout(6000);
+                connection.setReadTimeout(10000);
                 connection.setInstanceFollowRedirects(true);
-                connection.setRequestProperty("User-Agent", "Mozilla/5.0");
+                connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36");
+                connection.setRequestProperty("Referer", pageUrl);
+                connection.setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8");
                 int declaredLength = connection.getContentLength();
                 if (declaredLength < 0 || declaredLength <= 3 * 1024 * 1024) {
                     try (java.io.InputStream in = connection.getInputStream();
