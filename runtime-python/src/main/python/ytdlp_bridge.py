@@ -387,22 +387,31 @@ def extract(url, cookie_file=''):
     if not isinstance(raw_formats, list):
         raw_formats = []
 
+    host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    youtube_only_arabic = (
+        host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com")
+        or host == "youtube-nocookie.com" or host.endswith(".youtube-nocookie.com")
+    )
+
     # Prefer the highest-bitrate valid audio-only stream for video-only formats.
     best_audio = None
     for item in raw_formats:
         if not isinstance(item, dict) or _is_drm(item) or not _valid_http_url(item.get("url")):
             continue
         if item.get("vcodec") in (None, "none") and item.get("acodec") not in (None, "none"):
-            # Arabic is a hard requirement, not a preference. Never keep an English
-            # or unknown-language fallback when no Arabic track is exposed.
-            if _audio_language_priority(item) != 0:
+            # Arabic is mandatory on YouTube only. Other supported sites retain
+            # their normal language-neutral audio selection behavior.
+            language_priority = _audio_language_priority(item)
+            if youtube_only_arabic and language_priority != 0:
                 continue
             if best_audio is None:
                 best_audio = item
             else:
-                current_score = (-_safe_int(item.get("abr")),
+                current_score = (language_priority,
+                                 -_safe_int(item.get("abr")),
                                  -_safe_int(item.get("filesize")))
-                best_score = (-_safe_int(best_audio.get("abr")),
+                best_score = (_audio_language_priority(best_audio),
+                              -_safe_int(best_audio.get("abr")),
                               -_safe_int(best_audio.get("filesize")))
                 if current_score < best_score:
                     best_audio = item
@@ -424,12 +433,12 @@ def extract(url, cookie_file=''):
         audio_only = vcodec in (None, "none") and acodec not in (None, "none")
         # Only explicitly identified Arabic audio is eligible for viewing or download.
         # Unknown-language muxed formats are rejected rather than silently playing English.
-        if audio_only and _audio_language_priority(item) != 0:
+        if youtube_only_arabic and audio_only and _audio_language_priority(item) != 0:
             continue
-        if not video_only and not audio_only and acodec not in (None, "none") \
-                and _audio_language_priority(item) != 0:
+        if youtube_only_arabic and not video_only and not audio_only \
+                and acodec not in (None, "none") and _audio_language_priority(item) != 0:
             continue
-        if video_only and best_audio is None:
+        if youtube_only_arabic and video_only and best_audio is None:
             continue
         audio_url = best_audio.get("url", "") if video_only and best_audio else ""
         headers = _clean_headers(item.get("http_headers"))
@@ -480,7 +489,7 @@ def extract(url, cookie_file=''):
             label = _safe_text(item.get("format_note") or format_id, "جودة المصدر") + suffix
 
         metadata = _format_metadata(item)
-        if video_only and best_audio is not None:
+        if youtube_only_arabic and video_only and best_audio is not None:
             metadata["language"] = "ar"
 
         formats.append({
