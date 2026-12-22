@@ -126,8 +126,9 @@ final class YtDlpPackageEngine {
                     while (keys.hasNext()) {
                         String key = keys.next();
                         String lower = key.toLowerCase(java.util.Locale.ROOT);
-                        if ("cookie".equals(lower) || "authorization".equals(lower)
-                                || "proxy-authorization".equals(lower)) continue;
+                        // Cookie headers are kept only in this in-memory extraction result
+                        // so signed CDN requests can authenticate. They are never persisted.
+                        if ("authorization".equals(lower) || "proxy-authorization".equals(lower)) continue;
                         String value = headerObject.optString(key, "");
                         if (!value.isEmpty()) headers.put(key, value);
                     }

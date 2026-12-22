@@ -78,11 +78,11 @@ def _safe_text(value, fallback=""):
 
 
 def _clean_headers(raw_headers):
-    """Keep ordinary request headers; never forward credentials into persisted JSON."""
+    """Return short-lived request headers for the in-memory Android player/downloader only."""
     clean = {}
     if not isinstance(raw_headers, dict):
         return clean
-    blocked = {"cookie", "authorization", "proxy-authorization", "host", "content-length", "transfer-encoding", "connection", "proxy-connection", "keep-alive", "upgrade", "te", "trailer"}
+    blocked = {"authorization", "proxy-authorization", "host", "content-length", "transfer-encoding", "connection", "proxy-connection", "keep-alive", "upgrade", "te", "trailer"}
     seen = set()
     for name, value in raw_headers.items():
         raw_key = str(name) if name is not None else ""
