@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import sys
 import types
 import unittest
@@ -22,6 +23,68 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
     def test_accepts_http_and_https(self):
         self.assertTrue(bridge._valid_http_url("https://example.com/video"))
         self.assertTrue(bridge._valid_http_url("http://example.com/video"))
+
+    def _extract_with_formats(self, url, formats):
+        class FakeYoutubeDL:
+            def __init__(self, options):
+                self.options = options
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc_value, traceback):
+                return False
+
+            def extract_info(self, source_url, download=False):
+                return {"title": "Test video", "formats": formats}
+
+        original = bridge.yt_dlp.YoutubeDL
+        bridge.yt_dlp.YoutubeDL = FakeYoutubeDL
+        try:
+            return json.loads(bridge.extract(url))
+        finally:
+            bridge.yt_dlp.YoutubeDL = original
+
+    def test_youtube_formats_exclude_english_and_unknown_audio(self):
+        formats = [
+            {"format_id": "audio-ar", "url": "https://cdn.example/ar.m4a",
+             "vcodec": "none", "acodec": "mp4a", "language": "ar", "abr": 128},
+            {"format_id": "audio-en", "url": "https://cdn.example/en.m4a",
+             "vcodec": "none", "acodec": "mp4a", "language": "en", "abr": 256},
+            {"format_id": "audio-unknown", "url": "https://cdn.example/unknown.m4a",
+             "vcodec": "none", "acodec": "mp4a", "abr": 320},
+            {"format_id": "video-only", "url": "https://cdn.example/video.mp4",
+             "vcodec": "avc1", "acodec": "none", "height": 1080},
+            {"format_id": "muxed-en", "url": "https://cdn.example/muxed-en.mp4",
+             "vcodec": "avc1", "acodec": "mp4a", "language": "en", "height": 720},
+        ]
+        result = self._extract_with_formats("https://www.youtube.com/watch?v=abc123", formats)
+        self.assertEqual({item["format_id"] for item in result["formats"]},
+                         {"audio-ar", "video-only"})
+        video = next(item for item in result["formats"] if item["format_id"] == "video-only")
+        self.assertEqual(video["audio_url"], "https://cdn.example/ar.m4a")
+        self.assertEqual(video["language"], "ar")
+
+    def test_youtube_does_not_fall_back_to_english_when_arabic_is_missing(self):
+        formats = [
+            {"format_id": "audio-en", "url": "https://cdn.example/en.m4a",
+             "vcodec": "none", "acodec": "mp4a", "language": "en", "abr": 256},
+            {"format_id": "video-only", "url": "https://cdn.example/video.mp4",
+             "vcodec": "avc1", "acodec": "none", "height": 1080},
+        ]
+        with self.assertRaisesRegex(ValueError, "لم يُرجع yt-dlp"):
+            self._extract_with_formats("https://youtu.be/abc123", formats)
+
+    def test_non_youtube_sources_keep_language_neutral_audio_selection(self):
+        formats = [
+            {"format_id": "audio-en", "url": "https://cdn.example/en.m4a",
+             "vcodec": "none", "acodec": "mp4a", "language": "en", "abr": 256},
+            {"format_id": "video-only", "url": "https://cdn.example/video.mp4",
+             "vcodec": "avc1", "acodec": "none", "height": 1080},
+        ]
+        result = self._extract_with_formats("https://vimeo.com/123456", formats)
+        video = next(item for item in result["formats"] if item["format_id"] == "video-only")
+        self.assertEqual(video["audio_url"], "https://cdn.example/en.m4a")
 
     def test_arabic_audio_track_is_preferred_over_other_languages(self):
         self.assertLess(
