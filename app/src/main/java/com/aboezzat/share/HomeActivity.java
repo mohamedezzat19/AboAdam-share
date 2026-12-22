@@ -530,9 +530,15 @@ public final class HomeActivity extends Activity {
         linkPreviewCard.addView(previewStage, new LinearLayout.LayoutParams(-1, previewHeight));
         page.addView(linkPreviewCard, params(-1, -2, 0, 0, 0, 9));
         linkPreviewCard.setVisibility(View.GONE);
+        // The rounded preview surface itself is the play target. The two floating
+        // media buttons remain independent actions for video/audio quality lists.
+        linkPreviewCard.setOnClickListener(v -> revealPreviewPlayer());
+        previewStage.setClickable(true);
+        previewStage.setFocusable(true);
         previewStage.setOnClickListener(v -> revealPreviewPlayer());
         linkPreviewImage.setOnClickListener(v -> revealPreviewPlayer());
         linkPreviewPlaceholder.setOnClickListener(v -> revealPreviewPlayer());
+        linkPreviewDuration.setOnClickListener(v -> revealPreviewPlayer());
         linkPreviewImage.setFocusable(true);
         linkPreviewImage.setClickable(true);
 
