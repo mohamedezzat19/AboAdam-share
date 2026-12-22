@@ -2927,50 +2927,110 @@ final class SocialMediaDownloadFlow {
             List<YoutubeDirectExtractor.QualityOption> audioOptions,
             Map<String, Map<String, String>> capturedHeaders) {
         if (audioOptions == null || audioOptions.isEmpty()) {
-            DownloadDiagnostics.recordExtraction(activity, null, "لم يوفر المصدر أي جودة صوت MP3");
+            DownloadDiagnostics.recordExtraction(activity, referer, "لم يوفر المصدر أي جودة صوت MP3");
             Toast.makeText(activity, "لا توجد جودات صوت متاحة", Toast.LENGTH_LONG).show();
             return;
         }
         final int[] selectedIndex = {-1};
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(activity, 18), dp(activity, 16), dp(activity, 18), dp(activity, 14));
-        root.setBackground(pillBackground(Color.rgb(29, 29, 39), dp(activity, 20)));
+        root.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
+        root.setBackgroundColor(Color.rgb(17, 24, 39));
+
+        LinearLayout header = new LinearLayout(activity);
+        header.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(activity);
-        title.setText("اختر جودة الصوت");
+        title.setText("جودات الصوت");
         title.setTextColor(Color.rgb(245, 246, 252));
-        title.setTextSize(19);
+        title.setTextSize(18);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        root.addView(title, centeredParams());
-        TextView audioDetails = new TextView(activity);
-        audioDetails.setText("تظهر جودة المسار ومعدل البت واللغة التي يوفرها المصدر. سيتم حفظ الملف بصيغة MP3.");
-        audioDetails.setTextColor(Color.rgb(174, 178, 194));
-        audioDetails.setTextSize(12);
-        audioDetails.setGravity(Gravity.RIGHT);
-        audioDetails.setPadding(0, dp(activity, 7), 0, dp(activity, 5));
-        root.addView(audioDetails, centeredParams());
-        android.widget.ScrollView choicesScroll = new android.widget.ScrollView(activity);
-        choicesScroll.setFillViewport(false);
-        choicesScroll.setVerticalScrollBarEnabled(true);
-        LinearLayout choices = new LinearLayout(activity);
-        choices.setOrientation(LinearLayout.VERTICAL);
-        choicesScroll.addView(choices, new android.widget.ScrollView.LayoutParams(-1, -2));
-        LinearLayout.LayoutParams choicesParams = new LinearLayout.LayoutParams(-1,
-                Math.min(dp(activity, 270), Math.max(dp(activity, 112),
-                        activity.getResources().getDisplayMetrics().heightPixels / 3)));
-        choicesParams.topMargin = dp(activity, 4);
-        root.addView(choicesScroll, choicesParams);
-        EditText audioOutputName = new EditText(activity);
-        audioOutputName.setSingleLine(true);
-        audioOutputName.setTextColor(Color.rgb(245, 246, 252));
-        audioOutputName.setHintTextColor(Color.rgb(174, 178, 194));
-        audioOutputName.setTextSize(13);
-        audioOutputName.setHint("اسم الصوت أو قالب: {title}_{uploader}_{date}_{id}");
-        audioOutputName.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
-        audioOutputName.setBackground(pillBackground(Color.rgb(43, 43, 57), dp(activity, 12)));
-        LinearLayout.LayoutParams audioNameParams = new LinearLayout.LayoutParams(-1, -2);
-        audioNameParams.topMargin = dp(activity, 8);
-        root.addView(audioOutputName, audioNameParams);
+        header.addView(title, new LinearLayout.LayoutParams(0, dp(activity, 42), 1f));
+        TextView close = new TextView(activity);
+        close.setText("×");
+        close.setTextSize(24);
+        close.setTextColor(Color.rgb(210, 216, 230));
+        close.setGravity(Gravity.CENTER);
+        close.setBackground(pillBackground(Color.rgb(43, 54, 75), dp(activity, 10)));
+        header.addView(close, new LinearLayout.LayoutParams(dp(activity, 38), dp(activity, 38)));
+        root.addView(header);
+
+        TextView subtitle = new TextView(activity);
+        subtitle.setText(audioOptions.size() + " مسار صوت • مرتبة حسب الجودة ومعدل البت");
+        subtitle.setTextColor(Color.rgb(174, 184, 202));
+        subtitle.setTextSize(11);
+        root.addView(subtitle, new LinearLayout.LayoutParams(-1, dp(activity, 28)));
+
+        android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
+        scroll.setFillViewport(false);
+        scroll.setVerticalScrollBarEnabled(true);
+        android.widget.GridLayout grid = new android.widget.GridLayout(activity);
+        grid.setColumnCount(2);
+        grid.setUseDefaultMargins(false);
+        scroll.addView(grid, new android.widget.ScrollView.LayoutParams(-1, -2));
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        for (int i = 0; i < audioOptions.size(); i++) {
+            final int index = i;
+            YoutubeDirectExtractor.QualityOption option = audioOptions.get(i);
+            LinearLayout tile = new LinearLayout(activity);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setGravity(Gravity.CENTER);
+            tile.setPadding(dp(activity, 7), dp(activity, 8), dp(activity, 7), dp(activity, 8));
+            tile.setBackground(pillBackground(Color.rgb(36, 49, 70), dp(activity, 12)));
+
+            TextView quality = new TextView(activity);
+            quality.setText(option.quality == null || option.quality.trim().isEmpty()
+                    ? "مسار صوت متاح" : option.quality.trim());
+            quality.setTextColor(Color.rgb(245, 246, 252));
+            quality.setTextSize(13);
+            quality.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            quality.setGravity(Gravity.CENTER);
+            quality.setMaxLines(1);
+            tile.addView(quality, new LinearLayout.LayoutParams(-1, -2));
+
+            String name = option.title == null || option.title.trim().isEmpty()
+                    ? "صوت من المصدر" : option.title.trim();
+            String format = audioFormatFromUrl(option.videoUrl);
+            TextView meta = new TextView(activity);
+            meta.setText(name + " • " + format + " • " + (i + 1) + "/" + audioOptions.size());
+            meta.setTextColor(Color.rgb(174, 184, 202));
+            meta.setTextSize(9);
+            meta.setGravity(Gravity.CENTER);
+            meta.setMaxLines(2);
+            LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(-1, -2);
+            metaParams.topMargin = dp(activity, 4);
+            tile.addView(meta, metaParams);
+
+            android.widget.GridLayout.LayoutParams tileParams =
+                    new android.widget.GridLayout.LayoutParams();
+            tileParams.width = 0;
+            tileParams.height = dp(activity, 78);
+            tileParams.columnSpec = android.widget.GridLayout.spec(i % 2, 1f);
+            tileParams.rowSpec = android.widget.GridLayout.spec(i / 2);
+            tileParams.setMargins(dp(activity, 3), dp(activity, 3),
+                    dp(activity, 3), dp(activity, 3));
+            grid.addView(tile, tileParams);
+            tile.setOnClickListener(v -> {
+                selectedIndex[0] = index;
+                for (int j = 0; j < grid.getChildCount(); j++)
+                    grid.getChildAt(j).setBackground(pillBackground(
+                            j == index ? Color.rgb(74, 65, 119) : Color.rgb(36, 49, 70),
+                            dp(activity, 12)));
+            });
+        }
+
+        EditText outputName = new EditText(activity);
+        outputName.setSingleLine(true);
+        outputName.setTextColor(Color.rgb(245, 246, 252));
+        outputName.setHintTextColor(Color.rgb(174, 184, 202));
+        outputName.setTextSize(12);
+        outputName.setHint("اسم ملف الصوت (اختياري)");
+        outputName.setPadding(dp(activity, 12), dp(activity, 8),
+                dp(activity, 12), dp(activity, 8));
+        outputName.setBackground(pillBackground(Color.rgb(36, 49, 70), dp(activity, 10)));
+        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(-1, dp(activity, 44));
+        nameParams.topMargin = dp(activity, 7);
+        root.addView(outputName, nameParams);
 
         TextView download = new TextView(activity);
         download.setText("تنزيل الصوت المحدد");
@@ -2978,64 +3038,25 @@ final class SocialMediaDownloadFlow {
         download.setTextSize(14);
         download.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         download.setGravity(Gravity.CENTER);
-        download.setPadding(dp(activity, 12), dp(activity, 13), dp(activity, 12), dp(activity, 13));
-        download.setBackground(pillBackground(Color.rgb(18, 139, 170), dp(activity, 13)));
-        download.setAlpha(0.45f);
-        download.setEnabled(false);
-        LinearLayout.LayoutParams downloadParams = new LinearLayout.LayoutParams(-1, -2);
-        downloadParams.topMargin = dp(activity, 12);
+        download.setBackground(pillBackground(Color.rgb(18, 139, 170), dp(activity, 12)));
+        LinearLayout.LayoutParams downloadParams = new LinearLayout.LayoutParams(-1, dp(activity, 46));
+        downloadParams.topMargin = dp(activity, 7);
         root.addView(download, downloadParams);
-        AlertDialog dialog = new AlertDialog.Builder(activity).setView(root)
-                .setNegativeButton("إغلاق", null).create();
-        for (int i = 0; i < audioOptions.size(); i++) {
-            final int index = i;
-            YoutubeDirectExtractor.QualityOption audioOption = audioOptions.get(i);
-            LinearLayout choice = new LinearLayout(activity);
-            choice.setOrientation(LinearLayout.VERTICAL);
-            choice.setGravity(Gravity.CENTER_VERTICAL);
-            choice.setPadding(dp(activity, 13), dp(activity, 11), dp(activity, 13), dp(activity, 11));
-            choice.setBackground(pillBackground(Color.rgb(43, 43, 57), dp(activity, 12)));
-            TextView choiceTitle = new TextView(activity);
-            choiceTitle.setText("♫   " + (audioOption.quality == null || audioOption.quality.trim().isEmpty()
-                    ? "مسار صوت متاح" : audioOption.quality.trim()));
-            choiceTitle.setTextColor(Color.rgb(245, 246, 252));
-            choiceTitle.setTextSize(14);
-            choiceTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-            choice.addView(choiceTitle, centeredParams());
-            TextView choiceMeta = new TextView(activity);
-            String audioName = audioOption.title == null ? "" : audioOption.title.trim();
-            String audioFormat = audioFormatFromUrl(audioOption.videoUrl);
-            choiceMeta.setText((audioName.isEmpty() ? "صوت من المصدر" : audioName)
-                    + "  •  " + audioFormat + "  •  " + (i + 1) + "/" + audioOptions.size());
-            choiceMeta.setTextColor(Color.rgb(174, 178, 194));
-            choiceMeta.setTextSize(11);
-            choiceMeta.setMaxLines(2);
-            LinearLayout.LayoutParams choiceMetaParams = centeredParams();
-            choiceMetaParams.topMargin = dp(activity, 3);
-            choice.addView(choiceMeta, choiceMetaParams);
-            LinearLayout.LayoutParams choiceParams = new LinearLayout.LayoutParams(-1, -2);
-            choiceParams.topMargin = dp(activity, 7);
-            choices.addView(choice, choiceParams);
-            choice.setOnClickListener(v -> {
-                selectedIndex[0] = index;
-                for (int j = 0; j < choices.getChildCount(); j++) {
-                    View child = choices.getChildAt(j);
-                    child.setBackground(pillBackground(j == index
-                            ? Color.rgb(73, 59, 105) : Color.rgb(43, 43, 57), dp(activity, 12)));
-                }
-                download.setEnabled(true);
-                download.setAlpha(1f);
-            });
-        }
+
+        AlertDialog dialog = new AlertDialog.Builder(activity).setView(root).create();
+        close.setOnClickListener(v -> dialog.dismiss());
         download.setOnClickListener(v -> {
             int index = selectedIndex[0];
-            if (index < 0 || index >= audioOptions.size()) return;
+            if (index < 0 || index >= audioOptions.size()) {
+                Toast.makeText(activity, "اختر جودة الصوت أولًا", Toast.LENGTH_SHORT).show();
+                return;
+            }
             YoutubeDirectExtractor.QualityOption selected = audioOptions.get(index);
             String audioUrl = selected.videoUrl;
             Map<String, String> headers = capturedHeaders == null ? null : capturedHeaders.get(audioUrl);
             if (headers == null) headers = isYoutubeUrl(referer)
                     ? youtubeMediaHeaders(referer) : java.util.Collections.emptyMap();
-            String requestedName = audioOutputName.getText() == null ? "" : audioOutputName.getText().toString().trim();
+            String requestedName = outputName.getText() == null ? "" : outputName.getText().toString().trim();
             String finalName = resolveOutputTemplate(requestedName,
                     new Option("", "", null, selected.title), PENDING_METADATA.get(referer));
             dialog.dismiss();
@@ -3044,9 +3065,8 @@ final class SocialMediaDownloadFlow {
         dialog.show();
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            dialog.getWindow().setLayout(Math.min(dp(activity, 390),
-                    activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 28)),
-                    WindowManager.LayoutParams.WRAP_CONTENT);
+            dialog.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT);
         }
     }
 
