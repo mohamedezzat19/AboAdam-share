@@ -2636,7 +2636,7 @@ final class SocialMediaDownloadFlow {
         });
         try {
             player.setMediaSource(createPreviewMediaSource(activity, option));
-            player.setVolume(1.0f, 1.0f);
+            player.setVolume(1.0f);
             player.prepare();
             player.play();
         } catch (Exception error) {
