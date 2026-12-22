@@ -2443,8 +2443,12 @@ final class SocialMediaDownloadFlow {
         LinearLayout.LayoutParams stageParams = new LinearLayout.LayoutParams(-1, 0, 1f);
         stageParams.topMargin = dp(activity, 8);
         page.addView(videoStage, stageParams);
-        VideoView video = new VideoView(activity);
+        PlayerView video = new PlayerView(activity);
+        video.setUseController(false);
+        video.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
         videoStage.addView(video, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        ExoPlayer player = new ExoPlayer.Builder(activity).build();
+        video.setPlayer(player);
         videoStage.setContentDescription("منطقة تشغيل الفيديو");
 
         LinearLayout controls = new LinearLayout(activity);
@@ -2524,12 +2528,12 @@ final class SocialMediaDownloadFlow {
             @Override public void run() {
                 if (!playerDialog.isShowing()) return;
                 try {
-                    int total = video.getDuration();
-                    int current = video.getCurrentPosition();
+                    long total = player.getDuration();
+                    long current = player.getCurrentPosition();
                     if (total > 0) {
                         seek.setProgress(Math.max(0, Math.min(1000, (int) ((current * 1000L) / total))));
-                        duration.setText(formatPlayerTime(total));
-                        elapsed.setText(formatPlayerTime(current));
+                        duration.setText(formatPlayerTime((int) Math.min(Integer.MAX_VALUE, total)));
+                        elapsed.setText(formatPlayerTime((int) Math.min(Integer.MAX_VALUE, current)));
                     }
                 } catch (Exception ignored) { }
                 MAIN.postDelayed(this, 450L);
@@ -2538,57 +2542,47 @@ final class SocialMediaDownloadFlow {
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 if (fromUser) elapsed.setText(formatPlayerTime(
-                        (int) (video.getDuration() * (progress / 1000f))));
+                        (int) Math.min(Integer.MAX_VALUE, player.getDuration() * (progress / 1000f))));
             }
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) {
-                int total = video.getDuration();
+                long total = player.getDuration();
                 if (total > 0) {
-                    int target = (int) (total * (bar.getProgress() / 1000f));
-                    video.seekTo(Math.max(0, Math.min(total, target)));
+                    long target = (long) (total * (bar.getProgress() / 1000f));
+                    player.seekTo(Math.max(0L, Math.min(total, target)));
                 }
             }
         });
         playPause.setOnClickListener(v -> {
-            if (video.isPlaying()) {
-                video.pause();
+            if (player.isPlaying()) {
+                player.pause();
                 playPause.setText("▶");
                 playPause.setContentDescription("تشغيل");
             } else {
-                video.start();
+                player.play();
                 playPause.setText("Ⅱ");
                 playPause.setContentDescription("إيقاف مؤقت");
             }
         });
-        back15.setOnClickListener(v -> video.seekTo(Math.max(0, video.getCurrentPosition() - 15000)));
+        back15.setOnClickListener(v -> player.seekTo(Math.max(0L, player.getCurrentPosition() - 15000L)));
         forward15.setOnClickListener(v -> {
-            int total = video.getDuration();
-            if (total > 0) video.seekTo(Math.min(total, video.getCurrentPosition() + 15000));
+            long total = player.getDuration();
+            if (total > 0) player.seekTo(Math.min(total, player.getCurrentPosition() + 15000L));
         });
-        previous.setOnClickListener(v -> video.seekTo(0));
+        previous.setOnClickListener(v -> player.seekTo(0L));
         next.setOnClickListener(v -> {
-            int total = video.getDuration();
-            if (total > 0) video.seekTo(total);
+            long total = player.getDuration();
+            if (total > 0) player.seekTo(total);
         });
         settings.setOnClickListener(v -> new AlertDialog.Builder(activity)
                 .setTitle("إعدادات المشغل")
                  .setItems(new String[]{"إعادة تشغيل الفيديو", "إيقاف المعاينة",
                         repeatEnabled[0] ? "إلغاء التكرار" : "تكرار الفيديو", "معلومات الصيغة"}, (d, which) -> {
-                    if (which == 0) { video.seekTo(0); video.start(); playPause.setText("Ⅱ"); }
-                    else if (which == 1) { video.pause(); playPause.setText("▶"); }
+                    if (which == 0) { player.seekTo(0L); player.play(); playPause.setText("Ⅱ"); }
+                    else if (which == 1) { player.pause(); playPause.setText("▶"); }
                     else if (which == 2) {
                         repeatEnabled[0] = !repeatEnabled[0];
-                        video.setOnCompletionListener(mp -> {
-                            if (repeatEnabled[0] && playerDialog.isShowing()) {
-                                video.seekTo(0);
-                                video.start();
-                                playPause.setText("Ⅱ");
-                            } else {
-                                playPause.setText("↻");
-                                playPause.setContentDescription("إعادة تشغيل الفيديو");
-                                seek.setProgress(1000);
-                            }
-                        });
+                        player.setRepeatMode(repeatEnabled[0] ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
                         Toast.makeText(activity, repeatEnabled[0] ? "تم تفعيل تكرار الفيديو" : "تم إيقاف تكرار الفيديو", Toast.LENGTH_SHORT).show();
                     } else {
                         StringBuilder info = new StringBuilder();
@@ -2617,43 +2611,44 @@ final class SocialMediaDownloadFlow {
             playerDialog.dismiss();
             startAudioExtraction(activity, referer, PENDING_OPTIONS.get(referer));
         });
-        video.setOnPreparedListener(mp -> {
-            mp.setLooping(false);
-            if (!playerDialog.isShowing()) return;
-            video.start();
-            playPause.setText("Ⅱ");
-            MAIN.removeCallbacks(updater[0]);
-            MAIN.post(updater[0]);
-        });
-        video.setOnCompletionListener(mp -> {
-            if (repeatEnabled[0] && playerDialog.isShowing()) {
-                video.seekTo(0);
-                video.start();
-                playPause.setText("Ⅱ");
-            } else {
-                playPause.setText("↻");
-                playPause.setContentDescription("إعادة تشغيل الفيديو");
-                seek.setProgress(1000);
+        player.addListener(new Player.Listener() {
+            @Override public void onPlaybackStateChanged(int playbackState) {
+                if (!playerDialog.isShowing()) return;
+                if (playbackState == Player.STATE_READY) {
+                    playPause.setEnabled(true);
+                    playPause.setText("Ⅱ");
+                    MAIN.removeCallbacks(updater[0]);
+                    MAIN.post(updater[0]);
+                } else if (playbackState == Player.STATE_ENDED) {
+                    playPause.setText("↻");
+                    playPause.setContentDescription("إعادة تشغيل الفيديو");
+                    seek.setProgress(1000);
+                }
+            }
+            @Override public void onPlayerError(PlaybackException error) {
+                DownloadDiagnostics.recordExtraction(activity, referer,
+                        "فشل تشغيل معاينة YouTube عبر Media3: " + error.getErrorCodeName()
+                                + " • " + (error.getMessage() == null ? "no details" : error.getMessage()));
+                playPause.setText("▶");
+                playPause.setEnabled(false);
+                Toast.makeText(activity, "تعذّر تشغيل المعاينة بهذا المسار؛ تم تسجيل تفاصيل المشغل.", Toast.LENGTH_LONG).show();
             }
         });
-        video.setOnErrorListener((mp, what, extra) -> {
-            MAIN.removeCallbacks(updater[0]);
-            playPause.setText("▶");
-            playPause.setEnabled(false);
-            Toast.makeText(activity, "تعذّر تشغيل المعاينة بهذا المسار.", Toast.LENGTH_LONG).show();
-            return true;
-        });
         try {
-            if (option.headers != null && !option.headers.isEmpty())
-                video.setVideoURI(Uri.parse(option.video), option.headers);
-            else video.setVideoURI(Uri.parse(option.video));
+            player.setMediaSource(createPreviewMediaSource(activity, option));
+            player.setVolume(1.0f, 1.0f);
+            player.prepare();
+            player.play();
         } catch (Exception error) {
+            DownloadDiagnostics.recordExtraction(activity, referer,
+                    "تعذر تجهيز مصدر معاينة Media3: " + error.getClass().getSimpleName()
+                            + " • " + (error.getMessage() == null ? "" : error.getMessage()));
             Toast.makeText(activity, "رابط المعاينة غير صالح.", Toast.LENGTH_LONG).show();
             playerDialog.dismiss();
         }
         playerDialog.setOnDismissListener(d -> {
             MAIN.removeCallbacks(updater[0]);
-            try { video.stopPlayback(); } catch (Exception ignored) { }
+            try { player.release(); } catch (Exception ignored) { }
         });
     }
 
