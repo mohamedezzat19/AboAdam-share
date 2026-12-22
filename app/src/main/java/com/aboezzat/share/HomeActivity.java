@@ -686,6 +686,8 @@ public final class HomeActivity extends Activity {
                     try { extractedPreviewVideo.pause(); } catch (Exception ignored) { }
                     extractedPreviewVideo.setTag(null);
                 }
+                activePreviewPlayer = null;
+                previewHandler.removeCallbacks(previewProgressUpdater);
                 videoChoices = java.util.Collections.emptyList();
                 audioAvailableForPreview = false;
                 qualityOptionsPanel.setVisibility(View.GONE);
@@ -1896,6 +1898,8 @@ public final class HomeActivity extends Activity {
                 ? java.util.Collections.emptyMap() : new java.util.LinkedHashMap<>(headers);
         extractedPreviewVideo.setVisibility(View.GONE);
         extractedPreviewVideo.setTag(null);
+        activePreviewPlayer = null;
+        previewHandler.removeCallbacks(previewProgressUpdater);
         extractedPreviewCard.setVisibility(View.GONE);
         linkPreviewImage.setVisibility(View.VISIBLE);
         if (title != null && !title.trim().isEmpty()) {
@@ -1904,7 +1908,7 @@ public final class HomeActivity extends Activity {
         }
         linkPreviewImage.setContentDescription((title == null || title.trim().isEmpty()
                 ? "معاينة الفيديو" : title.trim()) + "؛ اضغط لفتح المشغّل");
-        linkPreviewCard.setContentDescription("نتيجة الفيديو؛ اضغط على الصورة لتشغيل المعاينة داخل نفس الإطار");
+        linkPreviewCard.setContentDescription("صورة الفيديو؛ اضغط عليها لفتح المشغل أسفلها");
     }
 
     private void showDirectDownloadForUrl(String value) {
