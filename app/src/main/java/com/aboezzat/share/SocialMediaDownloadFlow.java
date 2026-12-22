@@ -515,6 +515,13 @@ final class SocialMediaDownloadFlow {
     private static void rememberCapturedAudio(Activity activity, String pageUrl, List<String> audioUrls,
                                                List<Map<String, String>> audioHeaders) {
         if (pageUrl == null || audioUrls == null || audioUrls.isEmpty()) return;
+        // Browser request captures do not expose a reliable audio language field.
+        // For YouTube, unknown-language captures must never enter the audio picker.
+        if (isYoutubeUrl(pageUrl)) {
+            DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                    "تم تجاهل مسارات الصوت الملتقطة من WebView لأن لغتها غير مؤكدة؛ لا يُسمح إلا بمسارات عربية موثقة.");
+            return;
+        }
         ArrayList<YoutubeDirectExtractor.QualityOption> options = new ArrayList<>();
         LinkedHashMap<String, Map<String, String>> headers = new LinkedHashMap<>();
         for (int i = 0; i < audioUrls.size(); i++) {
@@ -620,6 +627,11 @@ final class SocialMediaDownloadFlow {
         synchronized (bucket) {
             for (Option option : options) {
                 if (option != null && option.video != null && !option.video.trim().isEmpty()) {
+                    // Every YouTube video option must be paired with the verified Arabic
+                    // audio URL supplied by the strict NewPipe/yt-dlp language filter.
+                    if (isYoutubeUrl(pageUrl) && (option.audio == null || option.audio.trim().isEmpty())) {
+                        continue;
+                    }
                     if (sourceEngine != null && !sourceEngine.trim().isEmpty())
                         option.sourceEngine = sourceEngine;
                     bucket.add(option);
@@ -1060,7 +1072,10 @@ final class SocialMediaDownloadFlow {
                             else if (muxed && (bestMuxed == null
                                     || candidate.height > bestMuxed.height)) bestMuxed = candidate;
                         }
-                        ExtractionResult.Format previewFormat = bestSeparate != null ? bestSeparate : bestMuxed;
+                        // YouTube preview must carry the explicitly verified Arabic audio track.
+                        // Never fall back to an unlabelled/muxed rendition that may default to English.
+                        ExtractionResult.Format previewFormat = bestSeparate != null ? bestSeparate
+                                : (isYoutubeUrl(state.pageUrl) ? null : bestMuxed);
                         if (previewFormat != null) {
                             String previewAudio = bestSeparate == null ? null : previewFormat.audioUrl;
                             MAIN.post(() -> {
