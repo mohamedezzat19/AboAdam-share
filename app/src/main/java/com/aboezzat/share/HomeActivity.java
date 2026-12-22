@@ -886,27 +886,56 @@ public final class HomeActivity extends Activity {
     private void showQualityOptions(java.util.List<SocialMediaDownloadFlow.FormatChoice> choices,
                                     boolean audioAvailable, String sourceUrl) {
         if (sourceUrl == null || sourceUrl.trim().isEmpty()) return;
+        if (qualityOptionsDialog != null && qualityOptionsDialog.isShowing()
+                && sourceUrl.equals(qualityOptionsSourceUrl)) {
+            rebuildQualityTiles(choices, sourceUrl);
+            return;
+        }
         if (choices == null || choices.isEmpty()) {
             new AlertDialog.Builder(this).setTitle("جودات الفيديو")
                     .setMessage("لم تكتمل قراءة الجودات لهذا الرابط بعد. انتظر لحظات ثم اضغط زر الفيديو مرة أخرى، أو أرسل تقرير التشخيص إذا استمرت المشكلة.")
                     .setPositiveButton("حسنًا", null).show();
             return;
         }
+        qualityOptionsSourceUrl = sourceUrl;
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(16), dp(14), dp(16), dp(10));
         content.setBackground(round(SURFACE, 18, Color.rgb(56, 62, 79)));
         TextView heading = text("اختر جودة الفيديو", 17, TEXT, true);
         content.addView(heading, params(-1, -2, 0, 0, 0, 5));
-        TextView hint = text("الأعلى جودة أولًا • اسحب أفقيًا لرؤية باقي المصادر", 11, MUTED, false);
+        TextView hint = text("الأعلى جودة أولًا • ستظهر أي جودات جديدة فور التقاطها", 11, MUTED, false);
         content.addView(hint, params(-1, -2, 0, 0, 0, 10));
-        android.widget.HorizontalScrollView horizontal = new android.widget.HorizontalScrollView(this);
-        horizontal.setHorizontalScrollBarEnabled(false);
-        LinearLayout tiles = new LinearLayout(this);
-        tiles.setOrientation(LinearLayout.HORIZONTAL);
-        tiles.setGravity(Gravity.CENTER_VERTICAL);
-        for (int i = 0; i < choices.size(); i++) {
-            SocialMediaDownloadFlow.FormatChoice choice = choices.get(i);
+        qualityOptionsScroll = new android.widget.HorizontalScrollView(this);
+        qualityOptionsScroll.setHorizontalScrollBarEnabled(false);
+        qualityOptionsTiles = new LinearLayout(this);
+        qualityOptionsTiles.setOrientation(LinearLayout.HORIZONTAL);
+        qualityOptionsTiles.setGravity(Gravity.CENTER_VERTICAL);
+        qualityOptionsScroll.addView(qualityOptionsTiles,
+                new android.widget.HorizontalScrollView.LayoutParams(-2, -2));
+        content.addView(qualityOptionsScroll, params(-1, dp(92), 0, 0, 0, 8));
+        rebuildQualityTiles(choices, sourceUrl);
+        TextView close = text("إغلاق", 13, TEXT, true);
+        close.setGravity(Gravity.CENTER);
+        close.setBackground(round(SURFACE_2, 12, Color.rgb(65, 72, 91)));
+        content.addView(close, params(-1, dp(42), 0, 0, 0, 0));
+        qualityOptionsDialog = new AlertDialog.Builder(this).setView(content).create();
+        close.setOnClickListener(v -> qualityOptionsDialog.dismiss());
+        qualityOptionsDialog.show();
+        if (qualityOptionsDialog.getWindow() != null) {
+            qualityOptionsDialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            qualityOptionsDialog.getWindow().setLayout(Math.min(dp(380),
+                    getResources().getDisplayMetrics().widthPixels - dp(28)),
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private void rebuildQualityTiles(java.util.List<SocialMediaDownloadFlow.FormatChoice> choices,
+                                     String sourceUrl) {
+        if (qualityOptionsTiles == null || choices == null) return;
+        int oldScroll = qualityOptionsScroll == null ? 0 : qualityOptionsScroll.getScrollX();
+        qualityOptionsTiles.removeAllViews();
+        for (SocialMediaDownloadFlow.FormatChoice choice : choices) {
             String details = choice.details == null ? "" : choice.details;
             String quality = details.split(" • ")[0];
             String size = "الحجم غير محدد";
@@ -932,30 +961,21 @@ public final class HomeActivity extends Activity {
             LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(dp(104), dp(82));
             tileParams.leftMargin = dp(4);
             tileParams.rightMargin = dp(4);
-            tiles.addView(tile, tileParams);
+            qualityOptionsTiles.addView(tile, tileParams);
             tile.setOnClickListener(v -> {
                 SocialMediaDownloadFlow.downloadOption(this, sourceUrl, choice.index);
                 if (qualityOptionsDialog != null) qualityOptionsDialog.dismiss();
             });
         }
-        horizontal.addView(tiles, new android.widget.HorizontalScrollView.LayoutParams(-2, -2));
-        content.addView(horizontal, params(-1, dp(92), 0, 0, 0, 8));
-        TextView close = text("إغلاق", 13, TEXT, true);
-        close.setGravity(Gravity.CENTER);
-        close.setBackground(round(SURFACE_2, 12, Color.rgb(65, 72, 91)));
-        content.addView(close, params(-1, dp(42), 0, 0, 0, 0));
-        qualityOptionsDialog = new AlertDialog.Builder(this).setView(content).create();
-        close.setOnClickListener(v -> qualityOptionsDialog.dismiss());
-        qualityOptionsDialog.show();
-        if (qualityOptionsDialog.getWindow() != null) {
-            qualityOptionsDialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            qualityOptionsDialog.getWindow().setLayout(Math.min(dp(380),
-                    getResources().getDisplayMetrics().widthPixels - dp(28)),
-                    android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+        if (qualityOptionsScroll != null) {
+            qualityOptionsScroll.post(() -> qualityOptionsScroll.scrollTo(oldScroll, 0));
         }
     }
 
     private AlertDialog qualityOptionsDialog;
+    private android.widget.HorizontalScrollView qualityOptionsScroll;
+    private LinearLayout qualityOptionsTiles;
+    private String qualityOptionsSourceUrl = "";
 
     private android.widget.PopupWindow downloaderDrawer;
 
@@ -1957,6 +1977,9 @@ public final class HomeActivity extends Activity {
                                 videoChoices = choices == null ? java.util.Collections.emptyList()
                                         : new java.util.ArrayList<>(choices);
                                 audioAvailableForPreview = audioAvailable;
+                                if (qualityOptionsDialog != null && qualityOptionsDialog.isShowing()
+                                        && !videoChoices.isEmpty())
+                                    showQualityOptions(videoChoices, audioAvailableForPreview, value);
                                 if (previewMediaUrl != null && !previewMediaUrl.isEmpty()
                                         && (linkPreviewImage.getDrawable() == null)) {
                                     linkPreviewPlaceholder.setText("تم العثور على الفيديو • جاري تحميل الصورة");
