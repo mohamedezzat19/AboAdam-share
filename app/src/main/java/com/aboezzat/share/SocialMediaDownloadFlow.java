@@ -1823,7 +1823,7 @@ final class SocialMediaDownloadFlow {
                             previewOption.title == null ? "" : previewOption.title,
                             PENDING_METADATA.containsKey(referer)
                                     ? PENDING_METADATA.get(referer).thumbnailUrl : "",
-                            previewOption.video, previewOption.headers);
+                            previewOption.video, previewOption.audio, previewOption.headers);
                 } catch (Exception ignored) { }
             }
             LinearLayout previewCard = new LinearLayout(activity);
