@@ -291,7 +291,7 @@ final class SocialMediaDownloadFlow {
         // dedicated WebView capture for both preview and quality results instead
         // of exposing a bare FastMediaExtractor URL that commonly returns HTTP 403.
         PreviewListener combinedListener = previewListener;
-        if (previewListener != null) {
+        if (previewListener != null && !isTikTokPage(pageUrl)) {
             final java.util.concurrent.atomic.AtomicBoolean previewDelivered =
                     new java.util.concurrent.atomic.AtomicBoolean(false);
             combinedListener = new PreviewListener() {
