@@ -145,7 +145,7 @@ final class SocialMediaDownloadFlow {
     }
 
     interface PreviewListener {
-        void onPreviewReady(String title, String thumbnailUrl, String mediaUrl, Map<String, String> headers);
+        void onPreviewReady(String title, String thumbnailUrl, String mediaUrl, String audioUrl, Map<String, String> headers);
         void onOptionsReady(List<FormatChoice> choices, boolean audioAvailable);
     }
 
@@ -242,11 +242,14 @@ final class SocialMediaDownloadFlow {
             final java.util.concurrent.atomic.AtomicBoolean previewDelivered =
                     new java.util.concurrent.atomic.AtomicBoolean(false);
             combinedListener = new PreviewListener() {
+                private final java.util.Set<String> deliveredPreviewKeys =
+                        java.util.concurrent.ConcurrentHashMap.newKeySet();
                 @Override public void onPreviewReady(String title, String thumbnailUrl,
-                        String mediaUrl, Map<String, String> headers) {
-                    if (mediaUrl == null || mediaUrl.trim().isEmpty()
-                            || !previewDelivered.compareAndSet(false, true)) return;
-                    previewListener.onPreviewReady(title, thumbnailUrl, mediaUrl, headers);
+                        String mediaUrl, String audioUrl, Map<String, String> headers) {
+                    if (mediaUrl == null || mediaUrl.trim().isEmpty()) return;
+                    String key = mediaUrl + "|" + (audioUrl == null ? "" : audioUrl);
+                    if (!deliveredPreviewKeys.add(key)) return;
+                    previewListener.onPreviewReady(title, thumbnailUrl, mediaUrl, audioUrl, headers);
                 }
                 @Override public void onOptionsReady(List<FormatChoice> choices, boolean audioAvailable) {
                     previewListener.onOptionsReady(choices, audioAvailable);
@@ -260,7 +263,7 @@ final class SocialMediaDownloadFlow {
                     headers.put("Referer", pageUrl);
                     MAIN.post(() -> {
                         if (!activity.isFinishing()) fastListener.onPreviewReady(
-                                "", "", videoUrl, headers);
+                                "", "", videoUrl, audioUrl, headers);
                     });
                 }
                 @Override public void onError(String reason) {
@@ -746,6 +749,7 @@ final class SocialMediaDownloadFlow {
         // Keep collecting every configured extractor result. Showing the chooser
         // after the first hit used to discard later YouTube resolutions and WebView captures.
         int remaining = child.remainingEngines.decrementAndGet();
+        notifyPartialOptions(parent);
         if (remaining == 0 && parent.loading != null && parent.loading.isShowing()) {
             String names;
             synchronized (parent.successfulEngines) {
@@ -907,7 +911,51 @@ final class SocialMediaDownloadFlow {
         return bestVideo != null ? bestVideo : bestAudio;
     }
 
+    private static void notifyPartialOptions(OrderedExtraction state) {
+        if (state == null || state.previewListener == null || state.activity.isFinishing()) return;
+        ArrayList<Option> bucket = PENDING_OPTIONS.get(state.pageUrl);
+        if (bucket == null || bucket.isEmpty()) return;
+        LinkedHashMap<String, Option> unique = new LinkedHashMap<>();
+        synchronized (bucket) {
+            for (Option option : bucket) {
+                if (option == null || option.video == null || option.video.trim().isEmpty()) continue;
+                unique.put(option.video + "|" + (option.audio == null ? "" : option.audio), option);
+            }
+            bucket.clear();
+            bucket.addAll(unique.values());
+        }
+        ArrayList<Option> snapshot = new ArrayList<>(unique.values());
+        snapshot.sort((left, right) -> Integer.compare(
+                qualityRank(right.label), qualityRank(left.label)));
+        synchronized (bucket) {
+            bucket.clear();
+            bucket.addAll(snapshot);
+        }
+        ArrayList<FormatChoice> choices = new ArrayList<>();
+        boolean audioAvailable = PENDING_CAPTURED_AUDIO.containsKey(state.pageUrl)
+                && !PENDING_CAPTURED_AUDIO.get(state.pageUrl).isEmpty();
+        for (int i = 0; i < snapshot.size(); i++) {
+            Option option = snapshot.get(i);
+            String label = option.label == null || option.label.trim().isEmpty()
+                    ? inferCapturedQuality(option.video, i, snapshot.size()) : option.label.trim();
+            String extension = mediaExtension(option.video).toUpperCase(Locale.ROOT);
+            String details = label + " • " + (extension.isEmpty() ? "صيغة المصدر" : extension);
+            if (option.sourceDetails != null && !option.sourceDetails.trim().isEmpty())
+                details += " • " + option.sourceDetails.trim();
+            else if (!label.matches("(?i).*\\d+(?:\\.\\d+)?\\s*(?:KB|MB|GB).*"))
+                details += " • الحجم غير محدد";
+            choices.add(new FormatChoice(i, details));
+            if (option.audio != null && !option.audio.trim().isEmpty()) audioAvailable = true;
+        }
+        final boolean hasAudio = audioAvailable;
+        MAIN.post(() -> {
+            if (!state.activity.isFinishing())
+                state.previewListener.onOptionsReady(choices, hasAudio);
+        });
+    }
+
     private static void runNextOrderedEngine(OrderedExtraction state) {
+        notifyPartialOptions(state);
         Activity activity = state.activity;
         if (activity.isFinishing() || !state.loading.isShowing()) return;
         if (state.index >= state.order.size()) {
@@ -1744,7 +1792,7 @@ final class SocialMediaDownloadFlow {
                             previewOption.title == null ? "" : previewOption.title,
                             PENDING_METADATA.containsKey(referer)
                                     ? PENDING_METADATA.get(referer).thumbnailUrl : "",
-                            previewOption.video, previewOption.headers);
+                            previewOption.video, previewOption.audio, previewOption.headers);
                 } catch (Exception ignored) { }
             }
             ArrayList<Option> retained = new ArrayList<>(options);
@@ -1775,7 +1823,7 @@ final class SocialMediaDownloadFlow {
                             previewOption.title == null ? "" : previewOption.title,
                             PENDING_METADATA.containsKey(referer)
                                     ? PENDING_METADATA.get(referer).thumbnailUrl : "",
-                            previewOption.video, previewOption.headers);
+                            previewOption.video, previewOption.audio, previewOption.headers);
                 } catch (Exception ignored) { }
             }
             LinearLayout previewCard = new LinearLayout(activity);
