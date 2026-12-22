@@ -701,29 +701,6 @@ public final class HomeActivity extends Activity {
             extractedPreviewCard.setVisibility(View.GONE);
         });
         extractedPreviewCard.setVisibility(View.GONE);
-        });
-        extractedPreviewVideo.setOnPreparedListener(player -> {
-            activePreviewPlayer = player;
-            player.setVolume(previewMuted ? 0f : 1f, previewMuted ? 0f : 1f);
-            player.setLooping(false);
-            player.start();
-            previewPlayPauseButton.setText("Ⅱ");
-            previewHandler.removeCallbacks(previewProgressUpdater);
-            previewHandler.post(previewProgressUpdater);
-        });
-        extractedPreviewVideo.setOnCompletionListener(player -> {
-            previewPlayPauseButton.setText("▶");
-            previewHandler.removeCallbacks(previewProgressUpdater);
-        });
-        extractedPreviewVideo.setOnErrorListener((player, what, extra) -> {
-            activePreviewPlayer = null;
-            previewHandler.removeCallbacks(previewProgressUpdater);
-            extractedPreviewCard.setVisibility(View.GONE);
-            extractedPreviewVideo.setTag(null);
-            toast("تعذّر تشغيل معاينة الفيديو بهذا المسار.");
-            return true;
-        });
-        extractedPreviewCard.setVisibility(View.GONE);
         LinearLayout.LayoutParams playerParams = new LinearLayout.LayoutParams(-1, -2);
         playerParams.topMargin = dp(7);
         page.addView(extractedPreviewCard, playerParams);
