@@ -55,6 +55,12 @@ final class UniversalBrowserCapture {
     static void show(Activity activity, String pageUrl, Callback callback, String userAgentOverride) {
         if (activity == null || activity.isFinishing() || callback == null
                 || pageUrl == null || pageUrl.trim().isEmpty()) return;
+        List<String> enabledBrowserEngines = ExtractorSettingsDialog.enabledOrderForUrl(activity, pageUrl);
+        if (!enabledBrowserEngines.contains("web_android")
+                && !enabledBrowserEngines.contains("web_windows")) {
+            callback.onFailed("تم إيقاف محركي WebView Android وWebView Windows من إعدادات المحركات.");
+            return;
+        }
 
         final LinkedHashMap<String, Map<String, String>> candidates = new LinkedHashMap<>();
         final Set<String> checked = new HashSet<>();
@@ -73,8 +79,13 @@ final class UniversalBrowserCapture {
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
-        settings.setMediaPlaybackRequiresUserGesture(false);
+        // Do not let hidden capture pages autoplay audible media before the
+        // JavaScript mute guard is installed.
+        settings.setMediaPlaybackRequiresUserGesture(true);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setSupportMultipleWindows(false);
         settings.setLoadsImagesAutomatically(true);
+        webView.setSoundEffectsEnabled(false);
         ExtractorPreferences.configure(activity, webView, userAgentOverride);
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
