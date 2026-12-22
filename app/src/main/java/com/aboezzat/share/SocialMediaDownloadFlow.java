@@ -1040,7 +1040,7 @@ final class SocialMediaDownloadFlow {
                             String previewAudio = bestSeparate == null ? null : previewFormat.audioUrl;
                             MAIN.post(() -> {
                                 if (!state.activity.isFinishing() && state.previewListener != null) {
-                                    state.previewListener.onPreviewReady(result.title, result.thumbnail,
+                                    state.previewListener.onPreviewReady(result.title, result.thumbnailUrl,
                                             previewFormat.url, previewAudio, previewFormat.headers);
                                     DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
                                             "تم تجهيز معاينة يوتيوب من yt-dlp بصورة المصدر ومسار الصوت المفضّل بالعربية عند توفره.");
