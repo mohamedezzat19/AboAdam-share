@@ -72,7 +72,7 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
             {"format_id": "video-only", "url": "https://cdn.example/video.mp4",
              "vcodec": "avc1", "acodec": "none", "height": 1080},
         ]
-        with self.assertRaisesRegex(ValueError, "لم يُرجع yt-dlp"):
+        with self.assertRaisesRegex(ValueError, "الموقع لم يُرجع روابط تنزيل مباشرة"):
             self._extract_with_formats("https://youtu.be/abc123", formats)
 
     def test_non_youtube_sources_keep_language_neutral_audio_selection(self):
