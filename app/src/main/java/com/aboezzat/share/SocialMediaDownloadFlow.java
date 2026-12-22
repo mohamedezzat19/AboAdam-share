@@ -2415,10 +2415,17 @@ final class SocialMediaDownloadFlow {
     }
 
     @androidx.media3.common.util.UnstableApi
-    private static MediaSource createPreviewMediaSource(Activity activity, Option option) {
-        MediaSource video = createPreviewMediaSource(activity, option.video, option.headers);
+    private static MediaSource createPreviewMediaSource(Activity activity, Option option,
+            String referer) {
+        Map<String, String> requestHeaders = option.headers == null
+                ? new LinkedHashMap<>() : new LinkedHashMap<>(option.headers);
+        if (isYoutubeUrl(referer)) {
+            requestHeaders.put("User-Agent", YoutubeDirectExtractor.getStreamUserAgent());
+            requestHeaders.put("Referer", referer);
+        }
+        MediaSource video = createPreviewMediaSource(activity, option.video, requestHeaders);
         if (option.audio == null || option.audio.trim().isEmpty()) return video;
-        MediaSource audio = createPreviewMediaSource(activity, option.audio, option.headers);
+        MediaSource audio = createPreviewMediaSource(activity, option.audio, requestHeaders);
         // YouTube adaptive renditions are separate video/audio URLs. Merge them in
         // Media3 so the preview never tries to decode a video-only stream by itself.
         return new MergingMediaSource(video, audio);
@@ -2643,7 +2650,7 @@ final class SocialMediaDownloadFlow {
             }
         });
         try {
-            player.setMediaSource(createPreviewMediaSource(activity, option));
+            player.setMediaSource(createPreviewMediaSource(activity, option, referer));
             player.setVolume(1.0f);
             player.prepare();
             player.play();
