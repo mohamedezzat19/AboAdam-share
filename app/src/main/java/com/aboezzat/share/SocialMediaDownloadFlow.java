@@ -315,7 +315,7 @@ final class SocialMediaDownloadFlow {
         // dedicated WebView capture for both preview and quality results instead
         // of exposing a bare FastMediaExtractor URL that commonly returns HTTP 403.
         PreviewListener combinedListener = previewListener;
-        if (previewListener != null && !isTikTokPage(pageUrl)) {
+        if (previewListener != null && !isTikTokPage(pageUrl) && !isYoutubeUrl(pageUrl)) {
             final java.util.concurrent.atomic.AtomicBoolean previewDelivered =
                     new java.util.concurrent.atomic.AtomicBoolean(false);
             combinedListener = new PreviewListener() {
@@ -789,8 +789,16 @@ final class SocialMediaDownloadFlow {
                     supported.add(id);
                 }
             }
-            // Never rewrite the order configured by the user for any platform.
-            order = supported;
+            // YouTube must never fall through to generic WebView/QuickJS/yt-dlp
+            // tracks: those paths do not provide verified audio-language metadata.
+            // Force the dedicated Arabic-aware extractor for every YouTube entry point.
+            if (isYoutubeUrl(url)) {
+                for (String id : supported) if (!"youtube_native".equals(id)) skipped.add(id);
+                order = java.util.Collections.singletonList("youtube_native");
+            } else {
+                // Never rewrite the order configured by the user for any other platform.
+                order = supported;
+            }
         }
     }
 
@@ -2747,7 +2755,10 @@ final class SocialMediaDownloadFlow {
             capturedHeaders.putAll(previousHeaders);
         }
         ArrayList<YoutubeDirectExtractor.QualityOption> capturedAudio = PENDING_CAPTURED_AUDIO.get(referer);
-        if (capturedAudio != null) synchronized (capturedAudio) { found.addAll(capturedAudio); }
+        // YouTube audio is accepted only from YoutubeDirectExtractor's explicit
+        // Arabic locale/track-name validation, never from generic browser captures.
+        if (!isYoutubeUrl(referer) && capturedAudio != null)
+            synchronized (capturedAudio) { found.addAll(capturedAudio); }
         final java.util.Set<String> seen = java.util.concurrent.ConcurrentHashMap.newKeySet();
         for (YoutubeDirectExtractor.QualityOption option : found)
             if (option != null && option.videoUrl != null) seen.add(option.videoUrl);
@@ -2771,18 +2782,24 @@ final class SocialMediaDownloadFlow {
         final List<Option> audioVideoOptions = videoOptions;
         final Map<String, Map<String, String>> audioHeadersForFallback = capturedHeaders;
         ArrayList<String> audioEngines = new ArrayList<>();
-        List<String> enabledEngines = ExtractorSettingsDialog.enabledOrderForUrl(activity, referer);
-        for (String engine : enabledEngines) {
-            if ("yt_dlp".equals(engine) || "newpipe".equals(engine)
-                    || "youtube_native".equals(engine) || "fast".equals(engine)) {
-                audioEngines.add(engine);
+        if (isYoutubeUrl(referer)) {
+            // Only this engine can prove that the selected audio track is Arabic.
+            audioEngines.add("youtube_native");
+        } else {
+            List<String> enabledEngines = ExtractorSettingsDialog.enabledOrderForUrl(activity, referer);
+            for (String engine : enabledEngines) {
+                if ("yt_dlp".equals(engine) || "newpipe".equals(engine)
+                        || "youtube_native".equals(engine) || "fast".equals(engine)) {
+                    audioEngines.add(engine);
+                }
             }
         }
         DownloadDiagnostics.recordExtraction(activity, referer,
                 "تشغيل محركات الصوت المفعّلة بالتوازي: " + audioEngines
                         + "؛ دمج النتائج وإزالة الروابط المكررة قبل العرض.");
         if (audioEngines.isEmpty()) {
-            if (found.isEmpty() && audioVideoOptions != null && !audioVideoOptions.isEmpty()) {
+            if (!isYoutubeUrl(referer) && found.isEmpty()
+                    && audioVideoOptions != null && !audioVideoOptions.isEmpty()) {
                 appendVideoAudioConversionFallback(audioVideoOptions, found, seen, audioHeadersForFallback);
             }
             PENDING_AUDIO_HEADERS.put(referer, audioHeadersForFallback);
@@ -2801,7 +2818,8 @@ final class SocialMediaDownloadFlow {
                 if (remaining.decrementAndGet() == 0) {
                     MAIN.post(() -> {
                         if (activity.isFinishing() || !loading.isShowing()) return;
-                        if (found.isEmpty() && audioVideoOptions != null && !audioVideoOptions.isEmpty()) {
+                        if (!isYoutubeUrl(referer) && found.isEmpty()
+                                && audioVideoOptions != null && !audioVideoOptions.isEmpty()) {
                             appendVideoAudioConversionFallback(audioVideoOptions, found, seen,
                                     audioHeadersForFallback);
                         }
