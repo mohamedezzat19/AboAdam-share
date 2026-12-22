@@ -2640,6 +2640,10 @@ final class SocialMediaDownloadFlow {
         } catch (Exception ignored) { return false; }
     }
 
+    private static void startAudioExtraction(Activity activity, String referer, List<Option> videoOptions) {
+        startAudioExtraction(activity, referer, videoOptions, true);
+    }
+
     private static void startAudioExtraction(Activity activity, String referer, List<Option> videoOptions,
                                               boolean showChooser) {
         if (activity == null || activity.isFinishing()) return;
