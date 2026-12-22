@@ -1017,6 +1017,40 @@ final class SocialMediaDownloadFlow {
                 @Override public void onSuccess(ExtractionResult result) {
                     PENDING_SUBTITLES.put(state.pageUrl, result.subtitles);
                     PENDING_METADATA.put(state.pageUrl, result);
+                    // Use yt-dlp metadata for the preview as well as the format chooser.
+                    // Browser captures can lack thumbnails and may expose a default-language track.
+                    if (state.previewListener != null && result.formats != null) {
+                        ExtractionResult.Format bestSeparate = null;
+                        ExtractionResult.Format bestMuxed = null;
+                        for (ExtractionResult.Format candidate : result.formats) {
+                            if (candidate == null || candidate.url == null || candidate.url.trim().isEmpty()
+                                    || candidate.audioOnly) continue;
+                            boolean hasSeparateAudio = candidate.audioUrl != null
+                                    && !candidate.audioUrl.trim().isEmpty();
+                            boolean muxed = !candidate.videoOnly && candidate.audioCodec != null
+                                    && !candidate.audioCodec.trim().isEmpty()
+                                    && !"none".equalsIgnoreCase(candidate.audioCodec.trim());
+                            if (hasSeparateAudio && (bestSeparate == null
+                                    || candidate.height > bestSeparate.height)) bestSeparate = candidate;
+                            else if (muxed && (bestMuxed == null
+                                    || candidate.height > bestMuxed.height)) bestMuxed = candidate;
+                        }
+                        ExtractionResult.Format previewFormat = bestSeparate != null ? bestSeparate : bestMuxed;
+                        if (previewFormat != null) {
+                            String previewAudio = bestSeparate == null ? null : previewFormat.audioUrl;
+                            MAIN.post(() -> {
+                                if (!state.activity.isFinishing() && state.previewListener != null) {
+                                    state.previewListener.onPreviewReady(result.title, result.thumbnail,
+                                            previewFormat.url, previewAudio, previewFormat.headers);
+                                    DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                                            "تم تجهيز معاينة يوتيوب من yt-dlp بصورة المصدر ومسار الصوت المفضّل بالعربية عند توفره.");
+                                }
+                            });
+                        } else {
+                            DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                                    "لم يعثر yt-dlp على صيغة فيديو صالحة للمعاينة؛ لن يتم استخدام مسار صوتي كفيديو.");
+                        }
+                    }
                     ArrayList<Option> options = new ArrayList<>();
                     for (ExtractionResult.Format format : result.formats) {
                         if (format == null) continue;
