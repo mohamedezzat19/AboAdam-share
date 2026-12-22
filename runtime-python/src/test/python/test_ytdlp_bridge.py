@@ -37,6 +37,21 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
         for language in ("ar", "ar-SA", "ar_EG"):
             self.assertEqual(bridge._audio_language_priority({"language": language}), 0)
 
+    def test_arabic_audio_track_metadata_is_recognized(self):
+        for item in (
+            {"audio_track": {"display_name": "Arabic"}},
+            {"audio_track": {"displayName": "العربية"}},
+            {"format_note": "Arabic (Original)"},
+            {"format_id": "140-ar"},
+        ):
+            self.assertEqual(bridge._audio_language_priority(item), 0)
+
+    def test_english_audio_does_not_override_arabic_track(self):
+        arabic = {"audio_track": {"name": "Arabic"}, "language": "en"}
+        english = {"audio_track": {"name": "English"}, "language": "en"}
+        self.assertLess(bridge._audio_language_priority(arabic),
+                        bridge._audio_language_priority(english))
+
     def test_rejects_oversized_urls(self):
         self.assertFalse(bridge._valid_http_url("https://example.com/" + "x" * 8200))
 

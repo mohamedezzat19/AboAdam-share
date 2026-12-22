@@ -117,12 +117,12 @@ final class DownloadManagerDialog {
 
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(12), dp(7), dp(12), dp(5));
+        root.setPadding(dp(10), dp(5), dp(10), dp(4));
         root.setBackgroundColor(BG);
 
-        TextView heading = text("تنزيلاتي", 19, Color.WHITE, true);
+        TextView heading = text("مدير التنزيلات", 17, Color.WHITE, true);
         heading.setGravity(Gravity.CENTER_VERTICAL);
-        root.addView(heading, params(-1, dp(27)));
+        root.addView(heading, params(-1, dp(24)));
 
         stats = text("", 12, Color.WHITE, false);
         stats.setPadding(dp(10), dp(5), dp(10), dp(5));
@@ -131,7 +131,7 @@ final class DownloadManagerDialog {
         GradientDrawable statsBg = rounded(Color.rgb(29, 46, 68), dp(12), 0);
         stats.setBackground(statsBg);
         LinearLayout.LayoutParams statsParams = params(-1, -2);
-        statsParams.topMargin = dp(4);
+        statsParams.topMargin = dp(2);
         root.addView(stats, statsParams);
 
         search = new EditText(activity);
@@ -142,8 +142,8 @@ final class DownloadManagerDialog {
         search.setTextSize(14);
         search.setPadding(dp(13), 0, dp(13), 0);
         search.setBackground(rounded(CARD, dp(10), Color.rgb(48, 65, 88)));
-        LinearLayout.LayoutParams searchParams = params(-1, dp(39));
-        searchParams.topMargin = dp(5);
+        LinearLayout.LayoutParams searchParams = params(-1, dp(35));
+        searchParams.topMargin = dp(3);
         root.addView(search, searchParams);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int st, int count, int after) {}
@@ -159,7 +159,7 @@ final class DownloadManagerDialog {
         filters = new LinearLayout(activity);
         filters.setOrientation(LinearLayout.HORIZONTAL);
         filterScroll.addView(filters);
-        LinearLayout.LayoutParams filterParams = params(-1, dp(36));
+        LinearLayout.LayoutParams filterParams = params(-1, dp(31));
         filterParams.topMargin = dp(2);
         root.addView(filterScroll, filterParams);        buildFilters();
 
@@ -168,7 +168,7 @@ final class DownloadManagerDialog {
         statusFilters = new LinearLayout(activity);
         statusFilters.setOrientation(LinearLayout.HORIZONTAL);
         statusScroll.addView(statusFilters);
-        LinearLayout.LayoutParams statusParams = params(-1, dp(34));
+        LinearLayout.LayoutParams statusParams = params(-1, dp(29));
         statusParams.topMargin = 0;
         root.addView(statusScroll, statusParams);
         buildStatusFilters();
@@ -178,7 +178,7 @@ final class DownloadManagerDialog {
         dateFilters = new LinearLayout(activity);
         dateFilters.setOrientation(LinearLayout.HORIZONTAL);
         dateScroll.addView(dateFilters);
-        LinearLayout.LayoutParams dateParams = params(-1, dp(32));
+        LinearLayout.LayoutParams dateParams = params(-1, dp(27));
         dateParams.topMargin = 0;
         root.addView(dateScroll, dateParams);
         buildDateFilters();
@@ -422,10 +422,10 @@ final class DownloadManagerDialog {
 
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(9), dp(8), dp(9), dp(8));
+        card.setPadding(dp(8), dp(7), dp(8), dp(7));
         card.setBackground(rounded(CARD, dp(14), Color.rgb(45, 61, 83)));
         LinearLayout.LayoutParams cardP = params(-1, -2);
-        cardP.bottomMargin = dp(6);
+        cardP.bottomMargin = dp(5);
         rows.addView(card, cardP);
 
         LinearLayout top = new LinearLayout(activity);
@@ -436,7 +436,7 @@ final class DownloadManagerDialog {
         ImageView thumb = new ImageView(activity);
         thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
         thumb.setBackground(rounded(Color.rgb(40, 54, 73), dp(10), 0));
-        LinearLayout.LayoutParams thumbP = params(dp(48), dp(48));
+        LinearLayout.LayoutParams thumbP = params(dp(44), dp(44));
         top.addView(thumb, thumbP);
         String poster = item.optString("poster", item.optString("thumbnail", ""));
         if (!poster.isEmpty()) loadThumbnail(poster, thumb);

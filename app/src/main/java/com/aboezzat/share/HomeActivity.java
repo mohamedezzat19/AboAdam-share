@@ -473,7 +473,7 @@ public final class HomeActivity extends Activity {
         LinearLayout.LayoutParams menuParams = new LinearLayout.LayoutParams(dp(38), dp(32));
         menuParams.leftMargin = dp(4);
         brandRow.addView(menu, menuParams);
-        page.addView(brandRow, params(-1, dp(32), 0, 0, 0, 0));
+        page.addView(brandRow, params(-1, dp(30), 0, 0, 0, 0));
 
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -496,13 +496,17 @@ public final class HomeActivity extends Activity {
         url.setPadding(dp(7), 0, dp(7), 0);
         inputRow.addView(url, new LinearLayout.LayoutParams(0, dp(22), 1f));
 
-        TextView clear = text("×", 22, MUTED, true);
-        clear.setGravity(Gravity.CENTER);
+        ImageView clear = new ImageView(this);
+        clear.setImageResource(android.R.drawable.ic_menu_close_clear_cancel);
+        clear.setColorFilter(Color.rgb(224, 229, 238));
+        clear.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        clear.setPadding(dp(6), dp(5), dp(6), dp(5));
         clear.setContentDescription("مسح رابط البحث");
-        clear.setMinWidth(dp(28));
+        clear.setFocusable(true);
+        clear.setClickable(true);
         clear.setBackground(round(Color.rgb(43, 47, 59), 9, Color.rgb(76, 83, 101)));
         LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(dp(28), dp(26));
-        clearParams.setMargins(dp(6), 0, dp(5), 0);
+        clearParams.setMargins(dp(5), 0, dp(4), 0);
         inputRow.addView(clear, clearParams);
         clear.setOnClickListener(v -> {
             url.setText("");
@@ -517,15 +521,21 @@ public final class HomeActivity extends Activity {
             url.requestFocus();
         });
 
-        TextView search = text("⌕", 23, Color.WHITE, true);
-        search.setGravity(Gravity.CENTER);
+        ImageView search = new ImageView(this);
+        search.setImageResource(android.R.drawable.ic_menu_search);
+        search.setColorFilter(Color.WHITE);
+        search.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        search.setPadding(dp(5), dp(4), dp(5), dp(4));
         search.setContentDescription("بحث واستخراج");
+        search.setFocusable(true);
+        search.setClickable(true);
         search.setBackground(round(Color.rgb(169, 39, 53), 9, Color.rgb(210, 65, 78)));
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(dp(30), dp(26));
-        searchParams.setMargins(dp(5), 0, dp(2), 0);
+        searchParams.setMargins(dp(4), 0, dp(1), 0);
         inputRow.addView(search, searchParams);
         search.setOnClickListener(v -> startDownloadFromInput(url));
-        page.addView(inputRow, params(-1, dp(28), 0, 0, 0, 0));
+        inputRow.setTranslationY(-dp(2));
+        page.addView(inputRow, params(-1, dp(27), 0, 0, 0, 0));
 
         linkPreviewCard = new LinearLayout(this);
         linkPreviewCard.setOrientation(LinearLayout.VERTICAL);
