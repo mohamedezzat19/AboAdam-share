@@ -495,109 +495,98 @@ public final class FastMediaExtractor {
      */
     private static void tryFacebookFallback(String originalUrl, String cookies,
                                             ExtractorCallback callback, int attempt) {
-        // The lightweight hosts frequently return HTTP 400 for short share URLs.
-        // Try the public video embed endpoint as a third ordinary public-page route.
-        // This does not bypass login, permissions, or DRM; it only asks Facebook's
-        // own embed page to resolve the same URL before browser capture is needed.
-        final String[] hosts = {"m.facebook.com", "mbasic.facebook.com", "facebook-video-embed"};
-        tryFacebookFallbackAttempt(originalUrl, cookies, callback, attempt, "", hosts);
+        // Probe the public mobile, basic and official embed pages concurrently.
+        // Sequential HTTP 400 fallbacks made Facebook previews take 10-20 seconds.
+        final String[] routes = {"m.facebook.com", "mbasic.facebook.com", "facebook-video-embed"};
+        final java.util.concurrent.atomic.AtomicBoolean delivered = new java.util.concurrent.atomic.AtomicBoolean(false);
+        final java.util.concurrent.atomic.AtomicInteger remaining = new java.util.concurrent.atomic.AtomicInteger(routes.length);
+        final java.util.concurrent.atomic.AtomicReference<String> failures =
+                new java.util.concurrent.atomic.AtomicReference<>("");
+        for (String route : routes) {
+            final String fallbackUrl;
+            final String fallbackAgent = "facebook-video-embed".equals(route) ? DESKTOP_UA : MOBILE_UA;
+            try {
+                if ("facebook-video-embed".equals(route)) {
+                    fallbackUrl = Uri.parse("https://www.facebook.com/plugins/video.php")
+                            .buildUpon().appendQueryParameter("href", originalUrl)
+                            .appendQueryParameter("show_text", "0").build().toString();
+                } else {
+                    fallbackUrl = Uri.parse(originalUrl).buildUpon().authority(route).build().toString();
+                }
+            } catch (Exception ex) {
+                appendFacebookFailure(failures, route + ": invalid-url");
+                if (remaining.decrementAndGet() == 0 && delivered.compareAndSet(false, true))
+                    error(callback, "تعذر تجهيز روابط Facebook البديلة." + failures.get());
+                continue;
+            }
+            Request.Builder builder = new Request.Builder().url(fallbackUrl)
+                    .header("User-Agent", fallbackAgent)
+                    .header("Referer", originalUrl)
+                    .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                    .header("Accept-Language", "en-US,en;q=0.8")
+                    .get();
+            if (cookies != null && !cookies.trim().isEmpty()) builder.header("Cookie", cookies);
+            CLIENT.newCall(builder.build()).enqueue(new Callback() {
+                private void failed(String detail) {
+                    appendFacebookFailure(failures, route + ": " + detail);
+                    if (remaining.decrementAndGet() == 0 && delivered.compareAndSet(false, true))
+                        error(callback, "تعذر استخراج فيديو Facebook من المسارات العامة." + failures.get());
+                }
+                @Override public void onFailure(Call call, IOException e) {
+                    failed("network-error");
+                }
+                @Override public void onResponse(Call call, Response response) {
+                    try (Response closeable = response) {
+                        if (!closeable.isSuccessful() || closeable.body() == null) {
+                            failed("HTTP " + closeable.code());
+                            return;
+                        }
+                        String type = closeable.header("Content-Type", "").toLowerCase(Locale.ROOT);
+                        String resolvedUrl = closeable.request().url().toString();
+                        if (type.startsWith("video/") || type.contains("mpegurl")
+                                || type.contains("dash+xml") || type.contains("vnd.apple.mpegurl")) {
+                            if (delivered.compareAndSet(false, true))
+                                MAIN.post(() -> callback.onSuccess(resolvedUrl, "", "Facebook"));
+                            remaining.decrementAndGet();
+                            return;
+                        }
+                        boolean pageLike = type.isEmpty() || type.contains("text/html")
+                                || type.contains("application/xhtml") || type.contains("application/json")
+                                || type.contains("text/plain") || type.contains("javascript");
+                        if (!pageLike) {
+                            failed("unexpected-content=" + safeContentType(type));
+                            return;
+                        }
+                        String html = readBodyLimited(closeable.body().byteStream(), 3 * 1024 * 1024);
+                        String media = clean(findBestMedia(html, "Facebook", resolvedUrl));
+                        String audio = clean(findBestAudio(html));
+                        if (!isHttp(media)) {
+                            String lower = html.toLowerCase(Locale.ROOT);
+                            String hint = lower.contains("login_form") || lower.contains("login.php")
+                                    || lower.contains("checkpoint") ? "login-or-checkpoint"
+                                    : (lower.contains("video_url") || lower.contains("playable_url")
+                                    || lower.contains("browser_native") ? "unparsed-video-data" : "no-video-metadata");
+                            failed("HTTP " + closeable.code() + ", " + hint);
+                            return;
+                        }
+                        if (delivered.compareAndSet(false, true))
+                            MAIN.post(() -> callback.onSuccess(media, isHttp(audio) ? audio : "", "Facebook"));
+                        remaining.decrementAndGet();
+                    } catch (Exception ex) {
+                        failed("parser-error=" + ex.getClass().getSimpleName());
+                    }
+                }
+            });
+        }
     }
 
-    private static void tryFacebookFallbackAttempt(String originalUrl, String cookies,
-                                                    ExtractorCallback callback, int attempt,
-                                                    String diagnostics, String[] hosts) {
-        if (attempt >= hosts.length) {
-            error(callback, "تعذر استخراج فيديو Facebook من صفحة المشاركة أو صفحة التضمين." + diagnostics);
-            return;
+    private static void appendFacebookFailure(java.util.concurrent.atomic.AtomicReference<String> failures,
+                                              String detail) {
+        while (true) {
+            String old = failures.get();
+            String next = old + " | " + detail;
+            if (failures.compareAndSet(old, next)) return;
         }
-        final String fallbackUrl;
-        final String fallbackLabel = hosts[attempt];
-        final String fallbackAgent = "facebook-video-embed".equals(fallbackLabel)
-                ? DESKTOP_UA : MOBILE_UA;
-        try {
-            if ("facebook-video-embed".equals(fallbackLabel)) {
-                fallbackUrl = Uri.parse("https://www.facebook.com/plugins/video.php")
-                        .buildUpon()
-                        .appendQueryParameter("href", originalUrl)
-                        .appendQueryParameter("show_text", "0")
-                        .build().toString();
-            } else {
-                fallbackUrl = Uri.parse(originalUrl).buildUpon()
-                        .authority(fallbackLabel).build().toString();
-            }
-        } catch (Exception ex) {
-            error(callback, "تعذر تجهيز رابط Facebook البديل");
-            return;
-        }
-        Request.Builder builder = new Request.Builder().url(fallbackUrl)
-                .header("User-Agent", fallbackAgent)
-                .header("Referer", originalUrl)
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                .header("Accept-Language", "en-US,en;q=0.8")
-                .get();
-        if (cookies != null && !cookies.trim().isEmpty()) builder.header("Cookie", cookies);
-        CLIENT.newCall(builder.build()).enqueue(new Callback() {
-            @Override public void onFailure(Call call, IOException e) {
-                String detail = " | " + hosts[attempt] + ": network-error";
-                tryFacebookFallbackAttempt(originalUrl, cookies, callback, attempt + 1,
-                        diagnostics + detail, hosts);
-            }
-
-            @Override public void onResponse(Call call, Response response) {
-                try (Response closeable = response) {
-                    String type = closeable.header("Content-Type", "").toLowerCase(Locale.ROOT);
-                    String resolvedUrl = closeable.request().url().toString();
-                    if (!closeable.isSuccessful() || closeable.body() == null) {
-                        String detail = " | " + hosts[attempt] + ": HTTP " + closeable.code()
-                                + ", type=" + safeContentType(type);
-                        tryFacebookFallbackAttempt(originalUrl, cookies, callback, attempt + 1,
-                                diagnostics + detail, hosts);
-                        return;
-                    }
-                    if (type.startsWith("video/") || type.contains("mpegurl")
-                            || type.contains("dash+xml") || type.contains("vnd.apple.mpegurl")) {
-                        MAIN.post(() -> callback.onSuccess(resolvedUrl, "", "Facebook"));
-                        return;
-                    }
-                    boolean pageLike = type.isEmpty() || type.contains("text/html")
-                            || type.contains("application/xhtml") || type.contains("application/json")
-                            || type.contains("text/plain") || type.contains("javascript");
-                    if (!pageLike) {
-                        String detail = " | " + hosts[attempt] + ": HTTP " + closeable.code()
-                                + ", type=" + safeContentType(type);
-                        tryFacebookFallbackAttempt(originalUrl, cookies, callback, attempt + 1,
-                                diagnostics + detail, hosts);
-                        return;
-                    }
-                    String html = readBodyLimited(closeable.body().byteStream(), 4 * 1024 * 1024);
-                    String media = clean(findBestMedia(html, "Facebook", resolvedUrl));
-                    String audio = clean(findBestAudio(html));
-                    if (!isHttp(media)) {
-                        String lower = html.toLowerCase(Locale.ROOT);
-                        String hint = lower.contains("login_form") || lower.contains("login.php")
-                                || lower.contains("checkpoint") ? "login-or-checkpoint"
-                                : (lower.contains("video_url") || lower.contains("playable_url")
-                                || lower.contains("browser_native") ? "video-data-present-unparsed"
-                                : "no-video-metadata");
-                        String detail = " | " + hosts[attempt] + ": HTTP " + closeable.code()
-                                + ", type=" + safeContentType(type) + ", chars=" + html.length()
-                                + ", hint=" + hint + ", cookies="
-                                + (cookies != null && !cookies.trim().isEmpty());
-                        tryFacebookFallbackAttempt(originalUrl, cookies, callback, attempt + 1,
-                                diagnostics + detail, hosts);
-                        return;
-                    }
-                    final String result = media;
-                    final String audioResult = isHttp(audio) ? audio : "";
-                    MAIN.post(() -> callback.onSuccess(result, audioResult, "Facebook"));
-                } catch (Exception ex) {
-                    String detail = " | " + hosts[attempt] + ": parser-error="
-                            + ex.getClass().getSimpleName();
-                    tryFacebookFallbackAttempt(originalUrl, cookies, callback, attempt + 1,
-                            diagnostics + detail, hosts);
-                }
-            }
-        });
     }
 
     private static String safeContentType(String value) {
