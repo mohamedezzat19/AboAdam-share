@@ -681,6 +681,12 @@ final class SocialMediaDownloadFlow {
                 if (("newpipe".equals(id) || "youtube_native".equals(id))
                         && !NewPipeDirectExtractor.supportsUrl(url)) {
                     skipped.add(id);
+                } else if ("yt_dlp".equals(id) && isThreadsPage(url)) {
+                    // The reported Threads share redirect resolves to an Instagram-style
+                    // canonical URL that yt-dlp rejects as Unsupported URL. Avoid spending
+                    // several seconds on a known unsupported route; WebView + native parser
+                    // remain enabled and can still capture the public media request.
+                    skipped.add(id);
                 } else {
                     supported.add(id);
                 }
@@ -718,7 +724,12 @@ final class SocialMediaDownloadFlow {
                 if (webEngine == null) webEngine = engine;
             } else parallelOrder.add(engine);
         }
-        if (webEngine != null) parallelOrder.add(webEngine);
+        if (webEngine != null) {
+            // Threads pages need the browser's real logged-out/public player request.
+            // Start this capture before native fallbacks instead of appending it last.
+            if (isThreadsPage(pageUrl)) parallelOrder.add(0, webEngine);
+            else parallelOrder.add(webEngine);
+        }
         state.order.clear();
         state.order.addAll(parallelOrder);
         if (parallelOrder.isEmpty()) {
