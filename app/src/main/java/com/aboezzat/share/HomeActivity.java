@@ -716,22 +716,28 @@ public final class HomeActivity extends Activity {
     private java.util.List<SocialMediaDownloadFlow.FormatChoice> videoChoices = java.util.Collections.emptyList();
     private boolean audioAvailableForPreview;
 
+    private String formatPreviewTime(int milliseconds) {
+        int seconds = Math.max(0, milliseconds / 1000);
+        return String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60);
+    }
+
     private void revealPreviewPlayer() {
         if (previewMediaUrl == null || previewMediaUrl.trim().isEmpty()) {
             toast("انتظر حتى يكتمل استخراج معاينة الفيديو.");
             return;
         }
-        extractedPreviewTitle.setText("✕ إغلاق");
         extractedPreviewCard.setVisibility(View.VISIBLE);
-        // Keep the poster/thumbnail fixed above the player. Preparing the player
-        // is separate from starting playback; MediaController owns the Play action.
         if (extractedPreviewVideo.getTag() == null
                 || !previewMediaUrl.equals(extractedPreviewVideo.getTag())) {
             extractedPreviewVideo.setTag(previewMediaUrl);
             preparePreviewPlayer();
         } else {
-            try { extractedPreviewVideo.start(); } catch (Exception ignored) { }
-            if (extractedPreviewControls != null) extractedPreviewControls.show(0);
+            try {
+                extractedPreviewVideo.start();
+                previewPlayPauseButton.setText("Ⅱ");
+                previewHandler.removeCallbacks(previewProgressUpdater);
+                previewHandler.post(previewProgressUpdater);
+            } catch (Exception ignored) { }
         }
     }
 
@@ -749,13 +755,17 @@ public final class HomeActivity extends Activity {
         try {
             extractedPreviewVideo.setVisibility(View.VISIBLE);
             extractedPreviewVideo.setOnPreparedListener(player -> {
-                player.setVolume(1.0f, 1.0f);
+                activePreviewPlayer = player;
+                player.setVolume(previewMuted ? 0f : 1f, previewMuted ? 0f : 1f);
                 player.setLooping(false);
-                // preparePreviewPlayer is called only after the user taps the poster.
                 player.start();
-                if (extractedPreviewControls != null) extractedPreviewControls.show(0);
+                previewPlayPauseButton.setText("Ⅱ");
+                previewHandler.removeCallbacks(previewProgressUpdater);
+                previewHandler.post(previewProgressUpdater);
             });
             extractedPreviewVideo.setOnErrorListener((player, what, extra) -> {
+                activePreviewPlayer = null;
+                previewHandler.removeCallbacks(previewProgressUpdater);
                 extractedPreviewVideo.setVisibility(View.GONE);
                 extractedPreviewVideo.setTag(null);
                 toast("تعذّر تشغيل معاينة الفيديو بهذا المسار.");
