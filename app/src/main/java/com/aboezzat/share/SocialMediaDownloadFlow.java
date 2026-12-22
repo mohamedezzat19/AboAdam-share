@@ -1273,7 +1273,66 @@ final class SocialMediaDownloadFlow {
                 }
                 @Override public void onError(String reason) {
                     DownloadDiagnostics.recordExtraction(activity, state.pageUrl, "فشل FastMediaExtractor: " + reason);
-                    MAIN.post(() -> runNextOrderedEngine(state));
+                    if (isThreadsPage(state.pageUrl)) {
+                        // Threads often hydrates its public video player after the initial HTML
+                        // response. Let WebView request the actual stream and preserve its CDN
+                        // headers instead of stopping after the fast HTML parser fails.
+                        DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                                "Threads: بدء احتياط WebView لالتقاط طلب الفيديو وسياق جلسة المصدر.");
+                        UniversalBrowserCapture.show(activity, state.pageUrl,
+                                new UniversalBrowserCapture.Callback() {
+                            @Override public void onProgress(int fallbackAttempt, int total, String label) {
+                                DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                                        "Threads WebView: " + label);
+                            }
+                            @Override public void onCaptured(List<String> videoUrls,
+                                    List<Map<String, String>> headersList, List<String> audioUrls,
+                                    List<Map<String, String>> audioHeadersList) {
+                                if (videoUrls == null || videoUrls.isEmpty()) {
+                                    DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                                            "Threads WebView لم يلتقط طلب فيديو؛ متابعة المحركات المتاحة.");
+                                    MAIN.post(() -> runNextOrderedEngine(state));
+                                    return;
+                                }
+                                DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                                        "Threads WebView التقط " + videoUrls.size()
+                                                + " رابط فيديو؛ فحص الجودات مع الاحتفاظ برؤوس الطلب.");
+                                collectCapturedOptions(state, videoUrls, headersList);
+                                if (audioUrls != null && !audioUrls.isEmpty()) {
+                                    ArrayList<YoutubeDirectExtractor.QualityOption> captured =
+                                            PENDING_CAPTURED_AUDIO.computeIfAbsent(state.pageUrl,
+                                                    key -> new ArrayList<>());
+                                    synchronized (captured) {
+                                        for (int i = 0; i < audioUrls.size(); i++) {
+                                            String audioUrl = audioUrls.get(i);
+                                            if (audioUrl == null || audioUrl.trim().isEmpty()) continue;
+                                            captured.add(new YoutubeDirectExtractor.QualityOption(
+                                                    audioUrl, null, "Threads", "مسار صوت من WebView"));
+                                        }
+                                    }
+                                    if (audioHeadersList != null) {
+                                        Map<String, Map<String, String>> capturedHeaders =
+                                                PENDING_AUDIO_HEADERS.computeIfAbsent(state.pageUrl,
+                                                        key -> new LinkedHashMap<>());
+                                        synchronized (capturedHeaders) {
+                                            for (int i = 0; i < audioUrls.size() && i < audioHeadersList.size(); i++) {
+                                                if (audioUrls.get(i) != null && audioHeadersList.get(i) != null)
+                                                    capturedHeaders.put(audioUrls.get(i),
+                                                            new LinkedHashMap<>(audioHeadersList.get(i)));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            @Override public void onFailed(String captureError) {
+                                DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
+                                        "فشل احتياط Threads WebView: " + captureError);
+                                MAIN.post(() -> runNextOrderedEngine(state));
+                            }
+                        });
+                    } else {
+                        MAIN.post(() -> runNextOrderedEngine(state));
+                    }
                 }
             });
             return;
