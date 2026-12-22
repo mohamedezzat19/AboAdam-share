@@ -236,6 +236,8 @@ final class UniversalBrowserCapture {
                     }
                     if (header(headers, "user-agent") == null) headers.put("User-Agent", fallbackAgent);
                     if (header(headers, "referer") == null) headers.put("Referer", pageUrl);
+                    if (header(headers, "accept-language") == null)
+                        headers.put("Accept-Language", "ar,en-US;q=0.9,en;q=0.8");
                     if (header(headers, "origin") == null) {
                         try { Uri sourceUri = Uri.parse(pageUrl); headers.put("Origin", sourceUri.getScheme() + "://" + sourceUri.getHost()); }
                         catch (Exception ignored) { }
@@ -253,7 +255,9 @@ final class UniversalBrowserCapture {
         });
 
         MAIN.postDelayed(timeout, 20000L);
-        webView.loadUrl(pageUrl);
+        LinkedHashMap<String, String> languageHeaders = new LinkedHashMap<>();
+        languageHeaders.put("Accept-Language", "ar,en-US;q=0.9,en;q=0.8");
+        webView.loadUrl(pageUrl, languageHeaders);
     }
 
     private static void cleanupHiddenWebView(android.view.ViewGroup parent, WebView webView) {
