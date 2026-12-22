@@ -725,6 +725,9 @@ public final class HomeActivity extends Activity {
                 previewPlayPauseButton.setTextColor(Color.BLACK);
                 previewHandler.removeCallbacks(previewProgressUpdater);
             } else {
+                // Preview media must remain silent while it is only being prepared.
+            // Volume is enabled only from the explicit play-button click.
+            previewPlayer.setVolume(0f);
                 previewPlayer.play();
                 previewPlayPauseButton.setText("Ⅱ");
                 previewPlayPauseButton.setTextColor(Color.BLACK);
@@ -879,8 +882,9 @@ public final class HomeActivity extends Activity {
                 }
             });
             previewPlayer.setMediaSource(playbackSource);
+            previewPlayer.setPlayWhenReady(false);
             previewPlayer.prepare();
-            previewPlayer.play();
+            previewPlayPauseButton.setText("▶");
         } catch (Exception error) {
             releasePreviewPlayer();
             toast("تعذّر تجهيز مشغل الفيديو لهذا الرابط.");
