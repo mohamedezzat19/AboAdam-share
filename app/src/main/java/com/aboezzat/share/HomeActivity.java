@@ -472,30 +472,31 @@ public final class HomeActivity extends Activity {
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
-        inputRow.setPadding(dp(5), 0, dp(5), 0);
+        inputRow.setPadding(dp(4), 0, dp(4), 0);
         inputRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        inputRow.setBackground(round(Color.rgb(24, 26, 33), 22, Color.rgb(35, 38, 47)));
+        inputRow.setBackground(round(Color.rgb(24, 26, 33), 16, Color.rgb(48, 54, 68)));
 
         EditText url = new EditText(this);
         downloaderUrlInput = url;
         url.setSingleLine(true);
         url.setTextColor(TEXT);
         url.setHintTextColor(Color.rgb(126, 129, 139));
-        url.setTextSize(14);
+        url.setTextSize(13);
         url.setHint("ألصق رابط الفيديو هنا");
         url.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         url.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         url.setBackgroundColor(Color.TRANSPARENT);
         url.setPadding(dp(7), 0, dp(7), 0);
-        inputRow.addView(url, new LinearLayout.LayoutParams(0, dp(18), 1f));
+        inputRow.addView(url, new LinearLayout.LayoutParams(0, dp(22), 1f));
 
         TextView clear = text("×", 22, MUTED, true);
         clear.setGravity(Gravity.CENTER);
         clear.setContentDescription("مسح رابط البحث");
-        clear.setMinWidth(dp(20));
-        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(dp(20), dp(20));
-        clearParams.setMargins(dp(4), 0, dp(4), 0);
+        clear.setMinWidth(dp(28));
+        clear.setBackground(round(Color.rgb(43, 47, 59), 9, Color.rgb(76, 83, 101)));
+        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(dp(28), dp(26));
+        clearParams.setMargins(dp(6), 0, dp(5), 0);
         inputRow.addView(clear, clearParams);
         clear.setOnClickListener(v -> {
             url.setText("");
@@ -510,14 +511,15 @@ public final class HomeActivity extends Activity {
             url.requestFocus();
         });
 
-        TextView search = text("⌕", 27, MUTED, true);
+        TextView search = text("⌕", 23, Color.WHITE, true);
         search.setGravity(Gravity.CENTER);
         search.setContentDescription("بحث واستخراج");
-        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(dp(20), dp(20));
-        searchParams.setMargins(dp(4), 0, dp(2), 0);
+        search.setBackground(round(Color.rgb(169, 39, 53), 9, Color.rgb(210, 65, 78)));
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(dp(30), dp(26));
+        searchParams.setMargins(dp(5), 0, dp(2), 0);
         inputRow.addView(search, searchParams);
         search.setOnClickListener(v -> startDownloadFromInput(url));
-        page.addView(inputRow, params(-1, dp(20), 0, 0, 0, 0));
+        page.addView(inputRow, params(-1, dp(28), 0, 0, 0, 0));
 
         linkPreviewCard = new LinearLayout(this);
         linkPreviewCard.setOrientation(LinearLayout.VERTICAL);
@@ -669,6 +671,28 @@ public final class HomeActivity extends Activity {
         FrameLayout.LayoutParams bottomOverlayLp = new FrameLayout.LayoutParams(-1, -2,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         playerSurface.addView(playerBottomOverlay, bottomOverlayLp);
+        final Runnable[] hidePreviewControls = new Runnable[1];
+        final Runnable showPreviewControls = () -> {
+            transportButtons.setVisibility(View.VISIBLE);
+            playerBottomOverlay.setVisibility(View.VISIBLE);
+            previewHandler.removeCallbacks(hidePreviewControls[0]);
+            previewHandler.postDelayed(hidePreviewControls[0], 3000L);
+        };
+        hidePreviewControls[0] = () -> {
+            if (previewPlayer != null && previewPlayer.isPlaying()) {
+                transportButtons.setVisibility(View.GONE);
+                playerBottomOverlay.setVisibility(View.GONE);
+            }
+        };
+        playerSurface.setOnClickListener(v -> {
+            boolean visible = transportButtons.getVisibility() == View.VISIBLE
+                    || playerBottomOverlay.getVisibility() == View.VISIBLE;
+            if (visible) {
+                previewHandler.removeCallbacks(hidePreviewControls[0]);
+                transportButtons.setVisibility(View.GONE);
+                playerBottomOverlay.setVisibility(View.GONE);
+            } else showPreviewControls.run();
+        });
         extractedPreviewCard.addView(playerSurface,
                 new LinearLayout.LayoutParams(-1, previewPlayerHeight));
 
@@ -719,6 +743,7 @@ public final class HomeActivity extends Activity {
                 toast("لا يوجد فيديو تالٍ في قائمة التشغيل الحالية."));
         previewPlayPauseButton.setOnClickListener(v -> {
             if (previewPlayer == null) return;
+            showPreviewControls.run();
             if (previewPlayer.isPlaying()) {
                 previewPlayer.pause();
                 previewPlayPauseButton.setText("▶");
@@ -727,6 +752,7 @@ public final class HomeActivity extends Activity {
             } else {
                 previewPlayer.setVolume(previewMuted ? 0f : 1f);
                 previewPlayer.play();
+                showPreviewControls.run();
                 previewPlayPauseButton.setText("Ⅱ");
                 previewPlayPauseButton.setTextColor(Color.BLACK);
                 previewHandler.removeCallbacks(previewProgressUpdater);
@@ -734,6 +760,7 @@ public final class HomeActivity extends Activity {
             }
         });
         settingsButton.setOnClickListener(v -> {
+            showPreviewControls.run();
             final float[] speeds = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
             String[] labels = {"0.5×", "0.75×", "عادي 1×", "1.25×", "1.5×", "1.75×", "2×"};
             new AlertDialog.Builder(this).setTitle("سرعة التشغيل").setItems(labels, (dialog, which) -> {
@@ -2057,6 +2084,40 @@ public final class HomeActivity extends Activity {
         if (linkPreviewPlaceholder != null) linkPreviewPlaceholder.setAlpha(1f);
     }
 
+    private void loadPreviewFrame(String mediaUrl, java.util.Map<String, String> headers, String sourceUrl) {
+        if (mediaUrl == null || mediaUrl.trim().isEmpty()) return;
+        mediaExecutor.execute(() -> {
+            android.media.MediaMetadataRetriever retriever = new android.media.MediaMetadataRetriever();
+            Bitmap frame = null;
+            try {
+                java.util.HashMap<String, String> requestHeaders = new java.util.HashMap<>();
+                if (headers != null) requestHeaders.putAll(headers);
+                if (!requestHeaders.containsKey("User-Agent") && !requestHeaders.containsKey("user-agent"))
+                    requestHeaders.put("User-Agent", android.webkit.WebSettings.getDefaultUserAgent(this));
+                if (!requestHeaders.containsKey("Referer") && !requestHeaders.containsKey("referer"))
+                    requestHeaders.put("Referer", sourceUrl);
+                retriever.setDataSource(mediaUrl, requestHeaders);
+                frame = retriever.getFrameAtTime(1_000_000L,
+                        android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                if (frame == null) frame = retriever.getFrameAtTime();
+            } catch (Exception ignored) {
+            } finally {
+                try { retriever.release(); } catch (Exception ignored) { }
+            }
+            final Bitmap result = frame;
+            main.post(() -> {
+                if (isFinishing() || !sourceUrl.equals(previewRequestedUrl)
+                        || !mediaUrl.equals(previewMediaUrl) || result == null
+                        || linkPreviewImage == null) return;
+                if (linkPreviewImage.getDrawable() == null) {
+                    linkPreviewImage.setImageBitmap(result);
+                    linkPreviewImage.setVisibility(View.VISIBLE);
+                    if (linkPreviewPlaceholder != null) linkPreviewPlaceholder.setVisibility(View.GONE);
+                }
+            });
+        });
+    }
+
     private void showExtractedPreview(String sourceUrl, String title, String mediaUrl, String audioUrl,
                                       java.util.Map<String, String> headers) {
         if (isFinishing() || !sourceUrl.equals(previewRequestedUrl)
@@ -2093,6 +2154,8 @@ public final class HomeActivity extends Activity {
             }
         }
         linkPreviewImage.setVisibility(View.VISIBLE);
+        if (linkPreviewImage.getDrawable() == null)
+            loadPreviewFrame(mediaUrl, previewMediaHeaders, sourceUrl);
         linkPreviewImage.setContentDescription(previewTitleValue + "؛ اضغط لفتح المشغّل أسفل الصورة");
         linkPreviewCard.setContentDescription("صورة الفيديو؛ اضغط عليها لفتح المشغل أسفلها");
     }

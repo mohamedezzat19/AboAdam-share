@@ -749,12 +749,7 @@ final class SocialMediaDownloadFlow {
                     supported.add(id);
                 }
             }
-            // Keep the user's order on every platform. Threads is the measured exception:
-            // Windows WebView has already proven to capture its media, so try it first.
-            if (isThreadsPage(url)) {
-                int windows = supported.indexOf("web_windows");
-                if (windows > 0) supported.add(0, supported.remove(windows));
-            }
+            // Never rewrite the order configured by the user for any platform.
             order = supported;
         }
     }
@@ -772,38 +767,13 @@ final class SocialMediaDownloadFlow {
             DownloadDiagnostics.recordExtraction(activity, pageUrl,
                     "تم تجاوز " + skipped + " لأنه لا يدعم رابط المنصة؛ لم يدخل في الترقيم أو عدد المحاولات.");
         }
-        // Run independent extractors concurrently. WebView is a single shared
-        // capture surface, so run at most one configured WebView engine alongside
-        // the native/network extractors to avoid stacking browser overlays.
-        ArrayList<String> parallelOrder = new ArrayList<>();
-        String webEngine = null;
-        for (String engine : state.order) {
-            if ("web_android".equals(engine) || "web_windows".equals(engine)) {
-                if (webEngine == null) webEngine = engine;
-            } else parallelOrder.add(engine);
-        }
-        if (webEngine != null) {
-            // Threads pages need the browser's real logged-out/public player request.
-            // Start this capture before native fallbacks instead of appending it last.
-            if (isThreadsPage(pageUrl)) parallelOrder.add(0, webEngine);
-            else parallelOrder.add(webEngine);
-        }
-        state.order.clear();
-        state.order.addAll(parallelOrder);
-        if (parallelOrder.isEmpty()) {
+        // Execute in the exact user-configured order. No WebView mode is
+        // promoted or silently dropped by a parallel dispatcher.
+        if (state.order.isEmpty()) {
             finishPendingOptions(activity, pageUrl, state.loading, "وسائط", null, previewListener);
             return;
         }
-        java.util.concurrent.atomic.AtomicInteger remaining =
-                new java.util.concurrent.atomic.AtomicInteger(parallelOrder.size());
-        for (int i = 0; i < parallelOrder.size(); i++) {
-            String engine = parallelOrder.get(i);
-            OrderedExtraction child = new OrderedExtraction(activity, pageUrl, state.loading,
-                    previewListener, java.util.Collections.singletonList(engine), state, i, remaining);
-            DownloadDiagnostics.recordExtraction(activity, pageUrl,
-                    "تشغيل متوازٍ للمحرك " + (i + 1) + "/" + parallelOrder.size() + ": " + engine);
-            runNextOrderedEngine(child);
-        }
+        runNextOrderedEngine(state);
     }
 
     private static void completeParallelEngine(OrderedExtraction child) {
@@ -1213,7 +1183,7 @@ final class SocialMediaDownloadFlow {
                             "فشل " + engine + ": " + reason);
                     MAIN.post(() -> runNextOrderedEngine(state));
                 }
-            }, null);
+            }, "web_windows".equals(engine) ? ExtractorPreferences.windowsUserAgent() : null);
             return;
         }
         if ("newpipe".equals(engine)) {
@@ -1273,66 +1243,9 @@ final class SocialMediaDownloadFlow {
                 }
                 @Override public void onError(String reason) {
                     DownloadDiagnostics.recordExtraction(activity, state.pageUrl, "فشل FastMediaExtractor: " + reason);
-                    if (isThreadsPage(state.pageUrl)) {
-                        // Threads often hydrates its public video player after the initial HTML
-                        // response. Let WebView request the actual stream and preserve its CDN
-                        // headers instead of stopping after the fast HTML parser fails.
-                        DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
-                                "Threads: بدء احتياط WebView لالتقاط طلب الفيديو وسياق جلسة المصدر.");
-                        UniversalBrowserCapture.show(activity, state.pageUrl,
-                                new UniversalBrowserCapture.Callback() {
-                            @Override public void onProgress(int fallbackAttempt, int total, String label) {
-                                DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
-                                        "Threads WebView: " + label);
-                            }
-                            @Override public void onCaptured(List<String> videoUrls,
-                                    List<Map<String, String>> headersList, List<String> audioUrls,
-                                    List<Map<String, String>> audioHeadersList) {
-                                if (videoUrls == null || videoUrls.isEmpty()) {
-                                    DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
-                                            "Threads WebView لم يلتقط طلب فيديو؛ متابعة المحركات المتاحة.");
-                                    MAIN.post(() -> runNextOrderedEngine(state));
-                                    return;
-                                }
-                                DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
-                                        "Threads WebView التقط " + videoUrls.size()
-                                                + " رابط فيديو؛ فحص الجودات مع الاحتفاظ برؤوس الطلب.");
-                                collectCapturedOptions(state, videoUrls, headersList);
-                                if (audioUrls != null && !audioUrls.isEmpty()) {
-                                    ArrayList<YoutubeDirectExtractor.QualityOption> captured =
-                                            PENDING_CAPTURED_AUDIO.computeIfAbsent(state.pageUrl,
-                                                    key -> new ArrayList<>());
-                                    synchronized (captured) {
-                                        for (int i = 0; i < audioUrls.size(); i++) {
-                                            String audioUrl = audioUrls.get(i);
-                                            if (audioUrl == null || audioUrl.trim().isEmpty()) continue;
-                                            captured.add(new YoutubeDirectExtractor.QualityOption(
-                                                    audioUrl, null, "Threads", "مسار صوت من WebView"));
-                                        }
-                                    }
-                                    if (audioHeadersList != null) {
-                                        Map<String, Map<String, String>> capturedHeaders =
-                                                PENDING_AUDIO_HEADERS.computeIfAbsent(state.pageUrl,
-                                                        key -> new LinkedHashMap<>());
-                                        synchronized (capturedHeaders) {
-                                            for (int i = 0; i < audioUrls.size() && i < audioHeadersList.size(); i++) {
-                                                if (audioUrls.get(i) != null && audioHeadersList.get(i) != null)
-                                                    capturedHeaders.put(audioUrls.get(i),
-                                                            new LinkedHashMap<>(audioHeadersList.get(i)));
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            @Override public void onFailed(String captureError) {
-                                DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
-                                        "فشل احتياط Threads WebView: " + captureError);
-                                MAIN.post(() -> runNextOrderedEngine(state));
-                            }
-                        });
-                    } else {
-                        MAIN.post(() -> runNextOrderedEngine(state));
-                    }
+                    // The configured engine list is authoritative. A disabled WebView
+                    // must never be started as an implicit Threads fallback.
+                    MAIN.post(() -> runNextOrderedEngine(state));
                 }
             });
             return;
