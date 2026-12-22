@@ -2659,9 +2659,7 @@ final class SocialMediaDownloadFlow {
             PENDING_AUDIO_HEADERS.put(referer, capturedHeaders);
             if (!found.isEmpty()) {
                 DownloadDiagnostics.recordExtraction(activity, referer,
-                        "Threads: تم تجهيز مسارات الصوت الملتقطة، مع خيار احتياطي لاستخراج الصوت من ملف الفيديو عبر FFmpeg.");
-                finishAudioExtraction(activity, referer, loading, found, capturedHeaders);
-                return;
+                        "Threads: تم تجهيز المسارات الملتقطة؛ استكمال FastMediaExtractor قبل عرض جميع خيارات الصوت.");
             }
         }
         final Map<String, Map<String, String>> audioHeadersForFallback = capturedHeaders;
