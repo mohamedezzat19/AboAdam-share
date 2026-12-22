@@ -1107,7 +1107,7 @@ final class SocialMediaDownloadFlow {
                 DownloadDiagnostics.recordExtraction(activity, state.pageUrl, "انتهت مهلة NewPipe؛ تجربة المحرك التالي.");
                 runNextOrderedEngine(state);
             };
-            MAIN.postDelayed(timeout, 25000L);
+            MAIN.postDelayed(timeout, 7500L);
             NewPipeDirectExtractor.extractAvailableQualities(state.pageUrl, false,
                     new YoutubeDirectExtractor.QualityCallback() {
                 @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> qualities) {
@@ -2607,7 +2607,7 @@ final class SocialMediaDownloadFlow {
         final Runnable timeout = () -> {
             if (done.compareAndSet(false, true)) next.run();
         };
-        MAIN.postDelayed(timeout, 22000L);
+        MAIN.postDelayed(timeout, 7500L);
         NewPipeDirectExtractor.extractAvailableQualities(referer, true,
                 new YoutubeDirectExtractor.QualityCallback() {
             @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> options) {
