@@ -361,9 +361,13 @@ def extract(url, cookie_file=''):
             if best_audio is None:
                 best_audio = item
             else:
-                current_score = (_safe_int(item.get("abr")), _safe_int(item.get("filesize")))
-                best_score = (_safe_int(best_audio.get("abr")), _safe_int(best_audio.get("filesize")))
-                if current_score > best_score:
+                current_score = (_audio_language_priority(item),
+                                 -_safe_int(item.get("abr")),
+                                 -_safe_int(item.get("filesize")))
+                best_score = (_audio_language_priority(best_audio),
+                              -_safe_int(best_audio.get("abr")),
+                              -_safe_int(best_audio.get("filesize")))
+                if current_score < best_score:
                     best_audio = item
 
     formats = []
