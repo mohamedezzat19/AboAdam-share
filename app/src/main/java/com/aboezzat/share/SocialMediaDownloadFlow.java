@@ -2381,7 +2381,7 @@ final class SocialMediaDownloadFlow {
         if (headers != null) for (Map.Entry<String, String> entry : headers.entrySet()) {
             String key = entry.getKey(), value = entry.getValue();
             if (key == null || value == null || value.isEmpty()
-                    || value.indexOf('\\r') >= 0 || value.indexOf('\\n') >= 0) continue;
+                    || value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0) continue;
             String lower = key.toLowerCase(Locale.ROOT);
             if ("user-agent".equals(lower) || "referer".equals(lower)
                     || "origin".equals(lower) || "cookie".equals(lower)
