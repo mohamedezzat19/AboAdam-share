@@ -398,7 +398,18 @@ public final class HomeActivity extends Activity {
         brand.setTextSize(22);
         brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         brandRow.addView(brand);
-        page.addView(brandRow, params(-1, dp(26), 0, 0, 0, 1));
+        View brandSpacer = new View(this);
+        brandRow.addView(brandSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView menu = text("⋮", 27, MUTED, true);
+        menu.setGravity(Gravity.CENTER);
+        menu.setContentDescription("فتح قائمة Downloader");
+        menu.setBackground(round(SURFACE_2, 12, Color.rgb(48, 67, 96)));
+        menu.setFocusable(true);
+        menu.setOnClickListener(v -> showDownloaderDrawer());
+        LinearLayout.LayoutParams menuParams = new LinearLayout.LayoutParams(dp(34), dp(30));
+        menuParams.leftMargin = dp(4);
+        brandRow.addView(menu, menuParams);
+        page.addView(brandRow, params(-1, dp(32), 0, 0, 0, 1));
 
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -406,16 +417,6 @@ public final class HomeActivity extends Activity {
         inputRow.setPadding(dp(5), 0, dp(5), 0);
         inputRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         inputRow.setBackground(round(Color.rgb(24, 26, 33), 22, Color.rgb(35, 38, 47)));
-
-        // Keep the original right-side navigation drawer entry point in the
-        // compact search bar; changing the search design must not remove the drawer.
-        TextView menu = text("☰", 20, MUTED, true);
-        menu.setGravity(Gravity.CENTER);
-        menu.setContentDescription("فتح الستارة الجانبية");
-        menu.setClickable(true);
-        menu.setFocusable(true);
-        inputRow.addView(menu, new LinearLayout.LayoutParams(dp(24), dp(24)));
-        menu.setOnClickListener(v -> showDownloaderDrawer());
 
         EditText url = new EditText(this);
         downloaderUrlInput = url;
