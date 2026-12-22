@@ -719,6 +719,8 @@ public final class HomeActivity extends Activity {
                 previewAudioUrl = "";
                 previewTitleValue = "";
                 previewSourceUrl = "";
+                linkPreviewTitle.setText("");
+                linkPreviewTitle.setVisibility(View.GONE);
                 releasePreviewPlayer();
                 videoChoices = java.util.Collections.emptyList();
                 audioAvailableForPreview = false;
@@ -784,6 +786,7 @@ public final class HomeActivity extends Activity {
                 || extractedPreviewPlayerView == null) return;
         try {
             releasePreviewPlayer();
+            activePreviewKey = previewMediaUrl + "|" + previewAudioUrl;
             DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
                     .setAllowCrossProtocolRedirects(true)
                     .setConnectTimeoutMs(7000)
@@ -1918,6 +1921,8 @@ public final class HomeActivity extends Activity {
         previewAudioUrl = "";
         previewTitleValue = "";
         previewSourceUrl = value;
+        linkPreviewTitle.setText("");
+        linkPreviewTitle.setVisibility(View.GONE);
         previewMediaHeaders = java.util.Collections.emptyMap();
         videoChoices = java.util.Collections.emptyList();
         startPreviewPulse();
