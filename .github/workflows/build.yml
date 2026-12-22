@@ -106,7 +106,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.ABOEZZAT_SHARE_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ env.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ABOEZZAT_SHARE_KEY_ALIAS_PASSWORD }}
-        run: gradle --refresh-dependencies assembleRelease
+        run: gradle --no-build-cache --refresh-dependencies assembleRelease
 
       - name: Verify resolved FFmpegKit release
         run: |
