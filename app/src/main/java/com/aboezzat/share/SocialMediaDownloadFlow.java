@@ -2861,7 +2861,7 @@ final class SocialMediaDownloadFlow {
                 MAIN.removeCallbacks(timeout);
                 if (options != null) for (YoutubeDirectExtractor.QualityOption option : options)
                     if (option != null && option.videoUrl != null && seen.add(option.videoUrl))
-                        found.add(option);
+                        synchronized (found) { found.add(option); }
                 MAIN.post(next);
             }
             @Override public void onError(String reason) {
