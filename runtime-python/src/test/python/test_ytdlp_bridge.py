@@ -23,6 +23,20 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
         self.assertTrue(bridge._valid_http_url("https://example.com/video"))
         self.assertTrue(bridge._valid_http_url("http://example.com/video"))
 
+    def test_arabic_audio_track_is_preferred_over_other_languages(self):
+        self.assertLess(
+            bridge._audio_language_priority({"language": "ar"}),
+            bridge._audio_language_priority({"language": "en"}),
+        )
+        self.assertLess(
+            bridge._audio_language_priority({"format_note": "Arabic"}),
+            bridge._audio_language_priority({"format_note": "English"}),
+        )
+
+    def test_arabic_audio_language_tags_are_recognized(self):
+        for language in ("ar", "ar-SA", "ar_EG"):
+            self.assertEqual(bridge._audio_language_priority({"language": language}), 0)
+
     def test_rejects_oversized_urls(self):
         self.assertFalse(bridge._valid_http_url("https://example.com/" + "x" * 8200))
 

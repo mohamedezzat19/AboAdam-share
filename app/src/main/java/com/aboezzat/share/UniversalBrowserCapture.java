@@ -200,7 +200,7 @@ final class UniversalBrowserCapture {
                 if (finished.get() || activity.isFinishing()) return;
                 // The platform often inserts its player after the initial page-finished event.
                 // Re-run muted autoplay and bring the player into the viewport on every poll.
-                webView.evaluateJavascript("(function(){try{var p=HTMLMediaElement.prototype;if(!p.__aboSilentPlay){var original=p.play;p.play=function(){this.muted=true;this.defaultMuted=true;this.volume=0;if(this.tagName==='AUDIO'){try{this.pause();}catch(e){}return Promise.resolve();}this.playsInline=true;return original.apply(this,arguments);};p.__aboSilentPlay=true;}function silence(){document.querySelectorAll('audio,video').forEach(function(m){try{m.muted=true;m.defaultMuted=true;m.volume=0;m.setAttribute('muted','');if(!m.__aboMuteHook){m.addEventListener('volumechange',function(){m.muted=true;m.volume=0;},{passive:true});m.__aboMuteHook=true;}if(m.tagName==='AUDIO')m.pause();else{m.playsInline=true;var r=m.play();if(r&&r.catch)r.catch(function(){});}}catch(e){}});}silence();if(!window.__aboSilentTimer){window.__aboSilentTimer=setInterval(silence,250);}}catch(e){}})();", null);
+                webView.evaluateJavascript("(function(){try{var p=HTMLMediaElement.prototype;if(!p.__aboSilentPlay){var original=p.play;p.play=function(){this.muted=true;this.defaultMuted=true;this.volume=0;if(this.tagName==='AUDIO'){try{this.pause();}catch(e){}return Promise.resolve();}this.playsInline=true;return original.apply(this,arguments);};p.__aboSilentPlay=true;}if(!document.__aboAudioGuard){document.addEventListener('play',function(e){var m=e.target;if(m&&m.tagName==='AUDIO'){m.muted=true;m.defaultMuted=true;m.volume=0;try{m.pause();}catch(x){}}else if(m&&m.tagName==='VIDEO'){m.muted=true;m.defaultMuted=true;m.volume=0;}},true);document.__aboAudioGuard=true;}function silence(){document.querySelectorAll('audio,video').forEach(function(m){try{m.muted=true;m.defaultMuted=true;m.volume=0;m.setAttribute('muted','');if(!m.__aboMuteHook){m.addEventListener('volumechange',function(){m.muted=true;m.volume=0;},{passive:true});m.__aboMuteHook=true;}if(m.tagName==='AUDIO')m.pause();else{m.playsInline=true;var r=m.play();if(r&&r.catch)r.catch(function(){});}}catch(e){}});}silence();if(!window.__aboSilentTimer){window.__aboSilentTimer=setInterval(silence,250);}}catch(e){}})();", null);
                 webView.evaluateJavascript(BrowserOverlayDismissal.script(), null);
                 validate.run();
                 MAIN.postDelayed(this, 1800L);
@@ -210,7 +210,7 @@ final class UniversalBrowserCapture {
         webView.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView view, String url) {
                 // Ask the page's own player to start without exposing a browser UI.
-                webView.evaluateJavascript("(function(){try{var p=HTMLMediaElement.prototype;if(!p.__aboSilentPlay){var original=p.play;p.play=function(){this.muted=true;this.defaultMuted=true;this.volume=0;if(this.tagName==='AUDIO'){try{this.pause();}catch(e){}return Promise.resolve();}this.playsInline=true;return original.apply(this,arguments);};p.__aboSilentPlay=true;}function silence(){document.querySelectorAll('audio,video').forEach(function(m){try{m.muted=true;m.defaultMuted=true;m.volume=0;m.setAttribute('muted','');if(!m.__aboMuteHook){m.addEventListener('volumechange',function(){m.muted=true;m.volume=0;},{passive:true});m.__aboMuteHook=true;}if(m.tagName==='AUDIO')m.pause();else{m.playsInline=true;var r=m.play();if(r&&r.catch)r.catch(function(){});}}catch(e){}});}silence();if(!window.__aboSilentTimer){window.__aboSilentTimer=setInterval(silence,250);}}catch(e){}})();", null);
+                webView.evaluateJavascript("(function(){try{var p=HTMLMediaElement.prototype;if(!p.__aboSilentPlay){var original=p.play;p.play=function(){this.muted=true;this.defaultMuted=true;this.volume=0;if(this.tagName==='AUDIO'){try{this.pause();}catch(e){}return Promise.resolve();}this.playsInline=true;return original.apply(this,arguments);};p.__aboSilentPlay=true;}if(!document.__aboAudioGuard){document.addEventListener('play',function(e){var m=e.target;if(m&&m.tagName==='AUDIO'){m.muted=true;m.defaultMuted=true;m.volume=0;try{m.pause();}catch(x){}}else if(m&&m.tagName==='VIDEO'){m.muted=true;m.defaultMuted=true;m.volume=0;}},true);document.__aboAudioGuard=true;}function silence(){document.querySelectorAll('audio,video').forEach(function(m){try{m.muted=true;m.defaultMuted=true;m.volume=0;m.setAttribute('muted','');if(!m.__aboMuteHook){m.addEventListener('volumechange',function(){m.muted=true;m.volume=0;},{passive:true});m.__aboMuteHook=true;}if(m.tagName==='AUDIO')m.pause();else{m.playsInline=true;var r=m.play();if(r&&r.catch)r.catch(function(){});}}catch(e){}});}silence();if(!window.__aboSilentTimer){window.__aboSilentTimer=setInterval(silence,250);}}catch(e){}})();", null);
                 MAIN.postDelayed(poll[0], 1200L);
             }
 
@@ -236,6 +236,8 @@ final class UniversalBrowserCapture {
                     }
                     if (header(headers, "user-agent") == null) headers.put("User-Agent", fallbackAgent);
                     if (header(headers, "referer") == null) headers.put("Referer", pageUrl);
+                    if (header(headers, "accept-language") == null)
+                        headers.put("Accept-Language", "ar,en-US;q=0.9,en;q=0.8");
                     if (header(headers, "origin") == null) {
                         try { Uri sourceUri = Uri.parse(pageUrl); headers.put("Origin", sourceUri.getScheme() + "://" + sourceUri.getHost()); }
                         catch (Exception ignored) { }
@@ -253,7 +255,9 @@ final class UniversalBrowserCapture {
         });
 
         MAIN.postDelayed(timeout, 20000L);
-        webView.loadUrl(pageUrl);
+        LinkedHashMap<String, String> languageHeaders = new LinkedHashMap<>();
+        languageHeaders.put("Accept-Language", "ar,en-US;q=0.9,en;q=0.8");
+        webView.loadUrl(pageUrl, languageHeaders);
     }
 
     private static void cleanupHiddenWebView(android.view.ViewGroup parent, WebView webView) {

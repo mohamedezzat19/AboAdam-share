@@ -314,6 +314,7 @@ final class SocialMediaDownloadFlow {
                     if (activity.isFinishing() || videoUrl == null || videoUrl.trim().isEmpty()) return;
                     java.util.LinkedHashMap<String, String> headers = new java.util.LinkedHashMap<>();
                     headers.put("Referer", pageUrl);
+                    headers.put("Accept-Language", "ar,en-US;q=0.9,en;q=0.8");
                     MAIN.post(() -> {
                         if (!activity.isFinishing()) fastListener.onPreviewReady(
                                 "", "", videoUrl, audioUrl, headers);
@@ -2606,7 +2607,7 @@ final class SocialMediaDownloadFlow {
         headers.put("referer", pageUrl == null || pageUrl.trim().isEmpty() ? "https://www.youtube.com/" : pageUrl.trim());
         headers.put("origin", "https://www.youtube.com");
         headers.put("accept", "*/*");
-        headers.put("accept-language", "en-US,en;q=0.9");
+        headers.put("accept-language", "ar,en-US;q=0.9,en;q=0.8");
         return headers;
     }
 

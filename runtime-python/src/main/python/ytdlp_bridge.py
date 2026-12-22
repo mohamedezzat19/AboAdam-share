@@ -281,6 +281,23 @@ def _chapters(info):
     return result
 
 
+def _audio_language_priority(item):
+    """Prefer Arabic audio tracks when an extractor exposes language metadata."""
+    if not isinstance(item, dict):
+        return 1
+    language = _safe_language(item.get("language")).lower().replace("_", "-")
+    if language == "ar" or language.startswith("ar-"):
+        return 0
+    hints = " ".join((
+        _safe_text(item.get("format_note")),
+        _safe_text(item.get("format_id")),
+        _safe_text(item.get("language")),
+    )).lower()
+    if "arabic" in hints or "العربية" in hints or "عربي" in hints:
+        return 0
+    return 1
+
+
 def extract(url, cookie_file=''):
     if not isinstance(url, str) or not _valid_http_url(url):
         raise ValueError("الرابط غير صالح. استخدم رابطًا يبدأ بـ http أو https.")
@@ -297,6 +314,8 @@ def extract(url, cookie_file=''):
         "retries": 1,
         "extractor_retries": 1,
         "ignoreerrors": False,
+        "http_headers": {"Accept-Language": "ar,en-US;q=0.9,en;q=0.8"},
+        "extractor_args": {"youtube": {"lang": ["ar"]}},
     }
 
     cookie_path = os.path.realpath(cookie_file) if cookie_file else ""
@@ -342,9 +361,13 @@ def extract(url, cookie_file=''):
             if best_audio is None:
                 best_audio = item
             else:
-                current_score = (_safe_int(item.get("abr")), _safe_int(item.get("filesize")))
-                best_score = (_safe_int(best_audio.get("abr")), _safe_int(best_audio.get("filesize")))
-                if current_score > best_score:
+                current_score = (_audio_language_priority(item),
+                                 -_safe_int(item.get("abr")),
+                                 -_safe_int(item.get("filesize")))
+                best_score = (_audio_language_priority(best_audio),
+                              -_safe_int(best_audio.get("abr")),
+                              -_safe_int(best_audio.get("filesize")))
+                if current_score < best_score:
                     best_audio = item
 
     formats = []

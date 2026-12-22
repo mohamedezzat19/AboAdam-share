@@ -725,6 +725,7 @@ public final class HomeActivity extends Activity {
                 previewPlayPauseButton.setTextColor(Color.BLACK);
                 previewHandler.removeCallbacks(previewProgressUpdater);
             } else {
+                previewPlayer.setVolume(previewMuted ? 0f : 1f);
                 previewPlayer.play();
                 previewPlayPauseButton.setText("Ⅱ");
                 previewPlayPauseButton.setTextColor(Color.BLACK);
@@ -813,10 +814,9 @@ public final class HomeActivity extends Activity {
             activePreviewKey = key;
             preparePreviewPlayer();
         } else {
-            previewPlayer.play();
-            previewPlayPauseButton.setText("Ⅱ");
+            previewPlayer.pause();
+            previewPlayPauseButton.setText("▶");
             previewHandler.removeCallbacks(previewProgressUpdater);
-            previewHandler.post(previewProgressUpdater);
         }
     }
 
@@ -850,7 +850,8 @@ public final class HomeActivity extends Activity {
             }
             previewPlayer = new ExoPlayer.Builder(this).build();
             extractedPreviewPlayerView.setPlayer(previewPlayer);
-            previewPlayer.setVolume(previewMuted ? 0f : 1f);
+            // Keep the prepared preview muted until the user taps Play.
+            previewPlayer.setVolume(0f);
             previewPlayer.setRepeatMode(previewRepeatEnabled ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
             previewPlayer.addListener(new Player.Listener() {
                 @Override public void onPlaybackStateChanged(int state) {
@@ -879,8 +880,9 @@ public final class HomeActivity extends Activity {
                 }
             });
             previewPlayer.setMediaSource(playbackSource);
+            previewPlayer.setPlayWhenReady(false);
             previewPlayer.prepare();
-            previewPlayer.play();
+            previewPlayPauseButton.setText("▶");
         } catch (Exception error) {
             releasePreviewPlayer();
             toast("تعذّر تجهيز مشغل الفيديو لهذا الرابط.");
