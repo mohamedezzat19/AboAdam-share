@@ -883,8 +883,11 @@ public final class HomeActivity extends Activity {
                     break;
                 }
             }
-            if (previewUserAgent.trim().isEmpty())
+            if (isYouTubePageUrl(previewSourceUrl)) {
+                previewUserAgent = YoutubeDirectExtractor.getStreamUserAgent();
+            } else if (previewUserAgent.trim().isEmpty()) {
                 previewUserAgent = android.webkit.WebSettings.getDefaultUserAgent(this);
+            }
             DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
                     .setUserAgent(previewUserAgent)
                     .setAllowCrossProtocolRedirects(true)
