@@ -741,8 +741,6 @@ public final class HomeActivity extends Activity {
             }).show();
         });
         extractedPreviewCard.setVisibility(View.GONE);
-        });
-        extractedPreviewCard.setVisibility(View.GONE);
         LinearLayout.LayoutParams playerParams = new LinearLayout.LayoutParams(-1, -2);
         playerParams.topMargin = dp(4);
         page.addView(extractedPreviewCard, playerParams);
