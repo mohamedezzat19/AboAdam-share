@@ -722,6 +722,11 @@ public final class HomeActivity extends Activity {
                 linkPreviewTitle.setText("");
                 linkPreviewTitle.setVisibility(View.GONE);
                 releasePreviewPlayer();
+                if (qualityOptionsDialog != null && qualityOptionsDialog.isShowing())
+                    qualityOptionsDialog.dismiss();
+                qualityOptionsSourceUrl = "";
+                qualityOptionsTiles = null;
+                qualityOptionsScroll = null;
                 videoChoices = java.util.Collections.emptyList();
                 audioAvailableForPreview = false;
                 qualityOptionsPanel.setVisibility(View.GONE);
