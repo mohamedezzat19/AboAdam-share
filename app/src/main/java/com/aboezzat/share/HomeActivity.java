@@ -137,6 +137,7 @@ public final class HomeActivity extends Activity {
     private ExoPlayer previewPlayer;
     private PlayerView extractedPreviewPlayerView;
     private boolean previewMuted;
+    private boolean previewRepeatEnabled;
     private String previewAudioUrl = "";
     private String previewTitleValue = "";
     private String previewSourceUrl = "";
@@ -630,28 +631,54 @@ public final class HomeActivity extends Activity {
             }
         });
 
-        LinearLayout playerButtons = new LinearLayout(this);
-        playerButtons.setGravity(Gravity.CENTER);
-        playerButtons.setOrientation(LinearLayout.HORIZONTAL);
-        playerButtons.setPadding(0, dp(4), 0, dp(2));
-        TextView rewind = text("↶10", 12, TEXT, true);
-        previewPlayPauseButton = text("▶", 19, Color.WHITE, true);
-        TextView forward = text("10↷", 12, TEXT, true);
-        previewMuteButton = text("◖))", 14, TEXT, true);
-        extractedPreviewTitle = text("×", 23, TEXT, true);
-        TextView[] controls = {rewind, previewPlayPauseButton, forward, previewMuteButton, extractedPreviewTitle};
-        for (int i = 0; i < controls.length; i++) {
-            TextView control = controls[i];
+        // YTDLnis-style layout: transport controls centered, utility controls
+        // grouped at the right, all below the seek bar and without bulky button frames.
+        FrameLayout playerControlFrame = new FrameLayout(this);
+        LinearLayout transportButtons = new LinearLayout(this);
+        transportButtons.setGravity(Gravity.CENTER);
+        transportButtons.setOrientation(LinearLayout.HORIZONTAL);
+        TextView rewind = text("↶10", 11, TEXT, true);
+        previewPlayPauseButton = text("▶", 18, Color.WHITE, true);
+        TextView forward = text("10↷", 11, TEXT, true);
+        TextView[] transport = {rewind, previewPlayPauseButton, forward};
+        for (int i = 0; i < transport.length; i++) {
+            TextView control = transport[i];
             control.setGravity(Gravity.CENTER);
             control.setIncludeFontPadding(false);
             control.setBackground(round(i == 1 ? Color.rgb(190, 52, 65) : Color.rgb(31, 45, 69),
-                    100, i == 1 ? Color.rgb(236, 91, 102) : Color.rgb(65, 87, 119)));
-            int size = i == 1 ? 44 : 36;
+                    100, i == 1 ? Color.rgb(236, 91, 102) : Color.TRANSPARENT));
+            int size = i == 1 ? 42 : 34;
             LinearLayout.LayoutParams controlLp = new LinearLayout.LayoutParams(dp(size), dp(size));
-            controlLp.setMargins(dp(5), 0, dp(5), 0);
-            playerButtons.addView(control, controlLp);
+            controlLp.setMargins(dp(3), 0, dp(3), 0);
+            transportButtons.addView(control, controlLp);
         }
-        extractedPreviewCard.addView(playerButtons, new LinearLayout.LayoutParams(-1, -2));
+        FrameLayout.LayoutParams transportLp = new FrameLayout.LayoutParams(-2, dp(42), Gravity.CENTER);
+        playerControlFrame.addView(transportButtons, transportLp);
+
+        LinearLayout utilityButtons = new LinearLayout(this);
+        utilityButtons.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
+        utilityButtons.setOrientation(LinearLayout.HORIZONTAL);
+        TextView settingsButton = text("⚙", 14, MUTED, true);
+        TextView subtitleButton = text("CC", 11, MUTED, true);
+        TextView downloadButton = text("↓", 18, MUTED, true);
+        TextView repeatButton = text("↻", 17, MUTED, true);
+        previewMuteButton = text("◖))", 13, MUTED, true);
+        extractedPreviewTitle = text("×", 19, MUTED, true);
+        TextView[] utilities = {settingsButton, subtitleButton, downloadButton,
+                repeatButton, previewMuteButton, extractedPreviewTitle};
+        for (TextView control : utilities) {
+            control.setGravity(Gravity.CENTER);
+            control.setIncludeFontPadding(false);
+            control.setBackgroundColor(Color.TRANSPARENT);
+            LinearLayout.LayoutParams controlLp = new LinearLayout.LayoutParams(dp(20), dp(36));
+            controlLp.setMargins(dp(1), 0, dp(1), 0);
+            utilityButtons.addView(control, controlLp);
+        }
+        FrameLayout.LayoutParams utilityLp = new FrameLayout.LayoutParams(-2, dp(42),
+                Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        utilityLp.rightMargin = dp(1);
+        playerControlFrame.addView(utilityButtons, utilityLp);
+        extractedPreviewCard.addView(playerControlFrame, new LinearLayout.LayoutParams(-1, dp(44)));
 
         previewVideoTitleBelow = text("عنوان الفيديو", 14, TEXT, true);
         previewVideoTitleBelow.setMaxLines(2);
@@ -696,6 +723,27 @@ public final class HomeActivity extends Activity {
             previewMuted = !previewMuted;
             if (previewPlayer != null) previewPlayer.setVolume(previewMuted ? 0f : 1f);
             previewMuteButton.setText(previewMuted ? "◖×" : "◖))");
+        });
+        settingsButton.setOnClickListener(v -> {
+            final float[] speeds = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
+            String[] labels = {"0.5×", "0.75×", "عادي 1×", "1.25×", "1.5×", "1.75×", "2×"};
+            new AlertDialog.Builder(this).setTitle("سرعة التشغيل").setItems(labels, (dialog, which) -> {
+                if (previewPlayer != null)
+                    previewPlayer.setPlaybackParameters(new androidx.media3.common.PlaybackParameters(speeds[which]));
+            }).show();
+        });
+        subtitleButton.setOnClickListener(v ->
+                toast("لا توجد ترجمة ملتقطة لهذا الفيديو حاليًا."));
+        downloadButton.setOnClickListener(v -> {
+            if (videoChoices != null && !videoChoices.isEmpty())
+                showQualityOptions(videoChoices, audioAvailableForPreview, previewRequestedUrl);
+            else toast("جاري جمع جودات التنزيل؛ انتظر لحظة.");
+        });
+        repeatButton.setOnClickListener(v -> {
+            previewRepeatEnabled = !previewRepeatEnabled;
+            if (previewPlayer != null)
+                previewPlayer.setRepeatMode(previewRepeatEnabled ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
+            repeatButton.setTextColor(previewRepeatEnabled ? CYAN : MUTED);
         });
         extractedPreviewTitle.setOnClickListener(v -> {
             releasePreviewPlayer();
@@ -812,6 +860,7 @@ public final class HomeActivity extends Activity {
             previewPlayer = new ExoPlayer.Builder(this).build();
             extractedPreviewPlayerView.setPlayer(previewPlayer);
             previewPlayer.setVolume(previewMuted ? 0f : 1f);
+            previewPlayer.setRepeatMode(previewRepeatEnabled ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
             previewPlayer.addListener(new Player.Listener() {
                 @Override public void onPlaybackStateChanged(int state) {
                     if (state == Player.STATE_READY) {
