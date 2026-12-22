@@ -1088,13 +1088,8 @@ final class SocialMediaDownloadFlow {
                                     "نجح yt-dlp وأعاد " + options.size() + " صيغة قابلة للاختيار.");
                             addPendingOptions(state.pageUrl, options, engineDisplayName(state.order.get(state.index - 1), state.index));
                             DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
-                                    "تم اعتماد نتائج yt-dlp فور نجاحه لتقليل زمن الانتظار؛ لن تُشغّل محركات احتياطية بلا حاجة.");
-                            if (state.parallelParent != null) {
-                                completeParallelEngine(state);
-                            } else {
-                                finishPendingOptions(activity, state.pageUrl, state.loading,
-                                        "وسائط", state.successfulEngine, state.previewListener);
-                            }
+                                    "تم اعتماد نتائج yt-dlp؛ الانتقال للمحرك التالي حسب ترتيبك لاستكمال جمع الجودات.");
+                            runNextOrderedEngine(state);
                         } else {
                             DownloadDiagnostics.recordExtraction(activity, state.pageUrl,
                                     "yt-dlp لم يُرجع صيغًا قابلة للاستخدام؛ الانتقال للمحركات الاحتياطية.");
