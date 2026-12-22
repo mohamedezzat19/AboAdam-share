@@ -28,11 +28,46 @@ final class DownloadDiagnostics {
     private static final String EXTRACTION_SOURCE = "active_extraction_source";
     private static final String EXTRACTION_RESOLVED_SOURCE = "active_extraction_resolved_source";
     private static final String EXTRACTION_ATTEMPTS = "active_extraction_attempts";
+    private static final int MAX_REPORT_HISTORY = 3;
+    private static final long REPORT_MAX_AGE_MS = 7L * 24L * 60L * 60L * 1000L;
     private DownloadDiagnostics() {}
+
+    private static boolean isRecentReport(String report, long now) {
+        if (report == null || report.isEmpty()) return false;
+        try {
+            for (String line : report.split("\\n")) {
+                if (!line.startsWith("time: ")) continue;
+                Date date = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US)
+                        .parse(line.substring(6).trim());
+                return date != null && date.getTime() <= now + 60L * 60L * 1000L
+                        && now - date.getTime() <= REPORT_MAX_AGE_MS;
+            }
+        } catch (Exception ignored) { }
+        return false;
+    }
+
+    private static void pruneStoredReports(Context context) {
+        if (context == null) return;
+        try {
+            android.content.SharedPreferences prefs =
+                    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            long now = System.currentTimeMillis();
+            JSONArray old = new JSONArray(prefs.getString(HISTORY, "[]"));
+            JSONArray kept = new JSONArray();
+            for (int i = 0; i < old.length() && kept.length() < MAX_REPORT_HISTORY; i++) {
+                String report = old.optString(i, "");
+                if (isRecentReport(report, now)) kept.put(report);
+            }
+            String latest = prefs.getString(LATEST, "");
+            if (!isRecentReport(latest, now)) prefs.edit().remove(LATEST).apply();
+            prefs.edit().putString(HISTORY, kept.toString()).apply();
+        } catch (Exception ignored) { }
+    }
 
     static void beginExtraction(Context context, String pageUrl) {
         if (context == null) return;
         try {
+            pruneStoredReports(context);
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                     .putString(EXTRACTION_SOURCE, pageUrl == null ? "" : pageUrl)
                     .putString(EXTRACTION_RESOLVED_SOURCE, pageUrl == null ? "" : pageUrl)
@@ -116,8 +151,12 @@ final class DownloadDiagnostics {
             JSONArray old;
             try { old = new JSONArray(prefs.getString(HISTORY, "[]")); } catch (Exception e) { old = new JSONArray(); }
             JSONArray next = new JSONArray();
+            long now = System.currentTimeMillis();
             next.put(text);
-            for (int i = 0; i < old.length() && i < 9; i++) next.put(old.optString(i));
+            for (int i = 0; i < old.length() && next.length() < MAX_REPORT_HISTORY; i++) {
+                String previous = old.optString(i, "");
+                if (isRecentReport(previous, now)) next.put(previous);
+            }
             prefs.edit().putString(HISTORY, next.toString()).apply();
         } catch (Exception error) {
             android.util.Log.e("AboAdamDiagnostics", "Could not create diagnostic report", error);
@@ -161,6 +200,7 @@ final class DownloadDiagnostics {
 
     static void showLatest(Activity activity) {
         if (activity == null || activity.isFinishing()) return;
+        pruneStoredReports(activity);
         android.content.SharedPreferences prefs =
                 activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String report = prefs.getString(LATEST, "");
