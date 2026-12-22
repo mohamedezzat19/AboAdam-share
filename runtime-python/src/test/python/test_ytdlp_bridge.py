@@ -35,14 +35,14 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
         self.assertEqual(bridge._safe_text(None, "fallback"), "fallback")
         self.assertEqual(len(bridge._safe_text("x" * 3000)), 2048)
 
-    def test_headers_remove_credentials_and_control_chars(self):
+    def test_headers_keep_runtime_cookie_but_remove_auth_and_control_chars(self):
         result = bridge._clean_headers({
             "User-Agent": "AboAdam",
-            "Cookie": "secret",
+            "Cookie": "session=runtime-only",
             "Authorization": "secret",
             "X-Bad": "line\nbreak",
         })
-        self.assertEqual(result, {"User-Agent": "AboAdam"})
+        self.assertEqual(result, {"User-Agent": "AboAdam", "Cookie": "session=runtime-only"})
 
     def test_exact_and_approximate_sizes(self):
         exact, exact_label = bridge._format_size({"filesize": 1048576})
@@ -166,9 +166,9 @@ class YtDlpBridgeSafetyTests(unittest.TestCase):
         self.assertEqual(result, {"X-Other": "safe"})
 
     def test_header_matching_is_case_insensitive_for_credentials(self):
-        result = bridge._clean_headers({"cOoKiE": "secret", "AUTHORIZATION": "secret",
+        result = bridge._clean_headers({"cOoKiE": "session=runtime-only", "AUTHORIZATION": "secret",
                                         "User-Agent": "AboAdam"})
-        self.assertEqual(result, {"User-Agent": "AboAdam"})
+        self.assertEqual(result, {"cOoKiE": "session=runtime-only", "User-Agent": "AboAdam"})
 
     def test_format_size_handles_invalid_and_negative_values(self):
         self.assertEqual(bridge._format_size({"filesize": "bad"})[0], -1)
