@@ -976,8 +976,8 @@ public final class HomeActivity extends Activity {
         qualityOptionsSourceUrl = sourceUrl;
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(10), dp(8), dp(10), dp(8));
-        content.setBackground(round(SURFACE, 16, Color.rgb(56, 62, 79)));
+        content.setPadding(dp(12), dp(10), dp(12), dp(10));
+        content.setBackgroundColor(SURFACE);
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -989,8 +989,8 @@ public final class HomeActivity extends Activity {
         header.addView(close, new LinearLayout.LayoutParams(dp(28), dp(28)));
         content.addView(header, params(-1, dp(30), 0, 0, 0, 2));
 
-        TextView hint = text("الأعلى جودة أولًا • اسم المحرك والحجم داخل كل بطاقة", 10, MUTED, false);
-        content.addView(hint, params(-1, -2, 0, 0, 0, 5));
+        TextView hint = text("مرتبة من الأعلى جودة • اختر بطاقة للتنزيل", 11, MUTED, false);
+        content.addView(hint, params(-1, dp(25), 0, 0, 0, 4));
 
         qualityOptionsScroll = new ScrollView(this);
         qualityOptionsScroll.setFillViewport(false);
@@ -1002,7 +1002,7 @@ public final class HomeActivity extends Activity {
         qualityOptionsTiles.setPadding(0, dp(2), 0, dp(2));
         qualityOptionsScroll.addView(qualityOptionsTiles,
                 new ScrollView.LayoutParams(-1, -2));
-        content.addView(qualityOptionsScroll, params(-1, dp(88), 0, 0, 0, 0));
+        content.addView(qualityOptionsScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
         rebuildQualityTiles(choices, sourceUrl);
 
         qualityOptionsDialog = new AlertDialog.Builder(this).setView(content).create();
@@ -1012,9 +1012,10 @@ public final class HomeActivity extends Activity {
         qualityOptionsDialog.show();
         if (qualityOptionsDialog.getWindow() != null) {
             qualityOptionsDialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            qualityOptionsDialog.getWindow().setLayout(Math.min(dp(360),
-                    getResources().getDisplayMetrics().widthPixels - dp(20)),
-                    android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+            qualityOptionsDialog.getWindow().setLayout(
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT);
+            qualityOptionsDialog.getWindow().setWindowAnimations(android.R.style.Animation_Activity);
         }
     }
 
@@ -1040,7 +1041,7 @@ public final class HomeActivity extends Activity {
             LinearLayout tile = new LinearLayout(this);
             tile.setOrientation(LinearLayout.VERTICAL);
             tile.setGravity(Gravity.CENTER);
-            tile.setPadding(dp(5), dp(5), dp(5), dp(5));
+            tile.setPadding(dp(8), dp(8), dp(8), dp(8));
             tile.setBackground(round(SURFACE_2, 11, Color.rgb(68, 78, 101)));
             TextView qualityText = text(quality, 13, TEXT, true);
             qualityText.setGravity(Gravity.CENTER);
@@ -1060,7 +1061,7 @@ public final class HomeActivity extends Activity {
             tileParams.rowSpec = GridLayout.spec(i / 2);
             tileParams.columnSpec = GridLayout.spec(i % 2, 1f);
             tileParams.width = 0;
-            tileParams.height = dp(70);
+            tileParams.height = dp(76);
             tileParams.setMargins(dp(3), dp(3), dp(3), dp(3));
             qualityOptionsTiles.addView(tile, tileParams);
             tile.setOnClickListener(v -> {
@@ -1068,16 +1069,8 @@ public final class HomeActivity extends Activity {
                 if (qualityOptionsDialog != null) qualityOptionsDialog.dismiss();
             });
         }
-        if (qualityOptionsScroll != null) {
-            int rows = Math.max(1, (choices.size() + 1) / 2);
-            int desiredHeight = Math.min(dp(220), dp(rows * 76 + 4));
-            ViewGroup.LayoutParams scrollParams = qualityOptionsScroll.getLayoutParams();
-            if (scrollParams != null) {
-                scrollParams.height = desiredHeight;
-                qualityOptionsScroll.setLayoutParams(scrollParams);
-            }
+        if (qualityOptionsScroll != null)
             qualityOptionsScroll.post(() -> qualityOptionsScroll.scrollTo(0, 0));
-        }
     }
 
     private AlertDialog qualityOptionsDialog;
