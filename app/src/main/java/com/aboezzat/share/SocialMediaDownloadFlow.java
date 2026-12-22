@@ -96,6 +96,14 @@ final class SocialMediaDownloadFlow {
         } catch (Exception ignored) { return null; }
     }
 
+    private static boolean isTikTokPage(String url) {
+        try {
+            String host = Uri.parse(url).getHost();
+            return host != null && (host.equalsIgnoreCase("tiktok.com")
+                    || host.toLowerCase(Locale.ROOT).endsWith(".tiktok.com"));
+        } catch (Exception ignored) { return false; }
+    }
+
     private static boolean isThreadsPage(String url) {
         try {
             String host = Uri.parse(url).getHost();
@@ -171,6 +179,50 @@ final class SocialMediaDownloadFlow {
             if (index < 0 || index >= options.size()) return;
             selected = options.get(index);
         }
+        // TikTok's CDN rejects a bare/stale URL even when the page is public.
+        // Re-open the page in its browser session and download the newly captured
+        // media URL with the exact request headers captured from that session.
+        if (isTikTokPage(referer)) {
+            Toast.makeText(activity, "جاري تحديث جلسة TikTok قبل التنزيل…", Toast.LENGTH_SHORT).show();
+            TikTokBrowserCapture.show(activity, referer, new TikTokBrowserCapture.Callback() {
+                @Override public void onProgress(int attempt, int total, String label) {
+                    DownloadDiagnostics.recordExtraction(activity, referer, label);
+                }
+                @Override public void onCaptured(List<String> urls, List<Map<String, String>> headersList) {
+                    if (activity.isFinishing() || urls == null || urls.isEmpty()) return;
+                    int chosenIndex = 0;
+                    int wantedHeight = qualityRank(selected.label);
+                    int bestDistance = Integer.MAX_VALUE;
+                    for (int i = 0; i < urls.size(); i++) {
+                        String inferred = inferCapturedQuality(urls.get(i), i, urls.size());
+                        int rank = qualityRank(inferred);
+                        int distance = wantedHeight > 0 && rank > 0
+                                ? Math.abs(wantedHeight - rank) : i;
+                        if (distance < bestDistance) {
+                            bestDistance = distance;
+                            chosenIndex = i;
+                        }
+                    }
+                    String freshUrl = urls.get(chosenIndex);
+                    Map<String, String> freshHeaders = headersList != null && chosenIndex < headersList.size()
+                            ? headersList.get(chosenIndex) : java.util.Collections.emptyMap();
+                    DownloadDiagnostics.recordExtraction(activity, referer,
+                            "تم استبدال رابط TikTok القديم برابط جلسة جديد قبل بدء التنزيل.");
+                    downloadVideo(activity, referer, new Option(selected.label, freshUrl, null,
+                            selected.title, freshHeaders, "رابط جلسة TikTok محدّث"));
+                }
+                @Override public void onFailed(String reason) {
+                    DownloadDiagnostics.recordExtraction(activity, referer,
+                            "فشل تحديث جلسة TikTok قبل التنزيل: " + reason);
+                    MAIN.post(() -> {
+                        if (!activity.isFinishing())
+                            Toast.makeText(activity, "تعذّر تحديث رابط TikTok. أعد مشاركة رابط الصفحة وحاول مجددًا.",
+                                    Toast.LENGTH_LONG).show();
+                    });
+                }
+            });
+            return;
+        }
         // CDN media URLs are frequently short-lived. Refresh the selected quality
         // at the moment the user taps it so an expired URL does not become HTTP 403.
         Toast.makeText(activity, "جاري تحديث رابط الجودة قبل التنزيل…", Toast.LENGTH_SHORT).show();
@@ -235,10 +287,11 @@ final class SocialMediaDownloadFlow {
         PENDING_AUDIO_HEADERS.remove(pageUrl);
         PENDING_SUBTITLES.remove(pageUrl);
         PENDING_METADATA.remove(pageUrl);
-        // Preview has its own fast lane: grab the first usable playback URL without
-        // waiting for the full quality/download extractor pipeline to finish.
+        // TikTok CDN URLs need the browser session's request headers. Use the
+        // dedicated WebView capture for both preview and quality results instead
+        // of exposing a bare FastMediaExtractor URL that commonly returns HTTP 403.
         PreviewListener combinedListener = previewListener;
-        if (previewListener != null) {
+        if (previewListener != null && !isTikTokPage(pageUrl)) {
             final java.util.concurrent.atomic.AtomicBoolean previewDelivered =
                     new java.util.concurrent.atomic.AtomicBoolean(false);
             combinedListener = new PreviewListener() {
@@ -271,6 +324,10 @@ final class SocialMediaDownloadFlow {
                             "محرك المعاينة السريع لم يجد رابط تشغيل مستقلًا؛ سيستخدم أول رابط من محركات الاستخراج.");
                 }
             });
+        }
+        if (isTikTokPage(pageUrl)) {
+            startTikTokBrowserCapture(activity, pageUrl, combinedListener);
+            return;
         }
         // Download extraction continues independently and still collects all qualities.
         startUniversalBrowserCapture(activity, pageUrl, combinedListener);
@@ -1495,8 +1552,15 @@ final class SocialMediaDownloadFlow {
     }
 
     static void startTikTokBrowserCapture(Activity activity, String pageUrl) {
+        startTikTokBrowserCapture(activity, pageUrl, null);
+    }
+
+    private static void startTikTokBrowserCapture(Activity activity, String pageUrl,
+                                                   PreviewListener previewListener) {
         if (activity == null || activity.isFinishing() || pageUrl == null || pageUrl.trim().isEmpty()) return;
         final AlertDialog loading = showExtractionLoading(activity);
+        DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                "TikTok: استخدام جلسة WebView لالتقاط رابط صالح مع User-Agent وReferer وملفات تعريف الارتباط.");
         TikTokBrowserCapture.show(activity, pageUrl, new TikTokBrowserCapture.Callback() {
             @Override public void onProgress(int attempt, int total, String label) {
                 updateExtractionAttempt(loading, attempt, total, label);
@@ -1528,9 +1592,22 @@ final class SocialMediaDownloadFlow {
                     ArrayList<Option> finalOptions = new ArrayList<>(unique.values());
                     MAIN.post(() -> {
                         if (activity.isFinishing()) return;
-                        loading.dismiss();
-                        if (!finalOptions.isEmpty()) addPendingOptions(pageUrl, finalOptions);
-                        tryTikTokNewPipeFallback(activity, pageUrl, loading);
+                        if (!finalOptions.isEmpty()) {
+                            finalOptions.sort((left, right) -> Integer.compare(
+                                    qualityRank(right.label), qualityRank(left.label)));
+                            Option best = finalOptions.get(0);
+                            if (previewListener != null) {
+                                previewListener.onPreviewReady("TikTok", "", best.video,
+                                        best.audio, best.headers);
+                            }
+                            addPendingOptions(pageUrl, finalOptions);
+                            DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                                    "نجح التقاط TikTok من جلسة المتصفح؛ سيتم استخدام نفس ترويسات الجلسة للمعاينة والتنزيل.");
+                            finishPendingOptions(activity, pageUrl, loading,
+                                    "TikTok", "TikTok WebView", previewListener);
+                        } else {
+                            tryTikTokNewPipeFallback(activity, pageUrl, loading);
+                        }
                     });
                 });
             }

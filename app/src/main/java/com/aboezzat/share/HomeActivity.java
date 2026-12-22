@@ -137,6 +137,7 @@ public final class HomeActivity extends Activity {
     private ExoPlayer previewPlayer;
     private PlayerView extractedPreviewPlayerView;
     private boolean previewMuted;
+    private boolean previewRepeatEnabled;
     private String previewAudioUrl = "";
     private String previewTitleValue = "";
     private String previewSourceUrl = "";
@@ -466,7 +467,7 @@ public final class HomeActivity extends Activity {
         LinearLayout.LayoutParams menuParams = new LinearLayout.LayoutParams(dp(38), dp(32));
         menuParams.leftMargin = dp(4);
         brandRow.addView(menu, menuParams);
-        page.addView(brandRow, params(-1, dp(32), 0, 0, 0, 1));
+        page.addView(brandRow, params(-1, dp(32), 0, 0, 0, 0));
 
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -486,15 +487,15 @@ public final class HomeActivity extends Activity {
                 | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         url.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         url.setBackgroundColor(Color.TRANSPARENT);
-        url.setPadding(dp(8), 0, dp(8), 0);
-        inputRow.addView(url, new LinearLayout.LayoutParams(0, dp(19), 1f));
+        url.setPadding(dp(7), 0, dp(7), 0);
+        inputRow.addView(url, new LinearLayout.LayoutParams(0, dp(18), 1f));
 
         TextView clear = text("×", 22, MUTED, true);
         clear.setGravity(Gravity.CENTER);
         clear.setContentDescription("مسح رابط البحث");
-        clear.setMinWidth(dp(28));
-        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(dp(25), dp(25));
-        clearParams.setMargins(dp(7), 0, dp(7), 0);
+        clear.setMinWidth(dp(20));
+        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(dp(20), dp(20));
+        clearParams.setMargins(dp(4), 0, dp(4), 0);
         inputRow.addView(clear, clearParams);
         clear.setOnClickListener(v -> {
             url.setText("");
@@ -512,11 +513,11 @@ public final class HomeActivity extends Activity {
         TextView search = text("⌕", 27, MUTED, true);
         search.setGravity(Gravity.CENTER);
         search.setContentDescription("بحث واستخراج");
-        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(dp(28), dp(28));
-        searchParams.setMargins(dp(7), 0, dp(2), 0);
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(dp(20), dp(20));
+        searchParams.setMargins(dp(4), 0, dp(2), 0);
         inputRow.addView(search, searchParams);
         search.setOnClickListener(v -> startDownloadFromInput(url));
-        page.addView(inputRow, params(-1, dp(24), 0, 0, 0, 3));
+        page.addView(inputRow, params(-1, dp(20), 0, 0, 0, 0));
 
         linkPreviewCard = new LinearLayout(this);
         linkPreviewCard.setOrientation(LinearLayout.VERTICAL);
@@ -535,7 +536,8 @@ public final class HomeActivity extends Activity {
         previewStage.addView(linkPreviewPlaceholder, new FrameLayout.LayoutParams(-1, -1));
         linkPreviewPlaceholder.setClickable(false);
         int previewWidth = Math.max(1, getResources().getDisplayMetrics().widthPixels - dp(36));
-        int previewHeight = Math.min(dp(184), Math.max(dp(126), previewWidth * 9 / 16));
+        int previewHeight = Math.min(dp(190), Math.max(dp(136), previewWidth * 9 / 16));
+        int previewPlayerHeight = Math.min(dp(226), Math.max(dp(180), previewWidth * 9 / 16));
 
         linkPreviewTitle = text("", 15, Color.WHITE, true);
         linkPreviewTitle.setMaxLines(1);
@@ -582,7 +584,7 @@ public final class HomeActivity extends Activity {
         mediaActionsOverlay.setMargins(dp(10), 0, 0, dp(10));
         previewStage.addView(mediaActions, mediaActionsOverlay);
         linkPreviewCard.addView(previewStage, new LinearLayout.LayoutParams(-1, previewHeight));
-        page.addView(linkPreviewCard, params(-1, -2, 0, 0, 0, 9));
+        page.addView(linkPreviewCard, params(-1, -2, 0, 0, 0, 5));
         linkPreviewCard.setVisibility(View.GONE);
         // Tap the thumbnail to reveal a separate player below it.
         previewStage.setClickable(true);
@@ -595,27 +597,81 @@ public final class HomeActivity extends Activity {
 
         extractedPreviewCard = new LinearLayout(this);
         extractedPreviewCard.setOrientation(LinearLayout.VERTICAL);
-        extractedPreviewCard.setPadding(dp(7), dp(7), dp(7), dp(8));
-        extractedPreviewCard.setBackground(round(Color.rgb(12, 18, 30), 16, Color.rgb(45, 61, 87)));
+        extractedPreviewCard.setPadding(0, 0, 0, dp(5));
+        extractedPreviewCard.setBackground(round(Color.BLACK, 12, Color.rgb(45, 61, 87)));
+
+        // Match the YTDLnis reference: video surface with transport controls
+        // centered over it, then the seek line and time/settings row at the bottom.
+        FrameLayout playerSurface = new FrameLayout(this);
+        playerSurface.setBackgroundColor(Color.BLACK);
         extractedPreviewPlayerView = new PlayerView(this);
         extractedPreviewPlayerView.setBackgroundColor(Color.BLACK);
         extractedPreviewPlayerView.setUseController(false);
         extractedPreviewPlayerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
         extractedPreviewPlayerView.setKeepContentOnPlayerReset(true);
         extractedPreviewPlayerView.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
-        extractedPreviewCard.addView(extractedPreviewPlayerView,
-                new LinearLayout.LayoutParams(-1, previewHeight));
+        playerSurface.addView(extractedPreviewPlayerView,
+                new FrameLayout.LayoutParams(-1, -1));
 
-        LinearLayout seekRow = new LinearLayout(this);
-        seekRow.setGravity(Gravity.CENTER_VERTICAL);
-        previewTimeText = text("0:00", 10, MUTED, true);
-        previewDurationText = text("0:00", 10, MUTED, true);
-        seekRow.addView(previewTimeText, new LinearLayout.LayoutParams(dp(38), -2));
+        LinearLayout transportButtons = new LinearLayout(this);
+        transportButtons.setGravity(Gravity.CENTER);
+        transportButtons.setOrientation(LinearLayout.HORIZONTAL);
+        TextView previousButton = text("⏮", 27, Color.WHITE, true);
+        TextView rewind = text("↶5", 17, Color.WHITE, true);
+        previewPlayPauseButton = text("Ⅱ", 23, Color.BLACK, true);
+        TextView forward = text("15↷", 17, Color.WHITE, true);
+        TextView nextButton = text("⏭", 27, Color.WHITE, true);
+        TextView[] transport = {previousButton, rewind, previewPlayPauseButton, forward, nextButton};
+        for (int i = 0; i < transport.length; i++) {
+            TextView control = transport[i];
+            control.setGravity(Gravity.CENTER);
+            control.setIncludeFontPadding(false);
+            if (i == 2) {
+                control.setBackground(round(Color.WHITE, 100, Color.WHITE));
+                LinearLayout.LayoutParams controlLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+                controlLp.setMargins(dp(9), 0, dp(9), 0);
+                transportButtons.addView(control, controlLp);
+            } else {
+                control.setBackgroundColor(Color.TRANSPARENT);
+                LinearLayout.LayoutParams controlLp = new LinearLayout.LayoutParams(dp(i == 0 || i == 4 ? 38 : 42), dp(44));
+                controlLp.setMargins(dp(3), 0, dp(3), 0);
+                transportButtons.addView(control, controlLp);
+            }
+        }
+        FrameLayout.LayoutParams transportLp = new FrameLayout.LayoutParams(-2, dp(54), Gravity.CENTER);
+        playerSurface.addView(transportButtons, transportLp);
+
+        LinearLayout playerBottomOverlay = new LinearLayout(this);
+        playerBottomOverlay.setOrientation(LinearLayout.VERTICAL);
+        playerBottomOverlay.setPadding(dp(8), dp(4), dp(8), dp(4));
+        playerBottomOverlay.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x00101010, 0xCC080808}));
         previewSeekBar = new SeekBar(this);
         previewSeekBar.setMax(1000);
-        seekRow.addView(previewSeekBar, new LinearLayout.LayoutParams(0, dp(30), 1f));
-        seekRow.addView(previewDurationText, new LinearLayout.LayoutParams(dp(38), -2));
-        extractedPreviewCard.addView(seekRow, new LinearLayout.LayoutParams(-1, -2));
+        previewSeekBar.setPadding(0, 0, 0, 0);
+        playerBottomOverlay.addView(previewSeekBar, new LinearLayout.LayoutParams(-1, dp(24)));
+        LinearLayout timeSettingsRow = new LinearLayout(this);
+        timeSettingsRow.setGravity(Gravity.CENTER_VERTICAL);
+        previewTimeText = text("0:00", 12, Color.WHITE, true);
+        previewDurationText = text("0:00", 12, Color.WHITE, true);
+        TextView timeSeparator = text(" • ", 11, MUTED, false);
+        LinearLayout timeGroup = new LinearLayout(this);
+        timeGroup.setGravity(Gravity.CENTER_VERTICAL);
+        timeGroup.addView(previewTimeText);
+        timeGroup.addView(timeSeparator);
+        timeGroup.addView(previewDurationText);
+        timeSettingsRow.addView(timeGroup, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView settingsButton = text("⚙", 21, Color.WHITE, true);
+        settingsButton.setGravity(Gravity.CENTER);
+        timeSettingsRow.addView(settingsButton, new LinearLayout.LayoutParams(dp(34), dp(30)));
+        playerBottomOverlay.addView(timeSettingsRow, new LinearLayout.LayoutParams(-1, dp(30)));
+        FrameLayout.LayoutParams bottomOverlayLp = new FrameLayout.LayoutParams(-1, -2,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        playerSurface.addView(playerBottomOverlay, bottomOverlayLp);
+        extractedPreviewCard.addView(playerSurface,
+                new LinearLayout.LayoutParams(-1, previewPlayerHeight));
+
         previewSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 if (fromUser && previewPlayer != null) previewPlayer.seekTo(progress);
@@ -628,29 +684,6 @@ public final class HomeActivity extends Activity {
                 previewHandler.post(previewProgressUpdater);
             }
         });
-
-        LinearLayout playerButtons = new LinearLayout(this);
-        playerButtons.setGravity(Gravity.CENTER);
-        playerButtons.setOrientation(LinearLayout.HORIZONTAL);
-        playerButtons.setPadding(0, dp(8), 0, dp(5));
-        TextView rewind = text("↶10", 13, TEXT, true);
-        previewPlayPauseButton = text("▶", 20, Color.WHITE, true);
-        TextView forward = text("10↷", 13, TEXT, true);
-        previewMuteButton = text("◖))", 15, TEXT, true);
-        extractedPreviewTitle = text("×", 23, TEXT, true);
-        TextView[] controls = {rewind, previewPlayPauseButton, forward, previewMuteButton, extractedPreviewTitle};
-        for (int i = 0; i < controls.length; i++) {
-            TextView control = controls[i];
-            control.setGravity(Gravity.CENTER);
-            control.setIncludeFontPadding(false);
-            control.setBackground(round(i == 1 ? Color.rgb(22, 132, 176) : Color.rgb(31, 45, 69),
-                    28, i == 1 ? Color.rgb(74, 191, 224) : Color.rgb(65, 87, 119)));
-            int size = i == 1 ? 48 : 42;
-            LinearLayout.LayoutParams controlLp = new LinearLayout.LayoutParams(dp(size), dp(size));
-            controlLp.setMargins(dp(5), 0, dp(5), 0);
-            playerButtons.addView(control, controlLp);
-        }
-        extractedPreviewCard.addView(playerButtons, new LinearLayout.LayoutParams(-1, -2));
 
         previewVideoTitleBelow = text("عنوان الفيديو", 14, TEXT, true);
         previewVideoTitleBelow.setMaxLines(2);
@@ -666,43 +699,50 @@ public final class HomeActivity extends Activity {
         extractedPreviewCard.addView(previewSourceBelow, new LinearLayout.LayoutParams(-1, -2));
         previewSourceBelow.setOnClickListener(v -> openPreviewSource());
 
-        previewSeekBar.setProgressTintList(android.content.res.ColorStateList.valueOf(CYAN));
+        previewSeekBar.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
         previewSeekBar.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+        previousButton.setOnClickListener(v -> {
+            if (previewPlayer != null) previewPlayer.seekTo(0L);
+        });
         rewind.setOnClickListener(v -> {
-            if (previewPlayer != null) previewPlayer.seekTo(Math.max(0L, previewPlayer.getCurrentPosition() - 10000L));
+            if (previewPlayer != null)
+                previewPlayer.seekTo(Math.max(0L, previewPlayer.getCurrentPosition() - 5000L));
         });
         forward.setOnClickListener(v -> {
             if (previewPlayer != null) {
                 long duration = previewPlayer.getDuration();
-                long target = previewPlayer.getCurrentPosition() + 10000L;
+                long target = previewPlayer.getCurrentPosition() + 15000L;
                 previewPlayer.seekTo(duration > 0 ? Math.min(duration, target) : target);
             }
         });
+        nextButton.setOnClickListener(v ->
+                toast("لا يوجد فيديو تالٍ في قائمة التشغيل الحالية."));
         previewPlayPauseButton.setOnClickListener(v -> {
             if (previewPlayer == null) return;
             if (previewPlayer.isPlaying()) {
                 previewPlayer.pause();
                 previewPlayPauseButton.setText("▶");
+                previewPlayPauseButton.setTextColor(Color.BLACK);
                 previewHandler.removeCallbacks(previewProgressUpdater);
             } else {
                 previewPlayer.play();
                 previewPlayPauseButton.setText("Ⅱ");
+                previewPlayPauseButton.setTextColor(Color.BLACK);
                 previewHandler.removeCallbacks(previewProgressUpdater);
                 previewHandler.post(previewProgressUpdater);
             }
         });
-        previewMuteButton.setOnClickListener(v -> {
-            previewMuted = !previewMuted;
-            if (previewPlayer != null) previewPlayer.setVolume(previewMuted ? 0f : 1f);
-            previewMuteButton.setText(previewMuted ? "◖×" : "◖))");
-        });
-        extractedPreviewTitle.setOnClickListener(v -> {
-            releasePreviewPlayer();
-            extractedPreviewCard.setVisibility(View.GONE);
+        settingsButton.setOnClickListener(v -> {
+            final float[] speeds = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
+            String[] labels = {"0.5×", "0.75×", "عادي 1×", "1.25×", "1.5×", "1.75×", "2×"};
+            new AlertDialog.Builder(this).setTitle("سرعة التشغيل").setItems(labels, (dialog, which) -> {
+                if (previewPlayer != null)
+                    previewPlayer.setPlaybackParameters(new androidx.media3.common.PlaybackParameters(speeds[which]));
+            }).show();
         });
         extractedPreviewCard.setVisibility(View.GONE);
         LinearLayout.LayoutParams playerParams = new LinearLayout.LayoutParams(-1, -2);
-        playerParams.topMargin = dp(7);
+        playerParams.topMargin = dp(4);
         page.addView(extractedPreviewCard, playerParams);
 
         qualityOptionsPanel = new LinearLayout(this);
@@ -811,6 +851,7 @@ public final class HomeActivity extends Activity {
             previewPlayer = new ExoPlayer.Builder(this).build();
             extractedPreviewPlayerView.setPlayer(previewPlayer);
             previewPlayer.setVolume(previewMuted ? 0f : 1f);
+            previewPlayer.setRepeatMode(previewRepeatEnabled ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
             previewPlayer.addListener(new Player.Listener() {
                 @Override public void onPlaybackStateChanged(int state) {
                     if (state == Player.STATE_READY) {
@@ -832,7 +873,9 @@ public final class HomeActivity extends Activity {
                 @Override public void onPlayerError(PlaybackException error) {
                     previewPlayPauseButton.setText("▶");
                     previewHandler.removeCallbacks(previewProgressUpdater);
-                    toast("تعذّر تشغيل هذا المصدر. جرّب جودة MP4 أخرى من قائمة الفيديو.");
+                    DownloadDiagnostics.recordExtraction(HomeActivity.this, previewSourceUrl,
+                            "فشل تشغيل المعاينة داخل Media3: " + error.getErrorCodeName());
+                    toast("تعذّر تشغيل المعاينة. أعد استخراج الرابط للحصول على جلسة تشغيل جديدة.");
                 }
             });
             previewPlayer.setMediaSource(playbackSource);
