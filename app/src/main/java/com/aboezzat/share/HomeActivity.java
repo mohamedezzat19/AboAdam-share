@@ -160,7 +160,7 @@ public final class HomeActivity extends Activity {
     };
     private TextView extractedPreviewTitle;
     private TextView extractedPreviewSource;
-    private VideoView extractedPreviewVideo;
+    private String activePreviewKey = "";
     private TextView previewPlayButton;
     private LinearLayout qualityOptionsPanel;
     private EditText downloaderUrlInput;
@@ -257,10 +257,10 @@ public final class HomeActivity extends Activity {
     @Override protected void onPause() {
         unregisterTransferEvents();
         // Do not leave the inline preview audio session playing behind another screen.
-        if (extractedPreviewVideo != null) {
-            try {
-                if (extractedPreviewVideo.isPlaying()) extractedPreviewVideo.pause();
-            } catch (Exception ignored) { }
+        if (previewPlayer != null) {
+            try { previewPlayer.pause(); } catch (Exception ignored) { }
+            previewPlayPauseButton.setText("▶");
+            previewHandler.removeCallbacks(previewProgressUpdater);
         }
         super.onPause();
     }
@@ -283,9 +283,7 @@ public final class HomeActivity extends Activity {
         }
         previewHandler.removeCallbacks(previewTask);
         stopPreviewPulse();
-        if (extractedPreviewVideo != null) {
-            try { extractedPreviewVideo.stopPlayback(); } catch (Exception ignored) { }
-        }
+        releasePreviewPlayer();
         if (webShareServer != null) webShareServer.close();
         super.onDestroy();
     }
@@ -620,9 +618,7 @@ public final class HomeActivity extends Activity {
         extractedPreviewCard.addView(seekRow, new LinearLayout.LayoutParams(-1, -2));
         previewSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                if (fromUser && extractedPreviewVideo != null) {
-                    try { extractedPreviewVideo.seekTo(progress); } catch (Exception ignored) { }
-                }
+                if (fromUser && previewPlayer != null) previewPlayer.seekTo(progress);
             }
             @Override public void onStartTrackingTouch(SeekBar bar) {
                 previewHandler.removeCallbacks(previewProgressUpdater);
@@ -788,55 +784,102 @@ public final class HomeActivity extends Activity {
             return;
         }
         extractedPreviewCard.setVisibility(View.VISIBLE);
-        if (extractedPreviewVideo.getTag() == null
-                || !previewMediaUrl.equals(extractedPreviewVideo.getTag())) {
-            extractedPreviewVideo.setTag(previewMediaUrl);
+        String key = previewMediaUrl + "|" + previewAudioUrl;
+        if (previewPlayer == null || !key.equals(activePreviewKey)) {
+            activePreviewKey = key;
             preparePreviewPlayer();
         } else {
-            try {
-                extractedPreviewVideo.start();
-                previewPlayPauseButton.setText("Ⅱ");
-                previewHandler.removeCallbacks(previewProgressUpdater);
-                previewHandler.post(previewProgressUpdater);
-            } catch (Exception ignored) { }
+            previewPlayer.play();
+            previewPlayPauseButton.setText("Ⅱ");
+            previewHandler.removeCallbacks(previewProgressUpdater);
+            previewHandler.post(previewProgressUpdater);
         }
     }
 
     private void showAudioChoices(String sourceUrl) {
         if (sourceUrl == null || sourceUrl.trim().isEmpty()) return;
-        // One tap on the music button starts audio-format discovery. The extractor
-        // presents the real available audio choices when it has them; no fake MP3
-        // choice is shown before the source has been inspected.
         SocialMediaDownloadFlow.startAudioOnly(this, sourceUrl);
     }
 
+    @androidx.annotation.OptIn(markerClass = UnstableApi.class)
     private void preparePreviewPlayer() {
         if (previewMediaUrl == null || previewMediaUrl.trim().isEmpty()
-                || extractedPreviewVideo == null) return;
+                || extractedPreviewPlayerView == null) return;
         try {
-            extractedPreviewVideo.setVisibility(View.VISIBLE);
-            extractedPreviewVideo.setOnPreparedListener(player -> {
-                activePreviewPlayer = player;
-                player.setVolume(previewMuted ? 0f : 1f, previewMuted ? 0f : 1f);
-                player.setLooping(false);
-                player.start();
-                previewPlayPauseButton.setText("Ⅱ");
-                previewHandler.removeCallbacks(previewProgressUpdater);
-                previewHandler.post(previewProgressUpdater);
+            releasePreviewPlayer();
+            DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
+                    .setAllowCrossProtocolRedirects(true)
+                    .setConnectTimeoutMs(7000)
+                    .setReadTimeoutMs(12000)
+                    .setDefaultRequestProperties(previewMediaHeaders);
+            DefaultDataSource.Factory dataFactory = new DefaultDataSource.Factory(this, httpFactory);
+            DefaultMediaSourceFactory mediaFactory = new DefaultMediaSourceFactory(dataFactory);
+            MediaSource videoSource = mediaFactory.createMediaSource(
+                    MediaItem.fromUri(Uri.parse(previewMediaUrl)));
+            MediaSource playbackSource = videoSource;
+            if (previewAudioUrl != null && !previewAudioUrl.trim().isEmpty()
+                    && !previewAudioUrl.equals(previewMediaUrl)) {
+                MediaSource audioSource = mediaFactory.createMediaSource(
+                        MediaItem.fromUri(Uri.parse(previewAudioUrl)));
+                playbackSource = new MergingMediaSource(true, true, videoSource, audioSource);
+            }
+            previewPlayer = new ExoPlayer.Builder(this).build();
+            extractedPreviewPlayerView.setPlayer(previewPlayer);
+            previewPlayer.setVolume(previewMuted ? 0f : 1f);
+            previewPlayer.addListener(new Player.Listener() {
+                @Override public void onPlaybackStateChanged(int state) {
+                    if (state == Player.STATE_READY) {
+                        previewPlayPauseButton.setText(previewPlayer.isPlaying() ? "Ⅱ" : "▶");
+                        previewHandler.removeCallbacks(previewProgressUpdater);
+                        previewHandler.post(previewProgressUpdater);
+                    } else if (state == Player.STATE_ENDED) {
+                        previewPlayPauseButton.setText("↻");
+                        previewHandler.removeCallbacks(previewProgressUpdater);
+                    }
+                }
+                @Override public void onIsPlayingChanged(boolean isPlaying) {
+                    previewPlayPauseButton.setText(isPlaying ? "Ⅱ" : "▶");
+                    if (isPlaying) {
+                        previewHandler.removeCallbacks(previewProgressUpdater);
+                        previewHandler.post(previewProgressUpdater);
+                    } else previewHandler.removeCallbacks(previewProgressUpdater);
+                }
+                @Override public void onPlayerError(PlaybackException error) {
+                    previewPlayPauseButton.setText("▶");
+                    previewHandler.removeCallbacks(previewProgressUpdater);
+                    toast("تعذّر تشغيل هذا المصدر. جرّب جودة MP4 أخرى من قائمة الفيديو.");
+                }
             });
-            extractedPreviewVideo.setOnErrorListener((player, what, extra) -> {
-                activePreviewPlayer = null;
-                previewHandler.removeCallbacks(previewProgressUpdater);
-                extractedPreviewVideo.setVisibility(View.GONE);
-                extractedPreviewVideo.setTag(null);
-                toast("تعذّر تشغيل معاينة الفيديو بهذا المسار.");
-                return true;
-            });
-            extractedPreviewVideo.setVideoURI(Uri.parse(previewMediaUrl), previewMediaHeaders);
+            previewPlayer.setMediaSource(playbackSource);
+            previewPlayer.prepare();
+            previewPlayer.play();
         } catch (Exception error) {
-            extractedPreviewVideo.setVisibility(View.GONE);
-            extractedPreviewVideo.setTag(null);
-            toast("تعذّر تجهيز معاينة الفيديو.");
+            releasePreviewPlayer();
+            toast("تعذّر تجهيز مشغل الفيديو لهذا الرابط.");
+            android.util.Log.e("AboAdamPreview", "Media3 preview prepare failed", error);
+        }
+    }
+
+    private void releasePreviewPlayer() {
+        previewHandler.removeCallbacks(previewProgressUpdater);
+        if (previewPlayer != null) {
+            try { previewPlayer.stop(); } catch (Exception ignored) { }
+            try { previewPlayer.release(); } catch (Exception ignored) { }
+            previewPlayer = null;
+        }
+        if (extractedPreviewPlayerView != null) extractedPreviewPlayerView.setPlayer(null);
+        activePreviewKey = "";
+    }
+
+    private void openPreviewSource() {
+        String source = previewSourceUrl == null || previewSourceUrl.trim().isEmpty()
+                ? previewRequestedUrl : previewSourceUrl;
+        if (source == null || source.trim().isEmpty()) return;
+        try {
+            Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(source));
+            startActivity(Intent.createChooser(view, "فتح رابط المصدر"));
+        } catch (Exception error) {
+            toast("تعذّر فتح رابط المصدر.");
         }
     }
 
