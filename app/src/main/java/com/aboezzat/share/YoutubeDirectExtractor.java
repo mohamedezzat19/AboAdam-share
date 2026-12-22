@@ -137,16 +137,14 @@ public final class YoutubeDirectExtractor {
                 // Send the manifest as one item so Receiver/Media3 can keep its
                 // audio/video playlists synchronized while the broadcast continues.
                 if (info.getStreamType() == StreamType.LIVE_STREAM) {
+                    boolean hasArabicLiveAudio = false;
+                    List<AudioStream> liveAudio = info.getAudioStreams();
+                    if (liveAudio != null) for (AudioStream track : liveAudio)
+                        if (track != null && isArabicAudio(track)) { hasArabicLiveAudio = true; break; }
                     String liveHlsUrl = info.getHlsUrl();
-                    if (isHttp(liveHlsUrl)) {
+                    if (hasArabicLiveAudio && isHttp(liveHlsUrl)) {
                         videoUrl = liveHlsUrl;
-                        quality = "بث مباشر HLS";
-                    } else {
-                        String liveDashUrl = info.getDashMpdUrl();
-                        if (isHttp(liveDashUrl)) {
-                            videoUrl = liveDashUrl;
-                            quality = "بث مباشر DASH احتياطي";
-                        }
+                        quality = "بث مباشر HLS • صوت عربي";
                     }
                     if (videoUrl == null) {
                         throw new IOException("تعذر استخراج قائمة تشغيل HLS صالحة لبث YouTube المباشر");
@@ -159,34 +157,20 @@ public final class YoutubeDirectExtractor {
 
                 List<AudioStream> audioStreams = new ArrayList<>(info.getAudioStreams());
                 audioStreams.removeIf(stream -> stream == null || !stream.isUrl()
-                        || stream.getContent() == null || !isHttp(stream.getContent()));
+                        || stream.getContent() == null || !isHttp(stream.getContent())
+                        || !isArabicAudio(stream));
 
-                if (!videoOnly.isEmpty() && !audioStreams.isEmpty()) {
-                    VideoStream video = chooseStableVideo(videoOnly);
-                    AudioStream audio = choosePreferredAudio(audioStreams);
-                    videoUrl = video.getContent();
-                    audioUrl = audio.getContent();
-                    quality = video.getResolution() + " (صوت عربي مفضل + فيديو منفصل)";
-                    Log.i(TAG, "Selected YouTube audio: language="
-                            + audioLanguage(audio) + ", trackType=" + audio.getAudioTrackType()
-                            + ", bitrate=" + audio.getAverageBitrate());
-                } else {
-                    // Progressive renditions already contain both video and audio.
-                    // Use the best stable progressive rendition if separate tracks
-                    // are not both available.
-                    List<VideoStream> combined = new ArrayList<>(info.getVideoStreams());
-                    combined.removeIf(stream -> !isUsableVideoStream(stream)
-                            || !stream.isUrl() || stream.getContent() == null
-                            || !isHttp(stream.getContent()));
-                    if (!combined.isEmpty()) {
-                        VideoStream selected = chooseStableVideo(combined);
-                        videoUrl = selected.getContent();
-                        quality = selected.getResolution() + " (صوت وصورة مدمجان)";
-                    } else if (info.getHlsUrl() != null && isHttp(info.getHlsUrl())) {
-                        videoUrl = info.getHlsUrl();
-                        quality = "HLS تلقائي";
-                    }
+                if (videoOnly.isEmpty() || audioStreams.isEmpty()) {
+                    throw new IOException("لم يتوفر فيديو مرتبط بمسار صوت عربي مؤكد؛ تم استبعاد المسارات الإنجليزية أو مجهولة اللغة");
                 }
+                VideoStream video = chooseStableVideo(videoOnly);
+                AudioStream audio = choosePreferredAudio(audioStreams);
+                videoUrl = video.getContent();
+                audioUrl = audio.getContent();
+                quality = video.getResolution() + " (صوت عربي فقط)";
+                Log.i(TAG, "Selected Arabic YouTube audio: language="
+                        + audioLanguage(audio) + ", trackType=" + audio.getAudioTrackType()
+                        + ", bitrate=" + audio.getAverageBitrate());
                 }
 
                 if (videoUrl == null) throw new IOException(
@@ -246,7 +230,7 @@ public final class YoutubeDirectExtractor {
                 StreamInfo info = StreamInfo.getInfo(canonicalPageUrl);
                 List<AudioStream> streams = new ArrayList<>(info.getAudioStreams());
                 streams.removeIf(stream -> stream == null || !stream.isUrl()
-                        || !isHttp(stream.getContent()));
+                        || !isHttp(stream.getContent()) || !isArabicAudio(stream));
                 streams.sort(Comparator.comparingInt(AudioStream::getAverageBitrate).reversed());
                 List<QualityOption> options = new ArrayList<>();
                 for (AudioStream stream : streams) {
@@ -282,52 +266,36 @@ public final class YoutubeDirectExtractor {
                 List<QualityOption> options = new ArrayList<>();
 
                 if (info.getStreamType() == StreamType.LIVE_STREAM) {
-                    String liveUrl = isHttp(info.getHlsUrl()) ? info.getHlsUrl() : info.getDashMpdUrl();
-                    if (!isHttp(liveUrl)) throw new IOException("تعذر استخراج رابط بث YouTube مباشر");
-                    // Keep the master playlist as the safest default: it owns live A/V
-                    // synchronization and lets Media3 adapt without stale rendition URLs.
-                    options.add(new QualityOption(liveUrl, null, info.getName(), "بث مباشر تلقائي"));
-                    if (isHttp(info.getHlsUrl())) {
-                        List<QualityOption> verifiedLiveQualities =
-                                extractVerifiedLiveHlsQualities(info.getHlsUrl(), info.getName());
-                        options.addAll(verifiedLiveQualities);
-                    }
+                    boolean hasArabicLiveAudio = false;
+                    List<AudioStream> liveAudio = info.getAudioStreams();
+                    if (liveAudio != null) for (AudioStream track : liveAudio)
+                        if (track != null && isArabicAudio(track)) { hasArabicLiveAudio = true; break; }
+                    String liveUrl = isHttp(info.getHlsUrl()) ? info.getHlsUrl() : null;
+                    if (!hasArabicLiveAudio || !isHttp(liveUrl))
+                        throw new IOException("تم استبعاد البث المباشر لعدم تأكيد وجود مسار صوت عربي");
+                    options.add(new QualityOption(liveUrl, null, info.getName(),
+                            "بث مباشر تلقائي • صوت عربي مؤكد"));
                 } else {
                     List<VideoStream> videoOnly = new ArrayList<>(info.getVideoOnlyStreams());
                     videoOnly.removeIf(stream -> !isUsableVideoStream(stream)
                             || !stream.isUrl() || !isHttp(stream.getContent()));
                     List<AudioStream> audioStreams = new ArrayList<>(info.getAudioStreams());
                     audioStreams.removeIf(stream -> stream == null || !stream.isUrl()
-                            || !isHttp(stream.getContent()));
+                            || !isHttp(stream.getContent()) || !isArabicAudio(stream));
 
-                    boolean separateAudio = !videoOnly.isEmpty() && !audioStreams.isEmpty();
-                    List<VideoStream> candidates;
-                    String audioUrl = null;
-                    if (separateAudio) {
-                        candidates = videoOnly;
-                        audioUrl = choosePreferredAudio(audioStreams).getContent();
-                    } else {
-                        candidates = new ArrayList<>(info.getVideoStreams());
-                        candidates.removeIf(stream -> !isUsableVideoStream(stream)
-                                || !stream.isUrl() || !isHttp(stream.getContent()));
+                    if (videoOnly.isEmpty() || audioStreams.isEmpty()) {
+                        throw new IOException("لا توجد جودات فيديو مرتبطة بمسار صوت عربي مؤكد؛ تم استبعاد الإنجليزية واللغة غير المحددة");
                     }
-
-                    List<VideoStream> selected = chooseDistinctStableQualities(candidates);
+                    String audioUrl = choosePreferredAudio(audioStreams).getContent();
+                    List<VideoStream> selected = chooseDistinctStableQualities(videoOnly);
                     for (VideoStream stream : selected) {
                         String resolution = stream.getResolution();
                         if (resolution == null || resolution.trim().isEmpty()) {
                             int height = videoHeight(stream);
                             resolution = height > 0 ? height + "p" : "جودة متاحة";
                         }
-                        String label = resolution + (separateAudio
-                                ? " (الصوت المفضل مرفق)" : " (صوت وصورة)");
                         options.add(new QualityOption(stream.getContent(), audioUrl,
-                                info.getName(), label));
-                    }
-
-                    if (options.isEmpty() && isHttp(info.getHlsUrl())) {
-                        options.add(new QualityOption(info.getHlsUrl(), null,
-                                info.getName(), "HLS تلقائي"));
+                                info.getName(), resolution + " (صوت عربي مؤكد)"));
                     }
                 }
 
@@ -558,8 +526,8 @@ public final class YoutubeDirectExtractor {
     }
 
     /**
-     * User preference: Arabic audio first, then the original-language track.
-     * Bitrate is used only to choose the best rendition within the same priority.
+     * Arabic audio is mandatory. Callers must filter unsupported language tracks first.
+     * Bitrate only chooses the best rendition among verified Arabic tracks.
      */
     private static AudioStream choosePreferredAudio(List<AudioStream> streams) {
         List<AudioStream> candidates = new ArrayList<>(streams);
@@ -570,9 +538,7 @@ public final class YoutubeDirectExtractor {
     }
 
     private static int audioPriority(AudioStream stream) {
-        if (isArabicAudio(stream)) return 0;
-        if (stream.getAudioTrackType() == AudioTrackType.ORIGINAL) return 1;
-        return 2;
+        return isArabicAudio(stream) ? 0 : Integer.MAX_VALUE;
     }
 
     private static boolean isArabicAudio(AudioStream stream) {
