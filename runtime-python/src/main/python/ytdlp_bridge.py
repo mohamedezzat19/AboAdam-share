@@ -282,18 +282,31 @@ def _chapters(info):
 
 
 def _audio_language_priority(item):
-    """Prefer Arabic audio tracks when an extractor exposes language metadata."""
+    """Prefer Arabic audio tracks using every language hint exposed by yt-dlp."""
     if not isinstance(item, dict):
         return 1
     language = _safe_language(item.get("language")).lower().replace("_", "-")
     if language == "ar" or language.startswith("ar-"):
         return 0
+    track = item.get("audio_track")
+    track_hints = []
+    if isinstance(track, dict):
+        for key in ("id", "name", "display_name", "displayName", "language"):
+            value = track.get(key)
+            if value is not None:
+                track_hints.append(_safe_text(value))
+    elif track is not None:
+        track_hints.append(_safe_text(track))
     hints = " ".join((
         _safe_text(item.get("format_note")),
         _safe_text(item.get("format_id")),
+        _safe_text(item.get("format")),
         _safe_text(item.get("language")),
-    )).lower()
-    if "arabic" in hints or "العربية" in hints or "عربي" in hints:
+        _safe_text(item.get("language_preference")),
+        " ".join(track_hints),
+    )).lower().replace("_", "-")
+    if ("arabic" in hints or "العربية" in hints or "عربي" in hints
+            or re.search(r"(?:^|[^a-z0-9])ar(?:-[a-z0-9]+)?(?:$|[^a-z0-9])", hints)):
         return 0
     return 1
 
