@@ -2080,6 +2080,9 @@ public final class HomeActivity extends Activity {
                                 videoChoices = choices == null ? java.util.Collections.emptyList()
                                         : new java.util.ArrayList<>(choices);
                                 audioAvailableForPreview = audioAvailable;
+                                // Start collecting audio qualities in the background as soon as
+                                // video formats are ready; opening the music tab only displays cache.
+                                SocialMediaDownloadFlow.preloadAudio(HomeActivity.this, value);
                                 if (qualityOptionsDialog != null && qualityOptionsDialog.isShowing()
                                         && !videoChoices.isEmpty())
                                     showQualityOptions(videoChoices, audioAvailableForPreview, value);
