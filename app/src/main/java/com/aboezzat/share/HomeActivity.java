@@ -51,6 +51,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.VideoView;
 import android.widget.MediaController;
@@ -117,7 +118,14 @@ public final class HomeActivity extends Activity {
     private TextView linkPreviewPlaceholder;
     private TextView linkPreviewTitle;
     private TextView linkPreviewDuration;
-    private FrameLayout extractedPreviewCard;
+    private LinearLayout extractedPreviewCard;
+    private SeekBar previewSeekBar;
+    private TextView previewTimeText;
+    private TextView previewDurationText;
+    private TextView previewPlayPauseButton;
+    private TextView previewMuteButton;
+    private android.media.MediaPlayer activePreviewPlayer;
+    private boolean previewMuted;
     private TextView extractedPreviewTitle;
     private TextView extractedPreviewSource;
     private VideoView extractedPreviewVideo;
@@ -127,7 +135,7 @@ public final class HomeActivity extends Activity {
     private android.animation.ValueAnimator previewPulseAnimator;
     private String previewMediaUrl = "";
     private java.util.Map<String, String> previewMediaHeaders = java.util.Collections.emptyMap();
-    private MediaController extractedPreviewControls;
+
     private String previewRequestedUrl = "";
     private final Handler previewHandler = new Handler(Looper.getMainLooper());
     private final Runnable previewTask = new Runnable() {
@@ -406,13 +414,13 @@ public final class HomeActivity extends Activity {
         brandRow.addView(brand);
         View brandSpacer = new View(this);
         brandRow.addView(brandSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        TextView menu = text("⋮", 27, MUTED, true);
+        TextView menu = text("☰", 22, MUTED, true);
         menu.setGravity(Gravity.CENTER);
         menu.setContentDescription("فتح قائمة Downloader");
         menu.setBackground(round(SURFACE_2, 12, Color.rgb(48, 67, 96)));
         menu.setFocusable(true);
         menu.setOnClickListener(v -> showDownloaderDrawer());
-        LinearLayout.LayoutParams menuParams = new LinearLayout.LayoutParams(dp(34), dp(30));
+        LinearLayout.LayoutParams menuParams = new LinearLayout.LayoutParams(dp(38), dp(32));
         menuParams.leftMargin = dp(4);
         brandRow.addView(menu, menuParams);
         page.addView(brandRow, params(-1, dp(32), 0, 0, 0, 1));
@@ -429,14 +437,14 @@ public final class HomeActivity extends Activity {
         url.setSingleLine(true);
         url.setTextColor(TEXT);
         url.setHintTextColor(Color.rgb(126, 129, 139));
-        url.setTextSize(16);
+        url.setTextSize(14);
         url.setHint("ألصق رابط الفيديو هنا");
         url.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         url.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         url.setBackgroundColor(Color.TRANSPARENT);
         url.setPadding(dp(8), 0, dp(8), 0);
-        inputRow.addView(url, new LinearLayout.LayoutParams(0, dp(21), 1f));
+        inputRow.addView(url, new LinearLayout.LayoutParams(0, dp(19), 1f));
 
         TextView clear = text("×", 22, MUTED, true);
         clear.setGravity(Gravity.CENTER);
@@ -465,7 +473,7 @@ public final class HomeActivity extends Activity {
         searchParams.setMargins(dp(7), 0, dp(2), 0);
         inputRow.addView(search, searchParams);
         search.setOnClickListener(v -> startDownloadFromInput(url));
-        page.addView(inputRow, params(-1, dp(26), 0, 0, 0, 4));
+        page.addView(inputRow, params(-1, dp(24), 0, 0, 0, 3));
 
         linkPreviewCard = new LinearLayout(this);
         linkPreviewCard.setOrientation(LinearLayout.VERTICAL);
@@ -492,15 +500,12 @@ public final class HomeActivity extends Activity {
         linkPreviewTitle.setShadowLayer(dp(3), 0, dp(1), Color.BLACK);
         linkPreviewTitle.setPadding(dp(12), dp(10), dp(12), dp(10));
         linkPreviewTitle.setBackground(new android.graphics.drawable.ColorDrawable(0x66000000));
-        FrameLayout.LayoutParams titleOverlay = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.LEFT);
-        previewStage.addView(linkPreviewTitle, titleOverlay);
+        linkPreviewTitle.setVisibility(View.GONE);
 
         linkPreviewDuration = text("", 12, Color.WHITE, true);
         linkPreviewDuration.setPadding(dp(8), dp(5), dp(8), dp(5));
         linkPreviewDuration.setBackground(round(0x99000000, 8, Color.TRANSPARENT));
-        FrameLayout.LayoutParams durationOverlay = new FrameLayout.LayoutParams(-2, -2, Gravity.RIGHT | Gravity.BOTTOM);
-        durationOverlay.setMargins(0, 0, dp(10), dp(10));
-        previewStage.addView(linkPreviewDuration, durationOverlay);
+        linkPreviewDuration.setVisibility(View.GONE);
 
         LinearLayout mediaActions = new LinearLayout(this);
         mediaActions.setOrientation(LinearLayout.HORIZONTAL);
@@ -509,18 +514,18 @@ public final class HomeActivity extends Activity {
         ImageView videoAction = new ImageView(this);
         videoAction.setImageResource(R.drawable.ic_share_video);
         videoAction.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        videoAction.setPadding(dp(15), dp(15), dp(15), dp(15));
+        videoAction.setPadding(dp(9), dp(9), dp(9), dp(9));
         videoAction.setContentDescription("جودات الفيديو");
-        videoAction.setBackground(round(SURFACE_2, 18, Color.rgb(40, 46, 65)));
-        mediaActions.addView(videoAction, new LinearLayout.LayoutParams(dp(62), dp(62)));
+        videoAction.setBackground(round(0xDD19263F, 13, Color.rgb(65, 87, 125)));
+        mediaActions.addView(videoAction, new LinearLayout.LayoutParams(dp(42), dp(42)));
         videoAction.setOnClickListener(v -> showQualityOptions(videoChoices, audioAvailableForPreview, previewRequestedUrl));
         ImageView audioAction = new ImageView(this);
         audioAction.setImageResource(R.drawable.ic_share_music);
         audioAction.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        audioAction.setPadding(dp(15), dp(15), dp(15), dp(15));
+        audioAction.setPadding(dp(9), dp(9), dp(9), dp(9));
         audioAction.setContentDescription("جودات الصوت");
-        audioAction.setBackground(round(SURFACE_2, 18, Color.rgb(40, 46, 65)));
-        LinearLayout.LayoutParams audioLp = new LinearLayout.LayoutParams(dp(62), dp(62));
+        audioAction.setBackground(round(0xDD19263F, 13, Color.rgb(65, 87, 125)));
+        LinearLayout.LayoutParams audioLp = new LinearLayout.LayoutParams(dp(42), dp(42));
         audioLp.leftMargin = dp(8);
         mediaActions.addView(audioAction, audioLp);
         audioAction.setOnClickListener(v -> showAudioChoices(previewRequestedUrl));
