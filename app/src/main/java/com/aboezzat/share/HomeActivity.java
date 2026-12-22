@@ -857,7 +857,10 @@ public final class HomeActivity extends Activity {
         if (source == null || source.trim().isEmpty()) return;
         try {
             Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(source));
-            startActivity(Intent.createChooser(view, "فتح رابط المصدر"));
+            try { startActivity(view); }
+            catch (Exception noHandler) {
+                startActivity(Intent.createChooser(view, "فتح رابط المصدر"));
+            }
         } catch (Exception error) {
             toast("تعذّر فتح رابط المصدر.");
         }
@@ -2030,8 +2033,7 @@ public final class HomeActivity extends Activity {
         if (previewVideoTitleBelow != null)
             previewVideoTitleBelow.setText(previewTitleValue);
         if (previewSourceBelow != null) {
-            String host = Uri.parse(sourceUrl).getHost();
-            previewSourceBelow.setText("المصدر: " + (host == null ? sourceUrl : host) + "  •  فتح الرابط ↗");
+            previewSourceBelow.setText("المصدر: " + sourceUrl + "  ↗");
         }
         if (changed) {
             releasePreviewPlayer();
