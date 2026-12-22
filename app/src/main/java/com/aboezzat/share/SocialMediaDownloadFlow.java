@@ -145,7 +145,7 @@ final class SocialMediaDownloadFlow {
     }
 
     interface PreviewListener {
-        void onPreviewReady(String title, String thumbnailUrl, String mediaUrl, Map<String, String> headers);
+        void onPreviewReady(String title, String thumbnailUrl, String mediaUrl, String audioUrl, Map<String, String> headers);
         void onOptionsReady(List<FormatChoice> choices, boolean audioAvailable);
     }
 
@@ -242,11 +242,14 @@ final class SocialMediaDownloadFlow {
             final java.util.concurrent.atomic.AtomicBoolean previewDelivered =
                     new java.util.concurrent.atomic.AtomicBoolean(false);
             combinedListener = new PreviewListener() {
+                private final java.util.Set<String> deliveredPreviewKeys =
+                        java.util.concurrent.ConcurrentHashMap.newKeySet();
                 @Override public void onPreviewReady(String title, String thumbnailUrl,
-                        String mediaUrl, Map<String, String> headers) {
-                    if (mediaUrl == null || mediaUrl.trim().isEmpty()
-                            || !previewDelivered.compareAndSet(false, true)) return;
-                    previewListener.onPreviewReady(title, thumbnailUrl, mediaUrl, headers);
+                        String mediaUrl, String audioUrl, Map<String, String> headers) {
+                    if (mediaUrl == null || mediaUrl.trim().isEmpty()) return;
+                    String key = mediaUrl + "|" + (audioUrl == null ? "" : audioUrl);
+                    if (!deliveredPreviewKeys.add(key)) return;
+                    previewListener.onPreviewReady(title, thumbnailUrl, mediaUrl, audioUrl, headers);
                 }
                 @Override public void onOptionsReady(List<FormatChoice> choices, boolean audioAvailable) {
                     previewListener.onOptionsReady(choices, audioAvailable);
@@ -260,7 +263,7 @@ final class SocialMediaDownloadFlow {
                     headers.put("Referer", pageUrl);
                     MAIN.post(() -> {
                         if (!activity.isFinishing()) fastListener.onPreviewReady(
-                                "", "", videoUrl, headers);
+                                "", "", videoUrl, audioUrl, headers);
                     });
                 }
                 @Override public void onError(String reason) {
@@ -1744,7 +1747,7 @@ final class SocialMediaDownloadFlow {
                             previewOption.title == null ? "" : previewOption.title,
                             PENDING_METADATA.containsKey(referer)
                                     ? PENDING_METADATA.get(referer).thumbnailUrl : "",
-                            previewOption.video, previewOption.headers);
+                            previewOption.video, previewOption.audio, previewOption.headers);
                 } catch (Exception ignored) { }
             }
             ArrayList<Option> retained = new ArrayList<>(options);
