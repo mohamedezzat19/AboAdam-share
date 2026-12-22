@@ -73,7 +73,7 @@ final class UniversalBrowserCapture {
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
-        settings.setMediaPlaybackRequiresUserGesture(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setLoadsImagesAutomatically(true);
         ExtractorPreferences.configure(activity, webView, userAgentOverride);
         CookieManager cookies = CookieManager.getInstance();
