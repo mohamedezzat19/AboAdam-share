@@ -596,6 +596,10 @@ public final class HomeActivity extends Activity {
             @Override public void onTextChanged(CharSequence value, int start, int before, int count) {
                 previewRequestedUrl = "";
                 previewMediaUrl = "";
+                if (extractedPreviewVideo != null) {
+                    try { extractedPreviewVideo.pause(); } catch (Exception ignored) { }
+                    extractedPreviewVideo.setTag(null);
+                }
                 videoChoices = java.util.Collections.emptyList();
                 audioAvailableForPreview = false;
                 qualityOptionsPanel.setVisibility(View.GONE);
