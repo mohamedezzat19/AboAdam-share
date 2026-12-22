@@ -48,7 +48,7 @@ final class ExtractorSettingsDialog {
 
         TextView title = text(activity, "إعدادات الاستخراج", 21, TEXT, true);
         root.addView(title);
-        TextView subtitle = text(activity, "تحكم في المحركات والمتصفح وترتيب المحاولات لكل منصة", 12, MUTED, false);
+        TextView subtitle = text(activity, "تحكم في تشغيل المحركات والمتصفح لكل منصة؛ المحركات المفعّلة تعمل بالتوازي", 12, MUTED, false);
         LinearLayout.LayoutParams sub = params();
         sub.topMargin = dp(activity, 5);
         root.addView(subtitle, sub);
@@ -57,12 +57,8 @@ final class ExtractorSettingsDialog {
                 "يعرض صفحة أي منصة لتتفاعل مع «متابعة على الويب» أو تسجّل الدخول بنفسك.",
                 prefs.getBoolean("browser_visible", false), value -> prefs.edit().putBoolean("browser_visible", value).apply());
 
-        addSwitchCard(activity, root, "تذكّر المحرك الناجح لكل منصة",
-                "يسجّل النجاح بعد التحقق من رابط الوسائط، ويمكن استخدامه لترتيب محاولات المنصة لاحقًا.",
-                prefs.getBoolean("learn_success", true), value -> prefs.edit().putBoolean("learn_success", value).apply());
-
-        addActionCard(activity, root, "ترتيب المحركات", "ست خانات مستقلة لكل منصة، بدون تكرار المحرك.",
-                "تخصيص الترتيب", () -> showPlatformPicker(activity, prefs));
+        addActionCard(activity, root, "تشغيل المحركات", "فعّل أو أوقف كل محرك فقط؛ جميع المحركات المفعّلة تعمل في نفس الوقت بالتوازي.",
+                "إعداد المحركات", () -> showPlatformPicker(activity, prefs));
 
         addActionCard(activity, root, "ملفات Cookies لتسجيل الدخول",
                 "استورد ملف cookies.txt بصيغة Netscape للمواقع التي تتطلب تسجيل الدخول، مثل حسابك في يوتيوب.",
@@ -177,33 +173,33 @@ final class ExtractorSettingsDialog {
     private static void showPlatformPicker(Activity a, SharedPreferences prefs) {
         LinearLayout panel = new LinearLayout(a);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(a, 16), dp(a, 12), dp(a, 16), dp(a, 10));
+        panel.setPadding(dp(a, 14), dp(a, 12), dp(a, 14), dp(a, 12));
+        panel.setBackgroundColor(BG);
 
-        TextView note = text(a, "اسحب أي محرك مباشرة إلى مكانه الجديد. الترتيب العام يعمل على كل المنصات، ويمكن تخصيص ترتيب مستقل لأي منصة.", 12, MUTED, false);
+        TextView note = text(a,
+                "شغّل أو أوقف المحركات فقط. كل المحركات المفعّلة تبدأ معًا بالتوازي، ولا يوجد ترتيب للمحاولات.",
+                12, MUTED, false);
+        note.setLineSpacing(dp(a, 2), 1f);
         panel.addView(note);
 
         final String[] currentKey = {"global"};
-        final ArrayList<String>[] currentOrder = new ArrayList[]{readOrder(prefs.getString("order_global", ""))};
-        final TextView[] slots = new TextView[IDS.length];
-        final Switch[] engineSwitches = new Switch[IDS.length];
-        final TextView[] tabs = new TextView[KEYS.length];
-        final int[] dragging = {-1};
-
         android.widget.HorizontalScrollView platformScroll = new android.widget.HorizontalScrollView(a);
         platformScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout platformRow = new LinearLayout(a);
         platformRow.setOrientation(LinearLayout.HORIZONTAL);
         platformScroll.addView(platformRow);
-        LinearLayout.LayoutParams scrollParams = params();
-        scrollParams.topMargin = dp(a, 12);
-        panel.addView(platformScroll, scrollParams);
+        LinearLayout.LayoutParams platformParams = params();
+        platformParams.topMargin = dp(a, 10);
+        panel.addView(platformScroll, platformParams);
 
-        LinearLayout orderPanel = new LinearLayout(a);
-        orderPanel.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams orderParams = params();
-        orderParams.topMargin = dp(a, 8);
-        panel.addView(orderPanel, orderParams);
+        LinearLayout enginePanel = new LinearLayout(a);
+        enginePanel.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams enginePanelParams = params();
+        enginePanelParams.topMargin = dp(a, 8);
+        panel.addView(enginePanel, enginePanelParams);
 
+        final TextView[] tabs = new TextView[KEYS.length];
+        final Switch[] toggles = new Switch[IDS.length];
         Runnable refresh = () -> {
             for (int i = 0; i < tabs.length; i++) {
                 boolean selected = KEYS[i].equals(currentKey[0]);
@@ -212,18 +208,27 @@ final class ExtractorSettingsDialog {
                 tabs[i].setTextColor(TEXT);
             }
             for (int i = 0; i < IDS.length; i++) {
-                String id = currentOrder[0].get(i);
-                slots[i].setText((i + 1) + "    ⋮⋮    " + NAMES[indexOf(id)]);
-                Switch toggle = engineSwitches[i];
+                String id = IDS[i];
+                Switch toggle = toggles[i];
                 toggle.setOnCheckedChangeListener(null);
                 boolean enabled = isEngineEnabled(prefs, currentKey[0], id);
                 toggle.setChecked(enabled);
-                toggle.setText(enabled ? "مفعّل" : "متوقف");
+                toggle.setText(enabled ? "يعمل" : "متوقف");
                 toggle.setTextColor(enabled ? GREEN : MUTED);
                 toggle.setOnCheckedChangeListener((button, value) -> {
-                    prefs.edit().putBoolean(enabledKey(currentKey[0], id), value).apply();
-                    button.setText(value ? "مفعّل" : "متوقف");
-                    button.setTextColor(value ? GREEN : MUTED);
+                    String key = enabledKey(currentKey[0], id);
+                    if ("global".equals(currentKey[0])) {
+                        prefs.edit().putBoolean(key, value).apply();
+                    } else {
+                        boolean defaultEnabled = !"web_android".equals(id) && !"web_windows".equals(id);
+                        if (value && !prefs.getBoolean(enabledKey("global", id), defaultEnabled)) {
+                            prefs.edit().putBoolean(enabledKey("global", id), true)
+                                    .putBoolean(key, true).apply();
+                        } else {
+                            prefs.edit().putBoolean(key, value).apply();
+                        }
+                    }
+                    refresh.run();
                 });
             }
         };
@@ -232,85 +237,54 @@ final class ExtractorSettingsDialog {
             final int tabIndex = i;
             TextView tab = text(a, PLATFORMS[i], 12, TEXT, true);
             tab.setGravity(Gravity.CENTER);
-            tab.setPadding(dp(a, 13), dp(a, 10), dp(a, 13), dp(a, 10));
-            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
-            tp.rightMargin = dp(a, 7);
-            platformRow.addView(tab, tp);
+            tab.setPadding(dp(a, 12), dp(a, 9), dp(a, 12), dp(a, 9));
+            LinearLayout.LayoutParams tabParams = new LinearLayout.LayoutParams(-2, -2);
+            tabParams.rightMargin = dp(a, 6);
+            platformRow.addView(tab, tabParams);
             tabs[i] = tab;
             tab.setOnClickListener(v -> {
                 currentKey[0] = KEYS[tabIndex];
-                String raw = prefs.getString("order_" + currentKey[0], "");
-                if (raw == null || raw.trim().isEmpty()) raw = prefs.getString("order_global", "");
-                currentOrder[0] = readOrder(raw);
                 refresh.run();
             });
         }
 
         for (int i = 0; i < IDS.length; i++) {
-            final int targetIndex = i;
-            TextView slot = text(a, "", 14, TEXT, true);
-            slot.setPadding(dp(a, 15), dp(a, 17), dp(a, 15), dp(a, 17));
-            slot.setBackground(shape(CARD, 14, Color.rgb(51, 77, 106)));
-            slot.setGravity(Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams sp = params();
-            sp.topMargin = dp(a, 9);
-            LinearLayout engineRow = new LinearLayout(a);
-            engineRow.setOrientation(LinearLayout.HORIZONTAL);
-            engineRow.setGravity(Gravity.CENTER_VERTICAL);
-            engineRow.setPadding(dp(a, 10), dp(a, 3), dp(a, 10), dp(a, 3));
-            engineRow.setBackground(shape(CARD, 14, Color.rgb(51, 77, 106)));
-            orderPanel.addView(engineRow, sp);
-            engineRow.addView(slot, new LinearLayout.LayoutParams(0, -2, 1f));
-            slots[i] = slot;
-            Switch enabledSwitch = new Switch(a);
-            enabledSwitch.setShowText(false);
-            enabledSwitch.setThumbTintList(new ColorStateList(
+            LinearLayout row = new LinearLayout(a);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(a, 12), dp(a, 7), dp(a, 12), dp(a, 7));
+            row.setBackground(shape(CARD, 13, Color.rgb(51, 77, 106)));
+            LinearLayout.LayoutParams rowParams = params();
+            rowParams.topMargin = dp(a, 6);
+            enginePanel.addView(row, rowParams);
+
+            LinearLayout labels = new LinearLayout(a);
+            labels.setOrientation(LinearLayout.VERTICAL);
+            TextView name = text(a, NAMES[i], 14, TEXT, true);
+            TextView detail = text(a, "يعمل بالتوازي مع المحركات المفعّلة الأخرى", 10, MUTED, false);
+            labels.addView(name);
+            LinearLayout.LayoutParams detailParams = params();
+            detailParams.topMargin = dp(a, 2);
+            labels.addView(detail, detailParams);
+            row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
+
+            Switch toggle = new Switch(a);
+            toggle.setShowText(false);
+            toggle.setThumbTintList(new ColorStateList(
                     new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
                     new int[]{GREEN, Color.rgb(135, 150, 170)}));
-            enabledSwitch.setTrackTintList(new ColorStateList(
+            toggle.setTrackTintList(new ColorStateList(
                     new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
                     new int[]{Color.rgb(34, 125, 112), Color.rgb(65, 78, 98)}));
-            engineRow.addView(enabledSwitch);
-            engineSwitches[i] = enabledSwitch;
-            slot.setOnLongClickListener(v -> {
-                dragging[0] = targetIndex;
-                android.content.ClipData data = android.content.ClipData.newPlainText("extractor-index", String.valueOf(targetIndex));
-                v.startDragAndDrop(data, new View.DragShadowBuilder(v), null, 0);
-                return true;
-            });
-            engineRow.setOnDragListener((v, event) -> {
-                if (event.getAction() == android.view.DragEvent.ACTION_DROP) {
-                    int from = dragging[0];
-                    if (from >= 0 && from < currentOrder[0].size() && from != targetIndex) {
-                        String moved = currentOrder[0].remove(from);
-                        currentOrder[0].add(targetIndex, moved);
-                        prefs.edit().putString("order_" + currentKey[0], join(currentOrder[0])).apply();
-                        refresh.run();
-                    }
-                    dragging[0] = -1;
-                    return true;
-                }
-                if (event.getAction() == android.view.DragEvent.ACTION_DRAG_ENDED) {
-                    dragging[0] = -1;
-                    return true;
-                }
-                return event.getAction() == android.view.DragEvent.ACTION_DRAG_STARTED
-                        || event.getAction() == android.view.DragEvent.ACTION_DRAG_ENTERED
-                        || event.getAction() == android.view.DragEvent.ACTION_DRAG_EXITED
-                        || event.getAction() == android.view.DragEvent.ACTION_DRAG_LOCATION;
-            });
+            row.addView(toggle);
+            toggles[i] = toggle;
         }
         refresh.run();
 
-        new AlertDialog.Builder(a).setTitle("ترتيب محركات الاستخراج")
+        new AlertDialog.Builder(a).setTitle("محركات الاستخراج")
                 .setView(panel)
                 .setNegativeButton("إغلاق", null)
-                .setNeutralButton("استعادة الافتراضي", (d, w) -> {
-                    prefs.edit().remove("order_" + currentKey[0]).apply();
-                    String raw = prefs.getString("order_global", "");
-                    currentOrder[0] = readOrder(raw);
-                    refresh.run();
-                }).show();
+                .show();
     }
 
     private static void showAgentPicker(Activity a, SharedPreferences prefs) {
@@ -372,14 +346,13 @@ final class ExtractorSettingsDialog {
     }
 
     private static boolean isEngineEnabled(SharedPreferences prefs, String platform, String engine) {
-        // Browser capture is opt-in. This prevents a hidden WebView from opening
-        // just because the user disabled the other WebView profile/engine.
+        // A global OFF is a hard stop for every platform, even if an older
+        // platform-specific preference still says ON.
         boolean defaultEnabled = !"web_android".equals(engine) && !"web_windows".equals(engine);
-        String key = enabledKey(platform, engine);
-        if (prefs.contains(key)) return prefs.getBoolean(key, defaultEnabled);
-        if (!"global".equals(platform))
-            return prefs.getBoolean(enabledKey("global", engine), defaultEnabled);
-        return defaultEnabled;
+        boolean globalEnabled = prefs.getBoolean(enabledKey("global", engine), defaultEnabled);
+        if (!globalEnabled) return false;
+        if ("global".equals(platform)) return globalEnabled;
+        return prefs.getBoolean(enabledKey(platform, engine), globalEnabled);
     }
 
     private static ArrayList<String> readOrder(String raw) {
