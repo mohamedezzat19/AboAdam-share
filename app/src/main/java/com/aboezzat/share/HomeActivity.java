@@ -54,7 +54,6 @@ import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.VideoView;
-import android.widget.MediaController;
 import android.widget.Toast;
 
 import com.aboezzat.share.transfer.TransferForegroundService;
@@ -436,6 +435,19 @@ public final class HomeActivity extends Activity {
         menu.setBackground(round(SURFACE_2, 12, Color.rgb(48, 67, 96)));
         menu.setFocusable(true);
         menu.setOnClickListener(v -> showDownloaderDrawer());
+        final float[] drawerSwipeStartX = {0f};
+        brandRow.setOnTouchListener((view, event) -> {
+            if (event.getAction() == android.view.MotionEvent.ACTION_DOWN) {
+                drawerSwipeStartX[0] = event.getX();
+                return true;
+            }
+            if (event.getAction() == android.view.MotionEvent.ACTION_UP) {
+                float swipe = drawerSwipeStartX[0] - event.getX();
+                if (swipe > dp(48)) showDownloaderDrawer();
+                return true;
+            }
+            return true;
+        });
         LinearLayout.LayoutParams menuParams = new LinearLayout.LayoutParams(dp(38), dp(32));
         menuParams.leftMargin = dp(4);
         brandRow.addView(menu, menuParams);
