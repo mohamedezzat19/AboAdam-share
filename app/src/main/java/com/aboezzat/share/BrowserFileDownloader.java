@@ -169,7 +169,7 @@ final class BrowserFileDownloader {
 
     static void start(Activity activity, String url, String type, String hintedMime, String referer,
                       String contentTitle, String posterUrl, Map<String, String> capturedHeaders) {
-        startInternal(activity, url, type, hintedMime, referer, contentTitle, posterUrl, capturedHeaders, null, null);
+        startInternal(activity, url, type, hintedMime, referer, contentTitle, posterUrl, capturedHeaders, null, null, true);
     }
 
     static void retryDirect(Activity activity, JSONObject previous) {
@@ -178,12 +178,86 @@ final class BrowserFileDownloader {
                 previous.optString("mime", "video/mp4"),
                 previous.optString("referer", previous.optString("source_url", "")),
                 previous.optString("title", ""), previous.optString("poster", ""),
-                java.util.Collections.emptyMap(), previous.optLong("id", -1L), previous);
+                java.util.Collections.emptyMap(), previous.optLong("id", -1L), previous, true);
+    }
+
+    private static boolean looksLikeUnresolvedMediaPage(String target, String referer) {
+        if (target == null || referer == null || !target.equals(referer.trim())) return false;
+        if (!isHttpUrl(target) || isAdaptiveOrLive(target)) return false;
+        // File extensions identify normal direct downloads. Extensionless URLs
+        // shared as both source and media are treated as pages and inspected in WebView.
+        return extensionFromUrl(target).isEmpty();
+    }
+
+    private static void capturePageAndStartDownload(Activity activity, String pageUrl,
+            String type, String hintedMime, String contentTitle, String posterUrl,
+            Long resumeId, JSONObject resumeItem) {
+        DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                "تم اكتشاف أن الرابط المرسل صفحة مصدر وليس ملف وسائط؛ يجري التقاط رابط الفيديو الحقيقي من جلسة المتصفح.");
+        UniversalBrowserCapture.show(activity, pageUrl, new UniversalBrowserCapture.Callback() {
+            @Override public void onProgress(int attempt, int total, String label) {
+                DownloadDiagnostics.recordExtraction(activity, pageUrl, label);
+            }
+
+            @Override public void onCaptured(List<String> videoUrls,
+                    List<Map<String, String>> headersList, List<String> audioUrls,
+                    List<Map<String, String>> audioHeadersList) {
+                if (activity.isFinishing()) return;
+                boolean audioRequest = "audio".equalsIgnoreCase(type);
+                List<String> candidates = audioRequest ? audioUrls : videoUrls;
+                List<Map<String, String>> candidateHeaders = audioRequest
+                        ? audioHeadersList : headersList;
+                if (candidates == null || candidates.isEmpty()) {
+                    String reason = audioRequest
+                            ? "لم يعثر المتصفح على مسار صوت مباشر صالح في صفحة المصدر."
+                            : "لم يعثر المتصفح على مسار فيديو مباشر صالح في صفحة المصدر.";
+                    DownloadDiagnostics.recordExtraction(activity, pageUrl, reason);
+                    if (resumeId != null) updateFailed(activity.getApplicationContext(),
+                            resumeId, reason);
+                    activity.runOnUiThread(() -> DownloadDiagnostics.showLatest(activity));
+                    return;
+                }
+                String mediaUrl = candidates.get(0);
+                Map<String, String> headers = candidateHeaders != null
+                        && !candidateHeaders.isEmpty() && candidateHeaders.get(0) != null
+                        ? new LinkedHashMap<>(candidateHeaders.get(0))
+                        : new LinkedHashMap<>();
+                String title = contentTitle == null || contentTitle.trim().isEmpty()
+                        ? (audioRequest ? "ملف صوتي" : "فيديو") : contentTitle.trim();
+                DownloadDiagnostics.recordExtraction(activity, pageUrl,
+                        "التقط المتصفح رابط وسائط مباشرًا صالحًا؛ يجري تحويل المهمة إلى التنزيل باستخدام ترويسات الجلسة.");
+                if (isAdaptiveOrLive(mediaUrl)) {
+                    if (audioRequest) {
+                        String reason = "المصدر المستخرج صوت/فيديو متكيف ولا يمكن تمريره إلى تنزيل صوت مباشر.";
+                        DownloadDiagnostics.recordExtraction(activity, pageUrl, reason);
+                        activity.runOnUiThread(() -> DownloadDiagnostics.showLatest(activity));
+                    } else {
+                        startAdaptiveVideo(activity, mediaUrl, pageUrl, title, headers);
+                    }
+                    return;
+                }
+                String mime = hintedMime == null || hintedMime.trim().isEmpty()
+                        ? (audioRequest ? "audio/mp4" : "video/mp4") : hintedMime;
+                startInternal(activity, mediaUrl, type, mime, pageUrl, title,
+                        posterUrl, headers, resumeId, resumeItem, false);
+            }
+
+            @Override public void onFailed(String reason) {
+                if (activity.isFinishing()) return;
+                String detail = "تعذر استخراج ملف الوسائط من صفحة المصدر عبر المتصفح: "
+                        + (reason == null || reason.trim().isEmpty() ? "لم يتم التقاط رابط صالح" : reason);
+                DownloadDiagnostics.recordExtraction(activity, pageUrl, detail);
+                if (resumeId != null) updateFailed(activity.getApplicationContext(), resumeId, detail);
+                activity.runOnUiThread(() -> {
+                    if (!activity.isFinishing()) DownloadDiagnostics.showLatest(activity);
+                });
+            }
+        });
     }
 
     private static void startInternal(Activity activity, String url, String type, String hintedMime, String referer,
                       String contentTitle, String posterUrl, Map<String, String> capturedHeaders,
-                      Long resumeId, JSONObject resumeItem) {
+                      Long resumeId, JSONObject resumeItem, boolean allowPageCapture) {
         if (activity == null || url == null || url.trim().isEmpty()) {
             reportImmediateFailure(activity, url, "رابط التنزيل غير صالح أو فارغ");
             return;
@@ -196,6 +270,16 @@ final class BrowserFileDownloader {
         }
         if (isAdaptiveOrLive(target)) {
             reportImmediateFailure(activity, target, "مصدر HLS/DASH أو بث مباشر تم تمريره إلى مسار التنزيل العادي بدلاً من مسار الدمج");
+            return;
+        }
+
+        // A shared page URL is not a downloadable media file. When the page URL
+        // itself was passed as the media URL (as happens with sites such as XNXX),
+        // capture the real stream from the site's own browser session first.
+        // Never enqueue the HTML page as an MP4 download.
+        if (allowPageCapture && looksLikeUnresolvedMediaPage(target, referer)) {
+            capturePageAndStartDownload(activity, target, type, hintedMime,
+                    contentTitle, posterUrl, resumeId, resumeItem);
             return;
         }
 
