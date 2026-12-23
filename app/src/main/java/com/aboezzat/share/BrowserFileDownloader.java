@@ -182,6 +182,21 @@ final class BrowserFileDownloader {
                 java.util.Collections.emptyMap(), previous.optLong("id", -1L), previous, true);
     }
 
+    // YouTube and other sites may expose a storyboard/poster image alongside a video.
+    // Never treat an image URL as the downloadable video stream.
+    private static boolean isImageCandidate(String value) {
+        if (value == null || value.trim().isEmpty()) return false;
+        try {
+            Uri uri = Uri.parse(value);
+            String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+            return path.matches(".*\\.(jpg|jpeg|png|webp|gif|avif|bmp)$")
+                    || host.equals("i.ytimg.com") && path.contains("/storyboard");
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     private static boolean looksLikeUnresolvedMediaPage(String target, String referer) {
         if (target == null || referer == null || !target.equals(referer.trim())) return false;
         if (!isHttpUrl(target) || isAdaptiveOrLive(target)) return false;
@@ -271,6 +286,20 @@ final class BrowserFileDownloader {
         }
         if (isAdaptiveOrLive(target)) {
             reportImmediateFailure(activity, target, "مصدر HLS/DASH أو بث مباشر تم تمريره إلى مسار التنزيل العادي بدلاً من مسار الدمج");
+            return;
+        }
+
+        // Some share handlers accidentally pass a YouTube storyboard/thumbnail URL
+        // as the media URL for a video. Re-open the actual source page and capture
+        // a verified video stream instead of saving the image with a .jpg extension.
+        if ("video".equalsIgnoreCase(type) && isImageCandidate(target)) {
+            if (allowPageCapture && isHttpUrl(referer) && !isImageCandidate(referer)) {
+                capturePageAndStartDownload(activity, referer.trim(), type, hintedMime,
+                        contentTitle, posterUrl, resumeId, resumeItem);
+            } else {
+                reportImmediateFailure(activity, target,
+                        "تم رفض رابط صورة/Storyboard باعتباره فيديو؛ أعد مشاركة رابط صفحة الفيديو.");
+            }
             return;
         }
 
