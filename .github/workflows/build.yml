@@ -110,7 +110,7 @@ jobs:
 
       - name: Verify resolved FFmpegKit release
         run: |
-          gradle dependencyInsight --dependency ffmpeg-kit-full --configuration releaseRuntimeClasspath | tee "$RUNNER_TEMP/ffmpeg-dependency.txt"
+          gradle :app:dependencyInsight --dependency ffmpeg-kit-full --configuration releaseRuntimeClasspath | tee "$RUNNER_TEMP/ffmpeg-dependency.txt"
           grep -q 'dev.ffmpegkit-maintained:ffmpeg-kit-full:8.1.9' "$RUNNER_TEMP/ffmpeg-dependency.txt"
 
       - name: Upload signed release APK
