@@ -231,7 +231,7 @@ final class UniversalBrowserCapture {
 
             @Override public void onPageFinished(WebView view, String url) {
                 // Ask the page's own player to start without exposing a browser UI.
-                webView.evaluateJavascript("(function(){try{var p=HTMLMediaElement.prototype;if(!p.__aboSilentPlay){var original=p.play;p.play=function(){this.muted=true;this.defaultMuted=true;this.volume=0;if(this.tagName==='AUDIO'){try{this.pause();}catch(e){}return Promise.resolve();}this.playsInline=true;return original.apply(this,arguments);};p.__aboSilentPlay=true;}if(!document.__aboAudioGuard){document.addEventListener('play',function(e){var m=e.target;if(m&&m.tagName==='AUDIO'){m.muted=true;m.defaultMuted=true;m.volume=0;try{m.pause();}catch(x){}}else if(m&&m.tagName==='VIDEO'){m.muted=true;m.defaultMuted=true;m.volume=0;}},true);document.__aboAudioGuard=true;}function silence(){document.querySelectorAll('audio,video').forEach(function(m){try{m.muted=true;m.defaultMuted=true;m.volume=0;m.setAttribute('muted','');if(!m.__aboMuteHook){m.addEventListener('volumechange',function(){m.muted=true;m.volume=0;},{passive:true});m.__aboMuteHook=true;}m.pause();}catch(e){}});if(window.AudioContext&&!window.__aboAudioContextGuard){var C=window.AudioContext;window.AudioContext=function(){var c=new C(...arguments);try{c.suspend();}catch(e){}c.resume=function(){return Promise.resolve();};return c;};window.AudioContext.prototype=C.prototype;window.__aboAudioContextGuard=true;}}silence();if(!window.__aboSilentTimer){window.__aboSilentTimer=setInterval(silence,250);}}catch(e){}})();", null);
+                webView.evaluateJavascript("(function(){try{var p=HTMLMediaElement.prototype;if(!p.__aboSilentPlay){var original=p.play;p.play=function(){this.muted=true;this.defaultMuted=true;this.volume=0;if(this.tagName==='AUDIO'){try{this.pause();}catch(e){}return Promise.resolve();}this.playsInline=true;return original.apply(this,arguments);};p.__aboSilentPlay=true;}if(!document.__aboAudioGuard){document.addEventListener('play',function(e){var m=e.target;if(m&&m.tagName==='AUDIO'){m.muted=true;m.defaultMuted=true;m.volume=0;try{m.pause();}catch(x){}}else if(m&&m.tagName==='VIDEO'){m.muted=true;m.defaultMuted=true;m.volume=0;}},true);document.__aboAudioGuard=true;}function silence(){document.querySelectorAll('audio,video').forEach(function(m){try{m.muted=true;m.defaultMuted=true;m.volume=0;m.setAttribute('muted','');if(!m.__aboMuteHook){m.addEventListener('volumechange',function(){m.muted=true;m.volume=0;},{passive:true});m.__aboMuteHook=true;}if(m.tagName==='AUDIO')m.pause();}catch(e){}});if(window.AudioContext&&!window.__aboAudioContextGuard){var C=window.AudioContext;window.AudioContext=function(){var c=new C(...arguments);try{c.suspend();}catch(e){}c.resume=function(){return Promise.resolve();};return c;};window.AudioContext.prototype=C.prototype;window.__aboAudioContextGuard=true;}}silence();if(!window.__aboSilentTimer){window.__aboSilentTimer=setInterval(silence,250);}}catch(e){}})();", null);
                 MAIN.postDelayed(poll[0], 1200L);
             }
 
@@ -275,7 +275,8 @@ final class UniversalBrowserCapture {
             }
         });
 
-        MAIN.postDelayed(timeout, 14000L);
+        // Some video pages create their player and request the stream well after DOM load.
+        MAIN.postDelayed(timeout, 30000L);
         LinkedHashMap<String, String> languageHeaders = new LinkedHashMap<>();
         languageHeaders.put("Accept-Language", "ar,en-US;q=0.9,en;q=0.8");
         webView.loadUrl(pageUrl, languageHeaders);
@@ -360,6 +361,7 @@ final class UniversalBrowserCapture {
             boolean mediaPath = path.endsWith(".mp4") || path.endsWith(".m4v")
                     || path.endsWith(".webm") || path.endsWith(".mov")
                     || path.endsWith(".m3u8") || path.endsWith(".mpd")
+                    || path.endsWith(".m4s") || path.endsWith(".ts")
                     || path.contains("/video/") || path.contains("/videoplayback")
                     || path.contains("/stream/") || path.contains("/media/")
                     || path.contains("/playback/");
