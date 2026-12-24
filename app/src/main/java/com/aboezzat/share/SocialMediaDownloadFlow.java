@@ -2374,6 +2374,19 @@ final class SocialMediaDownloadFlow {
      * Uses the selected source stream and its request headers; all controls operate on
      * the actual VideoView rather than being decorative.
      */
+    private static String previewSourceSummary(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return "empty";
+        try {
+            Uri uri = Uri.parse(rawUrl);
+            String path = uri.getPath();
+            String host = uri.getHost();
+            String suffix = path == null ? "" : path.substring(Math.max(0, path.lastIndexOf('/') + 1));
+            int dot = suffix.lastIndexOf('.');
+            String extension = dot >= 0 ? suffix.substring(dot + 1) : "no-extension";
+            return (host == null ? "unknown-host" : host) + "/" + extension.toLowerCase(Locale.ROOT);
+        } catch (Exception ignored) { return "unparseable-url"; }
+    }
+
     @androidx.media3.common.util.UnstableApi
     private static MediaSource createPreviewMediaSource(Activity activity, String url,
             Map<String, String> headers) {
@@ -2422,6 +2435,8 @@ final class SocialMediaDownloadFlow {
                 || option.video == null || option.video.trim().isEmpty()) return;
 
         final Dialog playerDialog = new Dialog(activity);
+        final java.util.concurrent.atomic.AtomicBoolean threadsFallbackAttempted =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
         LinearLayout page = new LinearLayout(activity);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(Color.rgb(29, 29, 39));
@@ -2626,12 +2641,53 @@ final class SocialMediaDownloadFlow {
                 }
             }
             @Override public void onPlayerError(PlaybackException error) {
+                String errorText = error.getErrorCodeName() + " • "
+                        + (error.getMessage() == null ? "no details" : error.getMessage());
                 DownloadDiagnostics.recordExtraction(activity, referer,
-                        "فشل تشغيل معاينة YouTube عبر Media3: " + error.getErrorCodeName()
-                                + " • " + (error.getMessage() == null ? "no details" : error.getMessage()));
+                        "فشل تشغيل معاينة Media3: " + errorText
+                                + "؛ المصدر=" + previewSourceSummary(option.video)
+                                + "؛ المحرك=" + (option.sourceEngine == null ? "غير محدد" : option.sourceEngine)
+                                + "؛ التفاصيل=" + option.sourceDetails);
+                // Threads capture can return more than one CDN candidate. A captured
+                // request is not necessarily a complete, muxed MP4; try the next
+                // distinct candidate once instead of leaving the preview permanently broken.
+                if (isThreadsPage(referer) && threadsFallbackAttempted.compareAndSet(false, true)) {
+                    ArrayList<Option> candidates = PENDING_OPTIONS.get(referer);
+                    Option fallback = null;
+                    if (candidates != null) synchronized (candidates) {
+                        for (Option candidate : candidates) {
+                            if (candidate == null || candidate.video == null
+                                    || candidate.video.trim().isEmpty()
+                                    || candidate.video.equals(option.video)
+                                    || candidate.video.equals(option.audio)) continue;
+                            fallback = candidate;
+                            break;
+                        }
+                    }
+                    if (fallback != null) {
+                        final Option retry = fallback;
+                        DownloadDiagnostics.recordExtraction(activity, referer,
+                                "فشلت المعاينة على المسار الأول؛ تجربة مسار Threads بديل "
+                                        + (retry.label == null ? "" : retry.label)
+                                        + " من المحرك " + (retry.sourceEngine == null ? "غير محدد" : retry.sourceEngine));
+                        try {
+                            player.setMediaSource(createPreviewMediaSource(activity, retry));
+                            player.prepare();
+                            player.play();
+                            playPause.setEnabled(true);
+                            Toast.makeText(activity, "جاري تجربة مصدر معاينة بديل…", Toast.LENGTH_SHORT).show();
+                            return;
+                        } catch (Exception retryError) {
+                            DownloadDiagnostics.recordExtraction(activity, referer,
+                                    "تعذر تجهيز مصدر Threads البديل: "
+                                            + retryError.getClass().getSimpleName() + " • "
+                                            + (retryError.getMessage() == null ? "" : retryError.getMessage()));
+                        }
+                    }
+                }
                 playPause.setText("▶");
                 playPause.setEnabled(false);
-                Toast.makeText(activity, "تعذّر تشغيل المعاينة بهذا المسار؛ تم تسجيل تفاصيل المشغل.", Toast.LENGTH_LONG).show();
+                Toast.makeText(activity, "تعذّر تشغيل المعاينة؛ تم تسجيل تفاصيل المصدر وتجربة البديل إن توفر.", Toast.LENGTH_LONG).show();
             }
         });
         try {
