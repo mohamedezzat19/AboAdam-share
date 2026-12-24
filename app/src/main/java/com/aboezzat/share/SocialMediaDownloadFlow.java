@@ -2435,8 +2435,12 @@ final class SocialMediaDownloadFlow {
                 || option.video == null || option.video.trim().isEmpty()) return;
 
         final Dialog playerDialog = new Dialog(activity);
-        final java.util.concurrent.atomic.AtomicBoolean threadsFallbackAttempted =
-                new java.util.concurrent.atomic.AtomicBoolean(false);
+        // Track every attempted Threads stream so a malformed first and second
+        // candidate do not prevent trying the remaining captured renditions.
+        final java.util.Set<String> attemptedThreadsPreviewSources =
+                java.util.concurrent.ConcurrentHashMap.newKeySet();
+        attemptedThreadsPreviewSources.add(option.video);
+        if (option.audio != null) attemptedThreadsPreviewSources.add(option.audio);
         LinearLayout page = new LinearLayout(activity);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(Color.rgb(29, 29, 39));
@@ -2651,25 +2655,38 @@ final class SocialMediaDownloadFlow {
                 // Threads capture can return more than one CDN candidate. A captured
                 // request is not necessarily a complete, muxed MP4; try the next
                 // distinct candidate once instead of leaving the preview permanently broken.
-                if (isThreadsPage(referer) && threadsFallbackAttempted.compareAndSet(false, true)) {
+                if (isThreadsPage(referer)) {
                     ArrayList<Option> candidates = PENDING_OPTIONS.get(referer);
+                    ArrayList<Option> remainingCandidates = new ArrayList<>();
+                    if (candidates != null) synchronized (candidates) {
+                        for (Option candidate : candidates) {
+                            if (candidate == null || candidate.video == null
+                                    || candidate.video.trim().isEmpty()
+                                    || attemptedThreadsPreviewSources.contains(candidate.video)
+                                    || candidate.video.equals(option.audio)) continue;
+                            remainingCandidates.add(candidate);
+                        }
+                    }
                     Option fallback = null;
                     if (candidates != null) synchronized (candidates) {
                         for (Option candidate : candidates) {
                             if (candidate == null || candidate.video == null
                                     || candidate.video.trim().isEmpty()
-                                    || candidate.video.equals(option.video)
                                     || candidate.video.equals(option.audio)) continue;
-                            fallback = candidate;
-                            break;
+                            if (attemptedThreadsPreviewSources.add(candidate.video)) {
+                                fallback = candidate;
+                                break;
+                            }
                         }
                     }
                     if (fallback != null) {
                         final Option retry = fallback;
                         DownloadDiagnostics.recordExtraction(activity, referer,
-                                "فشلت المعاينة على المسار الأول؛ تجربة مسار Threads بديل "
-                                        + (retry.label == null ? "" : retry.label)
-                                        + " من المحرك " + (retry.sourceEngine == null ? "غير محدد" : retry.sourceEngine));
+                                "فشلت معاينة Threads؛ تجربة مرشح إضافي رقم "
+                                        + (attemptedThreadsPreviewSources.size() - 1)
+                                        + "؛ المتبقي قبل المحاولة=" + remainingCandidates.size()
+                                        + "؛ المحرك=" + (retry.sourceEngine == null ? "غير محدد" : retry.sourceEngine)
+                                        + "؛ المصدر=" + previewSourceSummary(retry.video));
                         try {
                             player.setMediaSource(createPreviewMediaSource(activity, retry));
                             player.prepare();
@@ -2679,10 +2696,13 @@ final class SocialMediaDownloadFlow {
                             return;
                         } catch (Exception retryError) {
                             DownloadDiagnostics.recordExtraction(activity, referer,
-                                    "تعذر تجهيز مصدر Threads البديل: "
+                                    "تعذر تجهيز مرشح Threads البديل: "
                                             + retryError.getClass().getSimpleName() + " • "
                                             + (retryError.getMessage() == null ? "" : retryError.getMessage()));
                         }
+                    } else {
+                        DownloadDiagnostics.recordExtraction(activity, referer,
+                                "فشلت معاينة Threads؛ لا توجد مرشحات فيديو إضافية غير مجرّبة.");
                     }
                 }
                 playPause.setText("▶");
