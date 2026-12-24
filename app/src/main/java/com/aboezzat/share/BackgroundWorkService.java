@@ -26,6 +26,8 @@ public final class BackgroundWorkService extends Service {
     private static final String EXTRA_ID = "work_id";
     private static final String EXTRA_TITLE = "work_title";
     private static final String EXTRA_DETAIL = "work_detail";
+    private static final String EXTRA_PROGRESS = "work_progress";
+    private static final String EXTRA_INDETERMINATE = "work_indeterminate";
 
     public static void start(Context context, String id, String title) {
         Intent intent = new Intent(context, BackgroundWorkService.class).setAction(ACTION_START)
@@ -40,6 +42,19 @@ public final class BackgroundWorkService extends Service {
         if (active == null || !active.contains(id)) return;
         Intent intent = new Intent(context, BackgroundWorkService.class).setAction(ACTION_UPDATE)
                 .putExtra(EXTRA_ID, id).putExtra(EXTRA_DETAIL, detail);
+        launch(context, intent);
+    }
+
+    public static void updateProgress(Context context, String id, String detail,
+                                       int progress, boolean indeterminate) {
+        Set<String> active = context.getApplicationContext()
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getStringSet(KEY_IDS, new HashSet<>());
+        if (active == null || !active.contains(id)) return;
+        Intent intent = new Intent(context, BackgroundWorkService.class).setAction(ACTION_UPDATE)
+                .putExtra(EXTRA_ID, id).putExtra(EXTRA_DETAIL, detail)
+                .putExtra(EXTRA_PROGRESS, Math.max(0, Math.min(100, progress)))
+                .putExtra(EXTRA_INDETERMINATE, indeterminate);
         launch(context, intent);
     }
 
@@ -78,9 +93,13 @@ public final class BackgroundWorkService extends Service {
         if (ACTION_START.equals(action)) {
             if (id != null && !id.isEmpty()) ids.add(id);
             prefs.edit().putStringSet(KEY_IDS, ids).apply();
+            String title = intent.getStringExtra(EXTRA_TITLE) == null
+                    ? "AboAdam Share يعمل بالخلفية" : intent.getStringExtra(EXTRA_TITLE);
+            boolean update = id != null && id.startsWith("update:");
             startForeground(NOTIFICATION_ID, notification(
-                    intent.getStringExtra(EXTRA_TITLE) == null ? "AboAdam Share يعمل بالخلفية"
-                            : intent.getStringExtra(EXTRA_TITLE), "العملية مستمرة حتى عند تصغير التطبيق"));
+                    update ? "أبو آدم Share" : title,
+                    update ? "جارٍ تجهيز التحديث..." : "العملية مستمرة حتى عند تصغير التطبيق",
+                    update ? 0 : -1, update));
         } else if (ACTION_FINISH.equals(action)) {
             if (id != null) ids.remove(id);
             prefs.edit().putStringSet(KEY_IDS, ids).apply();
@@ -96,14 +115,24 @@ public final class BackgroundWorkService extends Service {
             }
         } else if (ACTION_UPDATE.equals(action)) {
             String detail = intent.getStringExtra(EXTRA_DETAIL);
+            boolean update = id != null && id.startsWith("update:");
+            boolean hasProgress = intent.hasExtra(EXTRA_PROGRESS);
+            int progress = hasProgress ? intent.getIntExtra(EXTRA_PROGRESS, 0) : -1;
+            boolean indeterminate = intent.getBooleanExtra(EXTRA_INDETERMINATE, false);
             if (!ids.isEmpty()) startForeground(NOTIFICATION_ID,
-                    notification("AboAdam Share يعمل بالخلفية",
-                            detail == null ? ids.size() + " عملية نشطة" : detail));
+                    notification(update ? "أبو آدم Share" : "AboAdam Share يعمل بالخلفية",
+                            detail == null ? ids.size() + " عملية نشطة" : detail,
+                            progress, indeterminate));
         }
         return START_STICKY;
     }
 
     private Notification notification(String title, String detail) {
+        return notification(title, detail, -1, false);
+    }
+
+    private Notification notification(String title, String detail,
+                                      int progress, boolean indeterminate) {
         Intent open = new Intent(this, HomeActivity.class);
         PendingIntent pending = PendingIntent.getActivity(this, 4813, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23
@@ -114,7 +143,9 @@ public final class BackgroundWorkService extends Service {
                 .setContentTitle(title).setContentText(detail)
                 .setStyle(new Notification.BigTextStyle().bigText(detail))
                 .setContentIntent(pending).setOngoing(true)
+                .setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_PROGRESS);
+        if (progress >= 0) builder.setProgress(100, progress, indeterminate);
         return builder.build();
     }
 

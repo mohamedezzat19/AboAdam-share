@@ -1,5 +1,6 @@
 package com.aboezzat.share;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.graphics.Color;
@@ -287,9 +288,15 @@ public final class AppUpdater {
         progressDetail.setText(formatBytes(done) + (total > 0 ? " من " + formatBytes(total)
                 + " • متبقّي " + (remainingSeconds >= 0 ? formatDuration(remainingSeconds) : "يُحسب…") : " تم تنزيلها"));
         progressSpeed.setText((total > 0 ? (percent / 10) + "%" : formatBytes(done)) + "  •  " + formatBytes(speed) + "/ث");
-        BackgroundWorkService.update(activity, "update:active",
-                "تحديث التطبيق: " + formatBytes(done) + (total > 0 ? " من " + formatBytes(total) : "")
-                        + " • " + formatBytes(speed) + "/ث");
+        int notificationPercent = total > 0
+                ? (int) Math.min(100L, (done * 100L) / total) : 0;
+        long notificationEta = speed > 0 && total > done ? (total - done) / speed : -1;
+        String notificationDetail = "جاري تنزيل التحديث (" + notificationPercent + "%) • "
+                + formatBytes(done) + (total > 0 ? " / " + formatBytes(total) : "")
+                + " • " + formatBytes(speed) + "/ث"
+                + (notificationEta >= 0 ? " • متبقي " + formatDuration(notificationEta) : "");
+        BackgroundWorkService.updateProgress(activity, "update:active",
+                notificationDetail, notificationPercent, total <= 0);
     }
 
     private String formatDuration(long seconds) {
@@ -307,6 +314,14 @@ public final class AppUpdater {
 
     private void download(String url, long version, long expectedSize) {
         cancelRequested = false;
+        if (Build.VERSION.SDK_INT >= 33
+                && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            // Ask once when the user explicitly starts an update. The download itself
+            // continues even if permission is denied; Android may then hide the notice.
+            activity.requestPermissions(
+                    new String[]{Manifest.permission.POST_NOTIFICATIONS}, 4814);
+        }
         BackgroundWorkService.start(activity, "update:active", "جارٍ تنزيل تحديث AboAdam Share");
         MAIN.post(() -> showDownloadProgress(expectedSize));
         IO.execute(() -> {
