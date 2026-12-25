@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -78,7 +79,11 @@ public final class WebShareServer implements AutoCloseable {
         byte[] random = new byte[18];
         new SecureRandom().nextBytes(random);
         token = hex(random);
-        socket = new ServerSocket(0, 8, InetAddress.getByName(ip));
+        // Bind to all local interfaces while advertising only the selected LAN address.
+        // This survives Android switching Wi-Fi/hotspot interfaces while the QR is open.
+        socket = new ServerSocket();
+        socket.setReuseAddress(true);
+        socket.bind(new InetSocketAddress(0), 8);
         running.set(true);
         String url = "http://" + ip + ":" + socket.getLocalPort() + "/" + token + "/";
         if (listener != null) listener.onStarted(url);
@@ -244,6 +249,11 @@ public final class WebShareServer implements AutoCloseable {
             ConnectivityManager manager = (ConnectivityManager)
                     context.getSystemService(Context.CONNECTIVITY_SERVICE);
             if (manager != null) {
+                // Prefer Android's active default LAN route; enumerating every
+                // Wi-Fi network first can advertise a stale/secondary address.
+                Network active = manager.getActiveNetwork();
+                String activeAddress = privateAddressForLanNetwork(manager, active);
+                if (activeAddress != null) return activeAddress;
                 Network[] networks = manager.getAllNetworks();
                 for (int pass = 0; pass < 2; pass++) {
                     for (Network network : networks) {
@@ -253,18 +263,13 @@ public final class WebShareServer implements AutoCloseable {
                                 ? caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
                                 : caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
                         if (!preferred) continue;
-                        LinkProperties links = manager.getLinkProperties(network);
-                        if (links == null) continue;
-                        for (LinkAddress link : links.getLinkAddresses()) {
-                            InetAddress address = link.getAddress();
-                            if (address instanceof Inet4Address && isPrivateIpv4(address)) {
-                                return address.getHostAddress();
-                            }
-                        }
+                        String candidate = privateAddressForLanNetwork(manager, network);
+                        if (candidate != null) return candidate;
                     }
                 }
             }
         } catch (Exception ignored) { }
+        // Compatibility fallback for devices without usable ConnectivityManager properties.
         try {
             Enumeration<NetworkInterface> all = NetworkInterface.getNetworkInterfaces();
             while (all != null && all.hasMoreElements()) {
@@ -280,6 +285,23 @@ public final class WebShareServer implements AutoCloseable {
         return null;
     }
 
+    private static String privateAddressForLanNetwork(ConnectivityManager manager, Network network) {
+        if (manager == null || network == null) return null;
+        try {
+            NetworkCapabilities caps = manager.getNetworkCapabilities(network);
+            if (caps == null || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                    || !(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                    || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) return null;
+            LinkProperties links = manager.getLinkProperties(network);
+            if (links == null) return null;
+            for (LinkAddress link : links.getLinkAddresses()) {
+                InetAddress address = link.getAddress();
+                if (address instanceof Inet4Address && isPrivateIpv4(address))
+                    return address.getHostAddress();
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
     private static boolean isPrivateIpv4(InetAddress address) {
         byte[] b = address.getAddress();
         int first = b[0] & 255, second = b[1] & 255;
