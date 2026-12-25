@@ -14,6 +14,7 @@ on:
       - feature/abo-adam-downloader-engine
       - feature/ytdlnis-experience
       - feature/downloader-chooser-dark-selection
+      - feature/aboadam-smart-delta-updater
     tags:
       - 'v*'
   pull_request:
@@ -63,6 +64,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      - name: Validate APK delta updater generator
+        run: python -m py_compile tools/apk_delta.py
 
       - name: Validate yt-dlp bridge helpers
         run: |
