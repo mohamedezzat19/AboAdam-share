@@ -64,7 +64,7 @@ def make_patch(base_path, target_path, output_path):
             ops.append((1, block))
 
     with open(output_path, "wb") as raw:
-            with gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=9, mtime=0) as out:
+        with gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=9, mtime=0) as out:
             out.write(struct.pack(">4sQ32sI", MAGIC, len(target), hashlib.sha256(target).digest(), len(ops)))
             for op in ops:
                 if op[0] == 0:
