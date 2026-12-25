@@ -61,19 +61,17 @@ def make_patch(base_path, target_path, output_path):
             else:
                 ops.append((0, offset, length))
         else:
-            if ops and ops[-1][0] == 1:
-                ops[-1] = (1, ops[-1][1] + block)
-            else:
-                ops.append((1, block))
+            ops.append((1, block))
 
-    with gzip.open(output_path, "wb", compresslevel=9, mtime=0) as out:
-        out.write(struct.pack(">4sQ32sI", MAGIC, len(target), hashlib.sha256(target).digest(), len(ops)))
-        for op in ops:
-            if op[0] == 0:
-                out.write(struct.pack(">BQI", 0, op[1], op[2]))
-            else:
-                out.write(struct.pack(">BI", 1, len(op[1])))
-                out.write(op[1])
+    with open(output_path, "wb") as raw:
+            with gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=9, mtime=0) as out:
+            out.write(struct.pack(">4sQ32sI", MAGIC, len(target), hashlib.sha256(target).digest(), len(ops)))
+            for op in ops:
+                if op[0] == 0:
+                    out.write(struct.pack(">BQI", 0, op[1], op[2]))
+                else:
+                    out.write(struct.pack(">BI", 1, len(op[1])))
+                    out.write(op[1])
 
     patch_size = Path(output_path).stat().st_size
     print(f"base={len(base)} target={len(target)} patch={patch_size} saved={max(0, 100 - patch_size * 100 // max(1, len(target)))}%")
