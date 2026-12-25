@@ -1088,10 +1088,12 @@ final class SocialMediaDownloadFlow {
                             else if (muxed && (bestMuxed == null
                                     || candidate.height > bestMuxed.height)) bestMuxed = candidate;
                         }
-                        // YouTube preview must carry the explicitly verified Arabic audio track.
-                        // Never fall back to an unlabelled/muxed rendition that may default to English.
-                        ExtractionResult.Format previewFormat = bestSeparate != null ? bestSeparate
-                                : (isYoutubeUrl(state.pageUrl) ? null : bestMuxed);
+                        // The yt-dlp bridge already rejects YouTube muxed formats unless
+                        // their audio track is explicitly identified as Arabic. Therefore a
+                        // verified Arabic muxed format is a safe preview fallback when the
+                        // source exposes no separate video+Arabic-audio pair.
+                        ExtractionResult.Format previewFormat = bestSeparate != null
+                                ? bestSeparate : bestMuxed;
                         if (previewFormat != null) {
                             String previewAudio = bestSeparate == null ? null : previewFormat.audioUrl;
                             MAIN.post(() -> {
