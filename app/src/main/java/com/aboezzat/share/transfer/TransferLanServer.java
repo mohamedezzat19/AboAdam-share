@@ -156,32 +156,28 @@ public final class TransferLanServer implements AutoCloseable {
                         String safeKey = escapeHtml(secret);
                         String html = "<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'>"
                                 + "<meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1'>"
-                                + "<title>AboAdam Share</title><style>"
-                                + "body{margin:0;padding:22px;background:#101d35;color:#fff;font:17px system-ui}"
-                                + "main{max-width:560px;margin:auto}h1{font-size:25px}p{color:#b7c6dc;line-height:1.7}"
-                                + ".card{background:#19263f;border:1px solid #344c70;border-radius:18px;padding:18px;margin:14px 0}"
-                                + "button,.pick{display:block;width:100%;box-sizing:border-box;background:#2878f0;color:#fff;"
-                                + "border:0;border-radius:13px;padding:15px;margin-top:12px;font:inherit;text-align:center}"
-                                + "input{width:100%;margin:14px 0;color:#fff}#status{white-space:pre-wrap;color:#2dd4eb}"
-                                + "</style><main><h1>AboAdam Share</h1>"
-                                + "<p>يمكنك إرسال الملفات من المتصفح مباشرة، دون تثبيت التطبيق. تأكد أن الهاتفين على نفس الشبكة.</p>"
-                                + "<section class='card'><h3>إرسال ملفات إلى هذا الجهاز</h3>"
-                                + "<input id='files' type='file' multiple><button id='send'>إرسال الملفات</button>"
-                                + "<p id='status'>اختر الملفات ثم اضغط إرسال.</p></section>"
+                                + "<title>AboAdam Share • مشاركة الملفات</title><style>"
+                                + "*{box-sizing:border-box}body{margin:0;padding:24px 16px;background:radial-gradient(ellipse at top,#203b63 0,#101827 58%,#0b1220 100%);color:#f8fafc;font:16px system-ui,-apple-system,sans-serif;min-height:100vh}"
+                                + "main{max-width:520px;margin:0 auto}.brand{display:flex;align-items:center;gap:12px;margin:8px 0 22px}.mark{width:48px;height:48px;border-radius:15px;background:linear-gradient(145deg,#ef4444,#b91c1c);display:grid;place-items:center;font-weight:900;font-size:20px;box-shadow:0 8px 24px #b91c1c55}h1{font-size:23px;margin:0;letter-spacing:.2px}.tag{color:#a9bad1;font-size:13px;margin-top:4px}.hero{padding:20px;border:1px solid #314663;border-radius:22px;background:linear-gradient(145deg,#1c2d47,#142238);box-shadow:0 18px 45px #0004}h2{font-size:19px;margin:0 0 8px}.intro{color:#bdcbe0;line-height:1.8;font-size:14px;margin:0 0 18px}.drop{display:block;border:1.5px dashed #54749c;border-radius:17px;padding:22px 14px;text-align:center;background:#0f1b2e;color:#dce8f8} .drop strong{display:block;font-size:15px;margin-bottom:6px}.drop span{font-size:12px;color:#9fb2cc}input{display:block;width:100%;margin-top:14px;color:#dce8f8;font:14px system-ui}button,.pick{display:block;width:100%;border:0;border-radius:14px;padding:15px;margin-top:14px;font:700 15px system-ui;text-align:center;text-decoration:none;cursor:pointer}.primary{background:linear-gradient(100deg,#ef4444,#c02626);color:#fff;box-shadow:0 8px 22px #dc262644}.pick{background:#243a58;color:#e8f0fb;border:1px solid #3b5578}button:disabled{opacity:.55;cursor:wait}#status{margin:16px 0 0;padding:12px;border-radius:12px;background:#0e1a2b;color:#9edcf5;font-size:13px;line-height:1.7;min-height:44px}.note{color:#91a5bf;font-size:12px;line-height:1.7;text-align:center;margin:16px 4px 0}.secure{display:flex;justify-content:center;gap:7px;align-items:center;color:#83d7bd;font-size:12px;margin-top:16px}"
+                                + "</style><main><header class='brand'><div class='mark'>A</div><div><h1>AboAdam Share</h1><div class='tag'>نقل ملفات سريع عبر الشبكة المحلية</div></div></header>"
+                                + "<section class='hero'><h2>إرسال ملفات إلى هذا الجهاز</h2>"
+                                + "<p class='intro'>اختر الصور أو الفيديوهات أو المستندات أو أي ملفات من هاتفك، وسيتم إرسالها مباشرة إلى الجهاز المتصل بنفس شبكة Wi-Fi.</p>"
+                                + "<label class='drop'><strong>اختر الملفات التي تريد إرسالها</strong><span>يمكنك تحديد أكثر من ملف في المرة الواحدة</span><input id='files' type='file' multiple></label><button class='primary' id='send'>إرسال الملفات الآن</button>"
+                                + "<p id='status'>لم يتم اختيار ملفات بعد. اختر الملفات للبدء.</p></section><p class='secure'>● اتصال محلي مباشر • لا يتم رفع ملفاتك إلى الإنترنت</p>"
                                 + "<section class='card'><h3>تطبيق AboAdam Share</h3>"
                                 + "<p>اضغط لفتح التطبيق إذا كان مثبتًا. إذا لم يكن موجودًا، سيُفتح تنزيل أحدث إصدار متاح تلقائيًا.</p>"
                                 + "<a class='pick' href='" + safeAppIntent + "'>فتح التطبيق / تحميل أحدث نسخة</a>"
                                 + "<p><a style='color:#55d8e8' href='" + safeLatestApk + "'>تحميل التطبيق مباشرةً</a></p>"
                                 + "</section></main>"
                                 + "<script>const key='" + safeKey + "';const btn=document.getElementById('send');"
-                                + "btn.onclick=async()=>{const fs=[...document.getElementById('files').files];"
-                                + "if(!fs.length){alert('اختر ملفًا واحدًا على الأقل');return;}btn.disabled=true;"
-                                + "const st=document.getElementById('status');try{for(let i=0;i<fs.length;i++){"
-                                + "const f=fs[i];st.textContent='جارٍ إرسال '+f.name+' ('+(i+1)+'/'+fs.length+')';"
+                                + "const input=document.getElementById('files');input.addEventListener('change',()=>{const n=input.files.length;document.getElementById('status').textContent=n?'تم اختيار '+n+' ملف. جاهز للإرسال.':'لم يتم اختيار ملفات بعد.';});"
+                                + "btn.onclick=async()=>{const fs=[...input.files];if(!fs.length){alert('اختر ملفًا واحدًا على الأقل');return;}btn.disabled=true;let done=0;"
+                                + "const st=document.getElementById('status');try{for(let i=0;i<fs.length;i++){const f=fs[i];st.textContent='جارٍ إرسال '+f.name+' • '+(i+1)+' من '+fs.length;"
                                 + "const u='/browser-upload?key='+encodeURIComponent(key)+'&name='+encodeURIComponent(f.name);"
                                 + "const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:f});"
-                                + "if(!r.ok)throw new Error('فشل إرسال '+f.name);}st.textContent='تم إرسال جميع الملفات بنجاح.';"
-                                + "}catch(e){st.textContent=e.message;}finally{btn.disabled=false;}};</script></html>";
+                                + "if(!r.ok)throw new Error('تعذر إرسال '+f.name+' (رمز '+r.status+')');done++;}"
+                                + "st.textContent='اكتمل الإرسال بنجاح. تم إرسال '+done+' ملف إلى الجهاز المستقبل.';input.value='';"
+                                + "}catch(e){st.textContent='توقف الإرسال: '+e.message+' • يمكنك إعادة المحاولة.';}finally{btn.disabled=false;}};</script></html>";
                         respondHtml(output, 200, html);
                     }
                 } else respond(output, 404, "{\"error\":\"not_found\"}");
@@ -248,7 +244,7 @@ public final class TransferLanServer implements AutoCloseable {
                     destination.delete();
                     throw failure;
                 }
-                if (listener != null) listener.onProgress(name, length, length, true);
+                if (listener != null) listener.onProgress("browser/" + destination.getName(), length, length, true);
                 respond(output, 200, "{\"ok\":true}");
                 return;
             }
