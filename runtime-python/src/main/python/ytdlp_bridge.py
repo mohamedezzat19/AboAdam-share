@@ -10,7 +10,7 @@ MAX_FORMATS = 80
 MAX_PLAYLIST_ENTRIES = 50
 DEFAULT_TIMEOUT_SECONDS = 20
 MAX_DURATION_SECONDS = 7 * 24 * 60 * 60
-MAX_MEDIA_COUNT = 10 ** 15
+MAX_MEDIA_COUNT = 10 ** 15  # Bounded metadata guard; runtime cache is disabled below.
 
 
 
