@@ -341,6 +341,8 @@ def extract(url, cookie_file=''):
     options = {
         "quiet": True,
         "no_warnings": True,
+        # Extraction does not need a persistent yt-dlp cache; avoid unbounded app-private growth.
+        "cachedir": False,
         "skip_download": True,
         "noplaylist": False,
         "extract_flat": "in_playlist",
