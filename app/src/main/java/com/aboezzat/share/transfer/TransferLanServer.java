@@ -45,6 +45,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * another trusted out-of-band method.
  */
 public final class TransferLanServer implements AutoCloseable {
+    // Browser uploads use the same local Wi-Fi receiver and are indexed as received files.
     public interface Listener {
         void onStarted(String host, int port, String invitePayload);
         void onProgress(String relativePath, long receivedBytes, long totalBytes, boolean complete);
