@@ -130,19 +130,25 @@ final class BrowserFileDownloader {
     }
 
     private static void cleanTemporaryDirectory(File directory) {
-        if (!directory.isDirectory()) return;
-        File[] files = directory.listFiles();
-        if (files == null) return;
-        long now = System.currentTimeMillis();
-        for (File file : files) {
-            // These folders are reserved exclusively for transient download/FFmpeg work.
-            if (file.isFile() && now - file.lastModified() > TEMP_FILE_MAX_AGE_MS) {
-                try { file.delete(); } catch (Exception ignored) { }
+        cleanTemporaryEntry(directory, System.currentTimeMillis());
+    }
+
+    private static void cleanTemporaryEntry(File entry, long now) {
+        if (entry == null || !entry.exists()) return;
+        if (entry.isDirectory()) {
+            File[] children = entry.listFiles();
+            if (children == null) return;
+            for (File child : children) cleanTemporaryEntry(child, now);
+            File[] remaining = entry.listFiles();
+            if (remaining != null && remaining.length == 0) {
+                try { entry.delete(); } catch (Exception ignored) { }
             }
+            return;
         }
-        File[] remaining = directory.listFiles();
-        if (remaining != null && remaining.length == 0) {
-            try { directory.delete(); } catch (Exception ignored) { }
+        // Only files inside the two dedicated temporary work folders reach here.
+        // Never touch published MediaStore downloads or resumable download partials.
+        if (now - entry.lastModified() > TEMP_FILE_MAX_AGE_MS) {
+            try { entry.delete(); } catch (Exception ignored) { }
         }
     }
 
@@ -1283,6 +1289,8 @@ final class BrowserFileDownloader {
             item.put("progress", 100);
             item.put("status", "complete");
             saveItem(context, item);
+            // Explicit cancellation is terminal: remove its private resumable bytes.
+            try { partialFile(context, id).delete(); } catch (Exception ignored) { }
             BackgroundWorkService.finish(context, "download:" + id);
         } catch (Exception ignored) {}
     }
