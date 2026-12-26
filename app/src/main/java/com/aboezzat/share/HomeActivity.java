@@ -1579,7 +1579,7 @@ public final class HomeActivity extends Activity {
 
     private void showSettingsMenu() {
         new AlertDialog.Builder(this).setTitle("الإعدادات")
-                .setItems(new String[]{"البحث عن التحديثات", "جدولة التنزيلات", "المحركات", "تقارير الأعطال", "معلومات التطبيق"}, (dialog, which) -> {
+                .setItems(new String[]{"البحث عن التحديثات", "جدولة التنزيلات", "المحركات", "تقارير الأعطال", "مساحة التطبيق", "معلومات التطبيق"}, (dialog, which) -> {
                     if (which == 0) {
                         new AppUpdater(this).checkForUpdate(true);
                     } else if (which == 1) {
@@ -1588,6 +1588,8 @@ public final class HomeActivity extends Activity {
                         ExtractorSettingsDialog.show(this);
                     } else if (which == 3) {
                         showAllDiagnosticReports();
+                    } else if (which == 4) {
+                        StorageUsageDialog.show(this);
                     } else {
                         new AlertDialog.Builder(this)
                                 .setTitle("AboAdam Share")
