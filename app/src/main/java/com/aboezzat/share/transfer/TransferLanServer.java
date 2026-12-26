@@ -121,6 +121,7 @@ public final class TransferLanServer implements AutoCloseable {
     }
 
     private void handleClient(Socket socket) {
+        String diagnosticStage = "HTTP_REQUEST";
         try (Socket client = socket;
              InputStream input = new BufferedInputStream(client.getInputStream());
              BufferedOutputStream output = new BufferedOutputStream(client.getOutputStream())) {
@@ -190,6 +191,7 @@ public final class TransferLanServer implements AutoCloseable {
                 respond(output, 405, "{\"error\":\"method_not_allowed\"}");
                 return;
             }
+            diagnosticStage = "HTTP_HEADERS";
             Map<String, String> headers = readHeaders(input);
             if (headers == null) {
                 respond(output, 400, "{\"error\":\"bad_headers\"}");
@@ -206,6 +208,7 @@ public final class TransferLanServer implements AutoCloseable {
                 respond(output, 411, "{\"error\":\"content_length_required\"}");
                 return;
             }
+            diagnosticStage = "HTTP_ROUTE";
             URI uri = new URI(request[1]);
             String path = uri.getPath();
             if ("/browser-upload".equals(path)) {
@@ -255,21 +258,25 @@ public final class TransferLanServer implements AutoCloseable {
                     respond(output, 413, "{\"error\":\"file_too_large\"}");
                 return;
             }
+            diagnosticStage = "HTTP_BODY";
             byte[] body = readExact(input, length);
             if (body == null) {
                 respond(output, 400, "{\"error\":\"incomplete_body\"}");
                 return;
             }
             if (path != null && path.startsWith("/v1/manifest/")) {
+                diagnosticStage = "MANIFEST_AUTHENTICATION_AND_VALIDATION";
                 acceptManifest(path.substring("/v1/manifest/".length()), body, output);
             } else if (path != null && path.startsWith("/v1/chunk/")) {
+                diagnosticStage = "CHUNK_AUTHENTICATION_AND_VALIDATION";
                 acceptChunk(path.substring("/v1/chunk/".length()), uri.getRawQuery(), body, output);
             } else {
                 respond(output, 404, "{\"error\":\"not_found\"}");
             }
         } catch (Exception error) {
             // Never return exception messages, file paths, or secret material to a remote peer.
-            if (listener != null && running.get()) listener.onError("فشل التحقق من بيانات النقل");
+            if (listener != null && running.get()) listener.onError(
+                    "فشل التحقق من بيانات النقل [" + diagnosticStage + "/" + diagnosticCause(error) + "]");
         }
     }
 
@@ -474,6 +481,13 @@ public final class TransferLanServer implements AutoCloseable {
                 .getBytes(StandardCharsets.US_ASCII));
         output.write(body);
         output.flush();
+    }
+
+    private static String diagnosticCause(Throwable error) {
+        Throwable root = error;
+        for (int depth = 0; depth < 8 && root.getCause() != null && root.getCause() != root; depth++)
+            root = root.getCause();
+        return root.getClass().getSimpleName();
     }
 
     private static boolean constantTimeEquals(String a, String b) {
