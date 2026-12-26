@@ -274,6 +274,11 @@ public final class TransferLanServer implements AutoCloseable {
                 respond(output, 404, "{\"error\":\"not_found\"}");
             }
         } catch (Exception error) {
+            // Return a bounded, non-sensitive response so the sender can report a
+            // protocol rejection instead of receiving an unexplained EOF.
+            try {
+                respond(output, 400, "{\"error\":\"invalid_transfer_data\"}");
+            } catch (IOException ignored) { }
             // Never return exception messages, file paths, or secret material to a remote peer.
             if (listener != null && running.get()) listener.onError(
                     "فشل التحقق من بيانات النقل [" + diagnosticStage + "/" + diagnosticCause(error) + "]");
