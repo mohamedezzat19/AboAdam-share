@@ -313,6 +313,8 @@ final class DownloadDiagnostics {
 
     private static String suggestSolution(String reason) {
         String value = reason == null ? "" : reason.toLowerCase(Locale.ROOT);
+        if (isYouTubeLoginRequired(value))
+            return "افتح إعدادات الاستخراج ← ملفات Cookies لتسجيل الدخول، واستورد ملف cookies.txt بصيغة Netscape من جلسة حسابك التي تستطيع مشاهدة الفيديو بها، ثم أعد المحاولة. لا تشارك ملف Cookies مع أي شخص؛ فهو يحتوي بيانات جلسة حساسة. إذا لم يتوفر ملف موثوق، جرّب لاحقًا أو شبكة أخرى بدل تكرار الطلبات.";
         if (value.contains("http 401") || value.contains("http 403"))
             return "تأكد أن الفيديو متاح للمشاهدة من نفس الحساب أو كرابط عام، ثم أعد مشاركة رابط الصفحة الأصلي لتحديث الجلسة والرابط المؤقت.";
         if (value.contains("http 404"))
