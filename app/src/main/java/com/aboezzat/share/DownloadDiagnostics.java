@@ -122,6 +122,14 @@ final class DownloadDiagnostics {
             report.put("received_bytes", item == null ? 0 : item.optLong("bytes", 0));
             report.put("total_bytes", item == null ? -1 : item.optLong("total", -1));
             report.put("network", network(context));
+            // Record only whether a YouTube cookie file is available; never expose cookie values.
+            try {
+                java.io.File cookieFile = new java.io.File(context.getFilesDir(), "yt-dlp/cookies.txt");
+                report.put("youtube_cookies_configured", cookieFile.isFile() && cookieFile.length() > 0);
+                report.put("youtube_cookies_enabled", context.getSharedPreferences(
+                        "extractor_preferences", Context.MODE_PRIVATE)
+                        .getBoolean("yt_dlp_cookies_enabled", false));
+            } catch (Exception ignored) { }
             report.put("diagnosis", diagnose(reason));
             report.put("suggested_solution", suggestSolution(reason));
             if ("page-extraction".equals(report.optString("operation", ""))) {
@@ -281,8 +289,17 @@ final class DownloadDiagnostics {
         } catch (Exception e) { return "غير متاح: " + e.getClass().getSimpleName(); }
     }
 
+    private static boolean isYouTubeLoginRequired(String value) {
+        return value.contains("login_required")
+                || value.contains("sign in to confirm")
+                || value.contains("sign-in confirm not bot")
+                || value.contains("not a bot")
+                || value.contains("temporarily blocked anonymous watch access");
+    }
+
     private static String diagnose(String reason) {
         String value = reason == null ? "" : reason.toLowerCase(Locale.ROOT);
+        if (isYouTubeLoginRequired(value)) return "YouTube رفض الاستخراج المجهول من عنوان الشبكة الحالي وطلب إثبات تسجيل الدخول (LOGIN_REQUIRED / SignInConfirmNotBotException). هذا حظر وصول من YouTube وليس رابط فيديو تالفًا.";
         if (value.contains("http 401") || value.contains("http 403")) return "رفض المصدر الطلب؛ قد يكون الرابط منتهي الصلاحية أو يحتاج جلسة/صلاحية مشاهدة.";
         if (value.contains("http 404")) return "المصدر لم يجد الملف؛ أعد استخراج رابط جديد من صفحة الفيديو.";
         if (value.contains("http 429")) return "المصدر فرض حدًا مؤقتًا للطلبات؛ انتظر ثم أعد المحاولة.";
@@ -324,7 +341,7 @@ final class DownloadDiagnostics {
                 "installed_version_name","installed_version_code",
                 "first_install_time","last_update_time","device","android","phase","reason","diagnosis",
                 "title","type","operation","source_url","media_url","referer","file","received_bytes",
-                "total_bytes","network","diagnosis","suggested_solution","attempts_count","attempts_detail","thread","app_data_dir","locale","timezone","version_lookup_error"};
+                "total_bytes","network","youtube_cookies_configured","youtube_cookies_enabled","diagnosis","suggested_solution","attempts_count","attempts_detail","thread","app_data_dir","locale","timezone","version_lookup_error"};
         StringBuilder out = new StringBuilder("AboAdam Share • Download Diagnostic\n");
         for (String key : keys) out.append(key).append(": ").append(r.optString(key, "")).append('\n');
         return out.toString();
