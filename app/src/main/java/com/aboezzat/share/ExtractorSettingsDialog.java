@@ -60,9 +60,13 @@ final class ExtractorSettingsDialog {
         addActionCard(activity, root, "تشغيل المحركات", "فعّل أو أوقف كل محرك فقط؛ جميع المحركات المفعّلة تعمل في نفس الوقت بالتوازي.",
                 "إعداد المحركات", () -> showPlatformPicker(activity, prefs));
 
-        addActionCard(activity, root, "ملفات Cookies لتسجيل الدخول",
-                "استورد ملف cookies.txt بصيغة Netscape للمواقع التي تتطلب تسجيل الدخول، مثل حسابك في يوتيوب.",
-                prefs.getBoolean("yt_dlp_cookies_enabled", false) ? "ملف مستورد" : "استيراد ملف",
+        addActionCard(activity, root, "تسجيل الدخول إلى YouTube تلقائيًا",
+                "افتح YouTube هنا وسجّل دخولك مرة واحدة. سيستخدم التطبيق جلسة هذا المتصفح تلقائيًا عند الاستخراج، دون تصدير ملف يدوي.",
+                "فتح YouTube وتسجيل الدخول", () -> YoutubeLoginDialog.show(activity));
+
+        addActionCard(activity, root, "ملف Cookies يدوي (اختياري)",
+                "استورد ملف cookies.txt كحل احتياطي فقط؛ الأفضل تسجيل الدخول من نافذة YouTube داخل التطبيق.",
+                prefs.getBoolean("yt_dlp_cookies_enabled", false) ? "ملف احتياطي مستورد" : "استيراد ملف",
                 () -> {
                     Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                     pick.addCategory(Intent.CATEGORY_OPENABLE);
