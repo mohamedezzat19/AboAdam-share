@@ -1,6 +1,7 @@
 package com.aboezzat.share;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 
 import com.chaquo.python.PyException;
 import com.chaquo.python.PyObject;
@@ -54,14 +55,26 @@ final class YtDlpPackageEngine {
             String json;
             synchronized (PYTHON_LOCK) {
                 Context appContext = context.getApplicationContext();
+                Context safeContext = appContext == null ? context : appContext;
                 if (!Python.isStarted()) {
-                    Python.start(new AndroidPlatform(appContext == null ? context : appContext));
+                    Python.start(new AndroidPlatform(safeContext));
                 }
                 PyObject module = Python.getInstance().getModule("ytdlp_bridge");
-                java.io.File cookies = new java.io.File(appContext == null ? context.getFilesDir() : appContext.getFilesDir(),
+                java.io.File sessionCookies = YtDlpWebViewCookies.createTemporaryCookieFile(safeContext);
+                java.io.File importedCookies = new java.io.File(safeContext.getFilesDir(),
                         "yt-dlp/cookies.txt");
-                String cookiePath = cookies.isFile() && cookies.length() > 0 ? cookies.getAbsolutePath() : "";
-                json = module.callAttr("extract", url, cookiePath).toString();
+                SharedPreferences preferences = safeContext.getSharedPreferences(
+                        "extractor_preferences", Context.MODE_PRIVATE);
+                boolean importedEnabled = preferences.getBoolean("yt_dlp_cookies_enabled", false);
+                String cookiePath = sessionCookies != null
+                        ? sessionCookies.getAbsolutePath()
+                        : (importedEnabled && importedCookies.isFile() && importedCookies.length() > 0
+                        ? importedCookies.getAbsolutePath() : "");
+                try {
+                    json = module.callAttr("extract", url, cookiePath).toString();
+                } finally {
+                    YtDlpWebViewCookies.deleteTemporary(sessionCookies);
+                }
             }
             if (json == null || json.trim().isEmpty()) {
                 callback.onFailure("استجابة yt-dlp فارغة.");
