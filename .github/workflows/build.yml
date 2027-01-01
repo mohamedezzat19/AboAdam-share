@@ -20,6 +20,7 @@ on:
       - feature/abo-adam-downloader-engine
       - feature/ytdlnis-experience
       - feature/downloader-chooser-dark-selection
+      - feature/nfc-tap-pairing
     tags:
       - 'v*'
   pull_request:
