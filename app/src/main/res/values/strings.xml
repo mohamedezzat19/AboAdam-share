@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nfc_pairing_service">AboAdam Share tap pairing</string>
+    <string name="nfc_pairing_group">AboAdam Share device pairing</string>
+</resources>
