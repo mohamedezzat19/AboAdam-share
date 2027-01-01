@@ -69,10 +69,11 @@ public final class TransferForegroundService extends Service {
             @Override public void onStarted(String host, int port, String invitePayload) {
                 SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
                 prefs.edit().putBoolean("running", true).putString("host", host)
-                        .putInt("port", port).putString("invite", invitePayload).apply();
+                        .putInt("port", port).putString("invite", invitePayload)
+                        .putLong("invite_created_at", System.currentTimeMillis()).apply();
                 sendEvent("started", host, port, invitePayload, null, 0, 0, false);
                 advertiseReceiver(host, port, invitePayload);
-                updateNotification("الاستقبال يعمل على " + host + ":" + port);
+                updateNotification("الاستقبال جاهز • QR أو NFC • " + host + ":" + port);
             }
             @Override public void onProgress(String path, long received, long total, boolean complete) {
                 if (total > 0) {
@@ -281,7 +282,8 @@ public final class TransferForegroundService extends Service {
     private void stopReceiver() {
         stopAdvertising();
         if (server != null) { server.close(); server = null; }
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().clear().apply();
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().clear().putBoolean("running", false)
+                .putString("invite", "").apply();
         sendEvent("stopped", null, 0, null, null, 0, 0, false);
     }
 
