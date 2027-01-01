@@ -1697,10 +1697,10 @@ public final class HomeActivity extends Activity {
     private void showReceiveDialog(String host, int port, String invite) {
         if (isFinishing() || invite == null || invite.isEmpty()) return;
         LinearLayout content = dialogContent();
-        TextView title = text("امسح رمز الاقتران", 21, TEXT, true);
+        TextView title = text("الاستقبال جاهز • NFC أو QR", 21, TEXT, true);
         title.setGravity(Gravity.CENTER);
         content.addView(title);
-        TextView sub = text("يمكنك مسح QR أو تقريب هاتف مرسل يدعم NFC من ظهر هذا الهاتف لبدء الاقتران داخل AboAdam Share.", 12, MUTED, false);
+        TextView sub = text("افتح شاشة الإرسال على الهاتف الآخر، ثم قرّب ظهر الهاتفين من بعضهما. اترك هذه الشاشة مفتوحة. يمكنك أيضًا استخدام QR.", 12, MUTED, false);
         sub.setGravity(Gravity.CENTER);
         sub.setPadding(0, dp(8), 0, dp(14));
         content.addView(sub);
@@ -1717,7 +1717,7 @@ public final class HomeActivity extends Activity {
         address.setGravity(Gravity.CENTER);
         address.setPadding(0, dp(12), 0, dp(3));
         content.addView(address);
-        TextView hint = text("الكاميرا العادية تفتح صفحة الاقتران؛ تطبيق AboAdam Share يقرأ الرمز لإرسال الملفات.", 11, MUTED, false);
+        TextView hint = text("NFC يبدأ الاقتران فقط؛ نقل الملفات يتم عبر اتصال Wi-Fi محلي مشفّر. لا تغلق الاستقبال أثناء النقل.", 11, MUTED, false);
         hint.setGravity(Gravity.CENTER);
         content.addView(hint);
         Button webShare = new Button(this);
