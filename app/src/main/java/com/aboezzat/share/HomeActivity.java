@@ -69,6 +69,7 @@ import android.widget.Toast;
 
 import com.aboezzat.share.transfer.TransferForegroundService;
 import com.aboezzat.share.transfer.TransferLanClient;
+import com.aboezzat.share.transfer.NfcTapReader;
 import com.aboezzat.share.transfer.WebShareServer;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
@@ -1693,7 +1694,7 @@ public final class HomeActivity extends Activity {
         TextView title = text("امسح رمز الاقتران", 21, TEXT, true);
         title.setGravity(Gravity.CENTER);
         content.addView(title);
-        TextView sub = text("امسح نفس الرمز بكاميرا الهاتف لفتح صفحة الاقتران، أو بتطبيق AboAdam Share لإرسال الملفات.", 12, MUTED, false);
+        TextView sub = text("يمكنك مسح QR أو تقريب هاتف مرسل يدعم NFC من ظهر هذا الهاتف لبدء الاقتران داخل AboAdam Share.", 12, MUTED, false);
         sub.setGravity(Gravity.CENTER);
         sub.setPadding(0, dp(8), 0, dp(14));
         content.addView(sub);
@@ -2827,6 +2828,25 @@ public final class HomeActivity extends Activity {
             showNearbyRadar();
         });
         box.addView(radar, params(-1, 48, 0, 4, 0, 7));
+        final AlertDialog[] chooserHolder = new AlertDialog[1];
+        Button nfc = new Button(this);
+        nfc.setText("إرسال باللمس NFC");
+        nfc.setOnClickListener(v -> {
+            if (selectedUris.isEmpty()) {
+                toast("اختر الصور أو الملفات أولاً");
+                return;
+            }
+            NfcTapReader tapReader = new NfcTapReader(this, new NfcTapReader.Listener() {
+                @Override public void onInvite(String invite) {
+                    activeInvite = invite;
+                    if (chooserHolder[0] != null && chooserHolder[0].isShowing()) chooserHolder[0].dismiss();
+                    confirmAndBeginSend(invite, "الجهاز القريب عبر NFC");
+                }
+                @Override public void onError(String message) { toast(message); }
+            });
+            if (tapReader.start()) toast("قرّب ظهر الهاتفين من بعضهما لإتمام الاقتران");
+        });
+        box.addView(nfc, params(-1, 50, 0, 0, 0, 7));
         Button scan = new Button(this);
         scan.setText("مسح QR بالكاميرا");
         scan.setOnClickListener(v -> {
@@ -2839,6 +2859,7 @@ public final class HomeActivity extends Activity {
                 .setNegativeButton("إلغاء", null)
                 .setNeutralButton("اختيار صورة QR", (d, w) -> pickQrImage())
                 .create();
+        chooserHolder[0] = chooser;
         radar.setTag(chooser);
         scan.setTag(chooser);
         chooser.show();
