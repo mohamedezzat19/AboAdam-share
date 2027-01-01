@@ -204,6 +204,7 @@ public final class HomeActivity extends Activity {
     private TransferLanClient sender;
     private WebShareServer webShareServer;
     private boolean receiverRegistered;
+    private NfcTapReader activeNfcTapReader;
 
     private final BroadcastReceiver transferEvents = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
@@ -263,6 +264,10 @@ public final class HomeActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        if (activeNfcTapReader != null) {
+            activeNfcTapReader.stop();
+            activeNfcTapReader = null;
+        }
         unregisterTransferEvents();
         // Do not leave the inline preview audio session playing behind another screen.
         if (previewPlayer != null) {
@@ -292,6 +297,7 @@ public final class HomeActivity extends Activity {
         previewHandler.removeCallbacks(previewTask);
         stopPreviewPulse();
         releasePreviewPlayer();
+        if (activeNfcTapReader != null) { activeNfcTapReader.stop(); activeNfcTapReader = null; }
         if (webShareServer != null) webShareServer.close();
         super.onDestroy();
     }
@@ -2815,7 +2821,7 @@ public final class HomeActivity extends Activity {
         box.addView(title);
         TextView hint = text(selectedUris.isEmpty()
                 ? "وجّه الكاميرا إلى رمز QR الظاهر على جهاز الاستقبال."
-                : "تم اختيار " + selectedUris.size() + " ملف. امسح رمز QR على جهاز الاستقبال لبدء الإرسال.",
+                : "تم اختيار " + selectedUris.size() + " ملف. يمكنك استخدام NFC أو QR؛ يجب فتح الاستقبال على الهاتف الآخر أولاً.",
                 13, MUTED, false);
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(0, dp(10), 0, dp(14));
@@ -2836,15 +2842,22 @@ public final class HomeActivity extends Activity {
                 toast("اختر الصور أو الملفات أولاً");
                 return;
             }
-            NfcTapReader tapReader = new NfcTapReader(this, new NfcTapReader.Listener() {
+            if (activeNfcTapReader != null) activeNfcTapReader.stop();
+            activeNfcTapReader = new NfcTapReader(this, new NfcTapReader.Listener() {
                 @Override public void onInvite(String invite) {
+                    activeNfcTapReader = null;
                     activeInvite = invite;
                     if (chooserHolder[0] != null && chooserHolder[0].isShowing()) chooserHolder[0].dismiss();
                     confirmAndBeginSend(invite, "الجهاز القريب عبر NFC");
                 }
                 @Override public void onError(String message) { toast(message); }
+                @Override public void onTimeout() {
+                    activeNfcTapReader = null;
+                    toast("لم يتم العثور على جهاز AboAdam Share. تأكد أن الاستقبال مفتوح ثم أعد المحاولة.");
+                }
             });
-            if (tapReader.start()) toast("قرّب ظهر الهاتفين من بعضهما لإتمام الاقتران");
+            if (activeNfcTapReader.start()) toast("قرّب ظهر الهاتفين من بعضهما. افتح الاستقبال على الهاتف الآخر.");
+            else activeNfcTapReader = null;
         });
         box.addView(nfc, params(-1, 50, 0, 0, 0, 7));
         Button scan = new Button(this);
@@ -2860,6 +2873,9 @@ public final class HomeActivity extends Activity {
                 .setNeutralButton("اختيار صورة QR", (d, w) -> pickQrImage())
                 .create();
         chooserHolder[0] = chooser;
+        chooser.setOnDismissListener(d -> {
+            if (activeNfcTapReader != null) { activeNfcTapReader.stop(); activeNfcTapReader = null; }
+        });
         radar.setTag(chooser);
         scan.setTag(chooser);
         chooser.show();
