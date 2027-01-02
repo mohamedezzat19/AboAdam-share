@@ -177,54 +177,7 @@ public final class NfcTapReader implements NfcAdapter.ReaderCallback {
     }
 
     private static boolean isValidInvite(String invite) {
-        if (invite == null || invite.isEmpty() || invite.length() > MAX_INVITE_BYTES
-                || invite.indexOf('\n') >= 0 || invite.indexOf('\r') >= 0) {
-            return false;
-        }
-        try {
-            android.net.Uri uri = android.net.Uri.parse(invite);
-            if (uri.getQueryParameters("host").size() != 1
-                    || uri.getQueryParameters("port").size() != 1
-                    || uri.getQueryParameters("secret").size() != 1
-                    || uri.getQueryParameters("version").size() != 1) return false;
-            String host = uri.getQueryParameter("host");
-            String portValue = uri.getQueryParameter("port");
-            String secret = uri.getQueryParameter("secret");
-            String version = uri.getQueryParameter("version");
-            int port = Integer.parseInt(portValue);
-            return "aboadamshare".equals(uri.getScheme())
-                    && "pair".equals(uri.getHost())
-                    && uri.getUserInfo() == null
-                    && uri.getFragment() == null
-                    && uri.getEncodedQuery() != null
-                    && String.valueOf(TransferProtocol.VERSION).equals(version)
-                    && isPrivateIpv4(host)
-                    && port > 0 && port <= 65535
-                    && secret != null && secret.matches("(?i)^[0-9a-f]{64}$");
-        } catch (Exception invalid) {
-            return false;
-        }
-    }
-
-    private static boolean isPrivateIpv4(String host) {
-        if (host == null || host.length() > 15) return false;
-        String[] octets = host.split("\\.", -1);
-        if (octets.length != 4) return false;
-        for (String octet : octets) {
-            if (octet.isEmpty() || octet.length() > 3) return false;
-            int value;
-            try {
-                value = Integer.parseInt(octet);
-            } catch (NumberFormatException invalid) {
-                return false;
-            }
-            if (value < 0 || value > 255 || !String.valueOf(value).equals(octet)) return false;
-        }
-        int first = Integer.parseInt(octets[0]);
-        int second = Integer.parseInt(octets[1]);
-        boolean privateRange = first == 10 || (first == 172 && second >= 16 && second <= 31)
-                || (first == 192 && second == 168);
-        return privateRange && !host.endsWith(".0") && !host.endsWith(".255");
+        return PairingInviteValidator.isValid(invite);
     }
 
     private static boolean hasSuccessStatus(byte[] response) {
