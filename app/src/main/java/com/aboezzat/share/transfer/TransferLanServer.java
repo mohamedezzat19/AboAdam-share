@@ -403,6 +403,9 @@ public final class TransferLanServer implements AutoCloseable {
             if (equals <= 0) continue;
             String key = URLDecoder.decode(pair.substring(0, equals), "UTF-8");
             String value = URLDecoder.decode(pair.substring(equals + 1), "UTF-8");
+            if (key.isEmpty() || values.containsKey(key)) {
+                throw new IOException("Duplicate or empty query parameter");
+            }
             values.put(key, value);
         }
         return values;
@@ -419,8 +422,10 @@ public final class TransferLanServer implements AutoCloseable {
             if (line.isEmpty()) return result;
             int colon = line.indexOf(':');
             if (colon <= 0) return null;
-            result.put(line.substring(0, colon).trim().toLowerCase(Locale.ROOT),
-                    line.substring(colon + 1).trim());
+            String name = line.substring(0, colon).trim().toLowerCase(Locale.ROOT);
+            String value = line.substring(colon + 1).trim();
+            if (name.isEmpty() || result.containsKey(name)) return null;
+            result.put(name, value);
         }
     }
 
@@ -578,8 +583,10 @@ public final class TransferLanServer implements AutoCloseable {
                 || address.isLinkLocalAddress()) return false;
         byte[] b = address.getAddress();
         int first = b[0] & 0xff, second = b[1] & 0xff;
-        return first == 10 || (first == 192 && second == 168)
+        boolean privateRange = first == 10 || (first == 192 && second == 168)
                 || (first == 172 && second >= 16 && second <= 31);
+        int last = b[3] & 0xff;
+        return privateRange && last != 0 && last != 255;
     }
 
     @Override public synchronized void close() {
