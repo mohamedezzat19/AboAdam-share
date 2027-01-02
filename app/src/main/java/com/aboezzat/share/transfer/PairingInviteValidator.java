@@ -52,7 +52,7 @@ public final class PairingInviteValidator {
 
     private static boolean isPrivateIpv4(String host) {
         if (host == null || host.length() > 15) return false;
-        String[] octets = host.split("\\\\.", -1);
+        String[] octets = host.split("\\.", -1);
         if (octets.length != 4) return false;
         int[] values = new int[4];
         for (int i = 0; i < 4; i++) {
