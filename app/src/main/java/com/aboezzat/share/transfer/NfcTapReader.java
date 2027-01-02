@@ -42,12 +42,7 @@ public final class NfcTapReader implements NfcAdapter.ReaderCallback {
     private final AtomicBoolean completed = new AtomicBoolean(false);
     private final AtomicLong lastTagAt = new AtomicLong(0L);
     private volatile boolean active;
-    private final Runnable timeoutTask = () -> {
-        if (active && completed.compareAndSet(false, true)) {
-            stop();
-            listener.onTimeout();
-        }
-    };
+    private final Runnable timeoutTask;
 
     public NfcTapReader(Activity activity, Listener listener) {
         if (activity == null) throw new IllegalArgumentException("Activity is required");
@@ -55,6 +50,12 @@ public final class NfcTapReader implements NfcAdapter.ReaderCallback {
         this.activity = activity;
         this.listener = listener;
         this.adapter = NfcAdapter.getDefaultAdapter(activity);
+        this.timeoutTask = () -> {
+            if (active && completed.compareAndSet(false, true)) {
+                stop();
+                this.listener.onTimeout();
+            }
+        };
     }
 
     public boolean start() {
