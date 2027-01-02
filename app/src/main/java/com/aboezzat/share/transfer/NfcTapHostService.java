@@ -76,14 +76,20 @@ public final class NfcTapHostService extends HostApduService {
                 || !invite.startsWith("aboadamshare://pair?")) return false;
         try {
             android.net.Uri uri = android.net.Uri.parse(invite);
+            if (uri.getQueryParameters("host").size() != 1
+                    || uri.getQueryParameters("port").size() != 1
+                    || uri.getQueryParameters("secret").size() != 1
+                    || uri.getQueryParameters("version").size() != 1) return false;
             String host = uri.getQueryParameter("host");
             String portValue = uri.getQueryParameter("port");
             String secret = uri.getQueryParameter("secret");
+            String version = uri.getQueryParameter("version");
             int port = Integer.parseInt(portValue);
             return "aboadamshare".equals(uri.getScheme())
                     && "pair".equals(uri.getHost())
                     && uri.getUserInfo() == null
                     && uri.getFragment() == null
+                    && String.valueOf(TransferProtocol.VERSION).equals(version)
                     && isPrivateIpv4(host)
                     && port > 0 && port <= 65535
                     && secret != null && secret.matches("(?i)^[0-9a-f]{64}$");
@@ -104,10 +110,13 @@ public final class NfcTapHostService extends HostApduService {
             } catch (NumberFormatException invalid) {
                 return false;
             }
-            if (values[i] < 0 || values[i] > 255) return false;
+            if (values[i] < 0 || values[i] > 255
+                    || !String.valueOf(values[i]).equals(octets[i])) return false;
         }
-        return values[0] == 10 || (values[0] == 172 && values[1] >= 16 && values[1] <= 31)
+        boolean privateRange = values[0] == 10
+                || (values[0] == 172 && values[1] >= 16 && values[1] <= 31)
                 || (values[0] == 192 && values[1] == 168);
+        return privateRange && values[3] != 0 && values[3] != 255;
     }
 
     private static byte[] status(int value) {
