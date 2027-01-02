@@ -183,15 +183,21 @@ public final class NfcTapReader implements NfcAdapter.ReaderCallback {
         }
         try {
             android.net.Uri uri = android.net.Uri.parse(invite);
+            if (uri.getQueryParameters("host").size() != 1
+                    || uri.getQueryParameters("port").size() != 1
+                    || uri.getQueryParameters("secret").size() != 1
+                    || uri.getQueryParameters("version").size() != 1) return false;
             String host = uri.getQueryParameter("host");
             String portValue = uri.getQueryParameter("port");
             String secret = uri.getQueryParameter("secret");
+            String version = uri.getQueryParameter("version");
             int port = Integer.parseInt(portValue);
             return "aboadamshare".equals(uri.getScheme())
                     && "pair".equals(uri.getHost())
                     && uri.getUserInfo() == null
                     && uri.getFragment() == null
                     && uri.getEncodedQuery() != null
+                    && String.valueOf(TransferProtocol.VERSION).equals(version)
                     && isPrivateIpv4(host)
                     && port > 0 && port <= 65535
                     && secret != null && secret.matches("(?i)^[0-9a-f]{64}$");
@@ -212,12 +218,13 @@ public final class NfcTapReader implements NfcAdapter.ReaderCallback {
             } catch (NumberFormatException invalid) {
                 return false;
             }
-            if (value < 0 || value > 255) return false;
+            if (value < 0 || value > 255 || !String.valueOf(value).equals(octet)) return false;
         }
         int first = Integer.parseInt(octets[0]);
         int second = Integer.parseInt(octets[1]);
-        return first == 10 || (first == 172 && second >= 16 && second <= 31)
+        boolean privateRange = first == 10 || (first == 172 && second >= 16 && second <= 31)
                 || (first == 192 && second == 168);
+        return privateRange && !host.endsWith(".0") && !host.endsWith(".255");
     }
 
     private static boolean hasSuccessStatus(byte[] response) {
