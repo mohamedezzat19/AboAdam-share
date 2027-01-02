@@ -63,7 +63,16 @@ public final class TransferForegroundService extends Service {
         }
         if (server != null && server.isRunning()) return START_NOT_STICKY;
         activeReceiveFiles.clear();
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("transfer_active", false).apply();
+        // Invalidate any invite left by a process death before opening a fresh socket.
+        // NFC HCE must never advertise an old host, port, or pairing secret.
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putBoolean("running", false)
+                .putBoolean("transfer_active", false)
+                .putString("host", "")
+                .putInt("port", 0)
+                .putString("invite", "")
+                .remove("invite_created_at")
+                .apply();
         startForeground(NOTIFICATION_ID, buildNotification("جارٍ تجهيز الاستقبال الآمن"));
         server = new TransferLanServer(getApplicationContext(), new TransferLanServer.Listener() {
             @Override public void onStarted(String host, int port, String invitePayload) {
