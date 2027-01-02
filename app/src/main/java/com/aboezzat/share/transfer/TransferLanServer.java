@@ -143,8 +143,8 @@ public final class TransferLanServer implements AutoCloseable {
                     } else {
                         Uri inviteUri = Uri.parse(invite);
                         String secret = inviteUri.getQueryParameter("secret");
-                        if (secret == null || !secret.matches("(?i)^[0-9a-f]{64}$")) {
-                            respondHtml(output, 400, "<h2>رمز الاقتران غير صالح</h2>");
+                        if (!PairingInviteValidator.isValid(invite)) {
+                            respondHtml(output, 400, "<h2>رمز الاقتران غير صالح أو منتهي الصلاحية</h2>");
                             return;
                         }
                         String safeInvite = escapeHtml(invite);
